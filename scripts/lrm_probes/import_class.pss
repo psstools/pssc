@@ -1,0 +1,5 @@
+// probe: import class declaration. LRM Syntax 97.
+import class my_c { void doit(); }
+component pss_top {
+    action Entry { exec body { } }
+}

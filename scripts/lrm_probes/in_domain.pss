@@ -1,0 +1,7 @@
+// probe: `in` domain on a data declaration. LRM Syntax 8 (8.2).
+component pss_top {
+    action Entry {
+        rand int in [1..5] x;
+        exec body { if (x < 1 || x > 5) { x = 0; } }
+    }
+}

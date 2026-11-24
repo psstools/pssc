@@ -1,0 +1,40 @@
+# Fault-injection kill matrix (M9a9; plan F9.3).
+#
+# Each table is a fault be-bc can be broken with (zuspec.be.bc.interp.faults.ALL);
+# `tests` are corpus test ids at least one of whose (test, seed) runs on bc must
+# NOT pass the checker while the fault is on. test_fault_kill.py checks that every
+# fault is listed here, that each listed test passes unfaulted, and that the fault
+# is killed. A fault no listed test kills "survives": add a test that kills it.
+#
+# Not faults on bc (no such mechanism yet): bad-cut (no cone-break analysis),
+# commit-aux (deferred to P5), live-escape (no live arbitration until M13).
+# Faults no test kills yet go in faults.PENDING, out of this matrix (none now).
+# Not a fault: inferring a buffer producer although an explicit producer's object
+# fits (LRM 3.0 Figure 5 allows it; only an inferred action feeding nothing is not).
+
+["ignore-lock"]
+tests = ["resource.lock.array.001", "resource.select.lock.enum.001"]
+
+["skip-buffer-wait"]
+tests = ["flow.buffer.implicit.001"]
+
+["drop-stream-partner"]
+tests = ["flow.stream.infer.001"]
+
+["stale-prev"]
+tests = ["flow.state.prev.001", "flow.state.basic.001"]
+
+["select-no-prune"]
+tests = ["resource.select.lock.enum.001"]
+
+["atomic-infer"]
+tests = ["flow.atomic.no_infer_inside.001"]
+
+["race-state"]
+tests = ["flow.state.par_rw.001"]
+
+["skip-state-wait"]
+tests = ["flow.state.par_rw.001", "flow.state.par_rw.002"]
+
+["no-lookahead"]
+tests = ["act.lookahead.001", "act.lookahead.sub.001", "act.constraint.001", "act.symbol.001"]

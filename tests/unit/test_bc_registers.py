@@ -25,6 +25,14 @@ struct ctl_s : packed_s<> {
     bit[24] len;
 }
 pure component ctl_r : reg_c<ctl_s, READWRITE, 32> {}
+enum e2_e : bit[2] { E_A, E_B, E_C }
+struct be_s : packed_s<BIG_ENDIAN> {
+    bit[4]  mode;
+    e2_e    k;
+    bit[2]  r;
+    bit[8]  len;
+}
+pure component be_r : reg_c<be_s, READWRITE, 32> {}
 pure component bank_regs_c : reg_group_c {
     ctl_r a;
     ctl_r b;
@@ -35,10 +43,11 @@ pure component bank_regs_c : reg_group_c {
 }
 pure component top_regs_c : reg_group_c {
     ctl_r       ctl;
+    be_r        ber;
     bank_regs_c sub;
     bank_regs_c bank[2];
     function bit[64] get_offset_of_instance(string name) {
-        match (name) { ["ctl"]: return 0x8; ["sub"]: return 0x20; default: return -1; }
+        match (name) { ["ctl"]: return 0x8; ["ber"]: return 0xC; ["sub"]: return 0x20; default: return -1; }
     }
     function bit[64] get_offset_of_instance_array(string name, int index) {
         match (name) { ["bank"]: return 0x100 + index*0x10; default: return -1; }
@@ -59,6 +68,18 @@ component dev_c {
     function void put_sub(bit[32] v) { regs.sub.b.write_val(v); }
     function void put_bank1(bit[32] v) { regs.bank[1].b.write_val(v); }
     function void put_s(ctl_s s, bit[8] k) { s.len = s.len + k; regs.ctl.write(s); }
+    function void put_be(bit[4] m, bit[8] l) {
+        be_s s;
+        s.mode = m; s.k = E_C; s.r = 1; s.len = l;
+        regs.ber.write(s);
+    }
+    function bit[32] get_be() {
+        be_s s; s = regs.ber.read();
+        if (s.k != E_C) { return 0; }
+        return (s.mode << 8) | s.len;
+    }
+    function void put_be_val(bit[32] v) { regs.ber.write_val(v); }
+    function void set_be_mode(bit[4] m) { regs.ber.write_field("mode", m); }
 }
 """
 
@@ -124,3 +145,14 @@ def test_a_struct_parameter_is_one_argument_per_field(dev):
         "s.mode", "s.pri", "s.len", "k"]
     s.call(root, "put_s", 3, 5, 0x10, 2)
     assert _writes(s) == [(0x1008, 0x1253)]
+
+
+def test_a_big_endian_struct_packs_from_its_msb(dev):
+    # 21.13.1 / Figure 56: mode k r len from the MSB of 16 bits; an enum is
+    # as wide as its base type
+    s, root = dev
+    s.call(root, "put_be", 3, 0x5A)
+    assert _writes(s) == [(0x100C, 0x395A)]
+    assert s.call(root, "get_be") == 0x35A
+    s.call(root, "set_be_mode", 0xC)
+    assert _writes(s)[-1] == (0x100C, 0xC95A)

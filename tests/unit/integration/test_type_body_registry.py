@@ -86,8 +86,11 @@ CASES = {
                           "constraint int plus1(int v) v + 1; } }", "A",
                           lambda c: True),
     "Covergroup":        ("component pss_top { action A { rand bit[4] v; "
-                          "covergroup { cp: coverpoint v; } cg; } }", "A",
-                          lambda c: len(_action(c).covergroups) == 1),
+                          "covergroup { cp: coverpoint v { bins lo = [0..7]; "
+                          "bins hi = default; } x: cross cp, cp; } cg; } }", "A",
+                          lambda c: [len(cp.bins) for g in _action(c).covergroups
+                                     for cp in g.coverpoints] == [2]
+                          and len(_action(c).covergroups[0].crosses) == 1),
     "FunctionDefinition": ("component pss_top { function void f() { } }", "pss_top",
                            lambda c: any(f.name == "f" for f in _comp(c).functions)),
     "ExportFunction":    ("component pss_top { function void f() { } "
@@ -113,6 +116,13 @@ CASES = {
                           "activity { do B; } } }", "A",
                           lambda c: isinstance(_action(c).activity_ir,
                                                A.ActivitySequenceBlock)),
+    # LRM 13.3.7: joins the activity, as if written there.
+    "ActivitySchedulingConstraint":
+                         ("component pss_top { action B { } action A { B b1; "
+                          "B b2; activity { schedule { b1; b2; } } "
+                          "constraint sequence {b1, b2}; } }", "A",
+                          lambda c: isinstance(_action(c).activity_ir.stmts[-1],
+                                               A.ActivitySchedulingConstraint)),
     # -- inert: nothing to lower -------------------------------------------
     "PackageImportStmt": ("package p { } component pss_top { import p::*; }", "pss_top",
                           lambda c: True),
@@ -123,7 +133,9 @@ CASES = {
     # -- refused, each with its line ------------------------------------------
     "OverrideDecl":      ("component pss_top { action A { } action B : A { } "
                           "override { type A with B; } }", "pss_top",
-                          Err(r"an 'override' block in component 'pss_top'")),
+                          # LRM 20.5: action types are overridden in actions
+                          Err(r"an override of an action type in component "
+                              r"'pss_top' is an error")),
     "Monitor":           ("component pss_top { action A { } monitor M { "
                           "activity { do A; } } }", "pss_top",
                           Err(r"a monitor in component 'pss_top'")),
@@ -135,12 +147,15 @@ CASES = {
                            Err(r"a cover statement in component 'pss_top'")),
     "CovergroupType":    ("component pss_top { covergroup cg_t (int v) { "
                           "cp: coverpoint v; } }", "pss_top",
-                          Err(r"a covergroup type in component 'pss_top'")),
+                          # expanded at each instance; nothing of its own
+                          lambda c: not _comp(c).covergroups),
     "CovergroupInstantiation":
                          ("component pss_top { covergroup cg_t (bit[4] x) { "
                           "cp: coverpoint x; } action A { rand bit[4] v; "
                           "cg_t cg(v); } }", "A",
-                          Err(r"a covergroup instance in action 'pss_top::A'")),
+                          lambda c: [(g.name, g.type_name, g.coverpoints[0].target.attr)
+                                     for g in _action(c).covergroups]
+                          == [("cg", "pss_top::cg_t", "v")]),
     "ExecTargetTemplateBlock":
                          ('component pss_top { action A { '
                           'exec header C = """x"""; } }', "A",
@@ -150,11 +165,6 @@ CASES = {
                           "symbol s { do B; } activity { s; } } }", "A",
                           lambda c: isinstance(_action(c).activity_ir.stmts[0].stmts[0],
                                                A.ActivityAnonTraversal)),
-    "ActivitySchedulingConstraint":
-                         ("component pss_top { action B { } action A { B b1; "
-                          "B b2; activity { schedule { b1; b2; } } "
-                          "constraint sequence {b1, b2}; } }", "A",
-                          Err(r"a scheduling constraint in action 'pss_top::A'")),
     "FunctionImportType": ("component pss_top { static function void f(); "
                            "import target C function f; }", "pss_top",
                            Err(r"an 'import function' in component 'pss_top'")),
@@ -323,3 +333,30 @@ def test_function_in_an_action_is_on_the_action():
     f = next(f for f in _action(ctx).functions if f.name == "set")
     assert f.body[0].targets[0].value.__class__.__name__ == "TypeExprRefSelf"
     assert not any(f.name == "set" for f in _comp(ctx).functions)
+
+
+@pytest.mark.parametrize("use", [
+    "component pss_top { cls_c obj; action A { } }",
+    "component pss_top { action A { cls_c obj; } }",
+])
+def test_import_class_used_as_a_type_is_refused_at_its_declaration(use):
+    # F6.13 (owner's ruling): `import class` is not supported. Declaring one
+    # is harmless; using it as a field type is refused, located at the
+    # declaration, instead of "no declaration for it was found".
+    _, ctx = _translate("import class cls_c { void f(); }\n" + use)
+    assert any(e.startswith(f"line {_LINE}: 'cls_c' is an 'import class'")
+               for e in ctx.errors), ctx.errors
+    assert not any("no declaration" in e for e in ctx.errors), ctx.errors
+
+
+def test_import_class_in_a_package_is_refused_where_used():
+    _, ctx = _translate("package p { import class cls_c { void f(); } }\n"
+                        "component pss_top { p::cls_c obj; }")
+    assert any(e.startswith(f"line {_LINE}: 'p::cls_c' is an 'import class'")
+               for e in ctx.errors), ctx.errors
+
+
+def test_an_unused_import_class_is_allowed():
+    _, ctx = _translate("import class cls_c { void f(); }\n"
+                        "component pss_top { action A { } }")
+    assert not ctx.errors, ctx.errors

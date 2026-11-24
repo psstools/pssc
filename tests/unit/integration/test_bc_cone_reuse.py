@@ -101,6 +101,9 @@ def test_a_state_input_taken_from_a_solution_holds_the_pools_object():
     with it (the reads' constraints fix it), so the read takes its values from
     that solution -- and must still write the pinned ones into its node."""
     model = _lower(_STATE)
+    # The reads' hidden state writers (M9a5) join the cone; C then solves
+    # other (equally valid) values than pyvm (M14; notes in the packet).
+    model.act_sweep_unmirrored = "C solves cones with inferred nodes apart (M14)"
     for lines, reused in _runs(model):
         assert [x[1:3] for x in lines] == [["3", "0"], ["3", "0"]]
         assert lines[0][3] == lines[1][3]

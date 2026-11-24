@@ -8,7 +8,7 @@ that solves.
 
 What the C engine cannot do yet is refused, not run on the Python VM, so a
 test that passes on ``c`` ran there: host-callable bindings, messages
-(``out``), activities with stream pools, resource pools over 64 or a node
+(``out``), activities with stream pools, resource pools over 63 or a node
 in no known instance (:func:`_plain_activity`), and
 the operations rt-eng lists as gaps (``ENGINE_C_GAPS``). A trace (``--trace``) is
 written from the events the C engine raises (``ENGINE_C_EVENTS``).
@@ -23,7 +23,8 @@ ENGINES = ("py", "c", "gen-py", "gen-sv")
 def _c_events() -> int:
     from zuspec.be.bc.trace import events as ev
     return (ev.EV_STMT | ev.EV_CALL | ev.EV_ACCESS | ev.EV_IMPORT
-            | ev.EV_MESSAGE | ev.EV_CHAN | ev.EV_BRANCH | ev.EV_NOTIFY)
+            | ev.EV_MESSAGE | ev.EV_CHAN | ev.EV_BRANCH | ev.EV_NOTIFY
+            | ev.EV_SOLVE)
 
 
 #: the debug events the C engine raises (rt-eng zbc_events.c); a session's
@@ -65,6 +66,114 @@ def needs_solver(model) -> bool:
     return any(op in (Op.SOLVE, Op.SOLVE_NODE) for op in _ops(model))
 
 
+def explain_unsat(model, exc) -> None:
+    """When engine error ``exc`` is an unsat solve the engine names (its
+    ``"solve"`` index and ``"pins"``, F3.8c), name the conflicting
+    constraints' source lines as the Python VM does: the message gains
+    "; conflicting constraints: f:l, ..." and ``exc.core`` their ``Loc``s."""
+    err = getattr(exc, "error", None)
+    if not isinstance(err, dict):
+        return
+    pins = {v: val for v, val in err.get("pins", [])}
+    try:
+        if err.get("solve") is not None:
+            from zuspec.be.bc.interp.extern import _unsat
+
+            u = _unsat(model.problems[err["solve"]], pins)
+        elif err.get("act") is not None:
+            u = _cone_unsat(model, err, pins)
+        else:
+            return
+    except Exception:       # noqa: BLE001 - the engine's error stands
+        return
+    exc.core = u.core
+    if u.core:
+        detail = str(u).split("; ", 1)[1]
+        exc.args = (f"{exc.args[0] if exc.args else ''}; {detail}",) + exc.args[1:]
+        err["message"] = exc.args[0]
+        err["core"] = [f"{c.file}:{c.line}" for c in u.core]
+
+
+def _cone_unsat(model, err, pins):
+    """:func:`explain_unsat` for an activation cone: the engine's
+    ``"act"`` (coroutine), ``"cone"`` and ``"enabled"`` constraints, as
+    be-bc ``Activation._unsat`` diagnoses it."""
+    from zuspec.be.bc.interp.activation import _domain_value
+    from zuspec.be.bc.interp.solve_cache import SolveUnsatError
+    from zuspec.be.bc.interp.unsat_core import describe, unsat_core
+
+    t = model.activations[err["act"]]
+    cone = t.cones[err["cone"]]
+    core = unsat_core(t._problem(cone, tuple(err.get("enabled", []))),
+                      {i: _domain_value(val, cone.vars[i]) for i, val in pins.items()})
+    u = SolveUnsatError("no values satisfy the constraints in force"
+                        + ("; " + describe(core) if core else ""))
+    u.core = [c.loc for c in core]
+    return u
+
+
+def explain_solve(model, det: dict) -> None:
+    """Complete the C engine's ``solve`` event ``det`` (F3.10b) as be-bc
+    ``Activation.explain`` has it: the engine's ``act``, ``cone``,
+    ``enabled`` and ``witness`` give way to ``softs`` and ``dropped`` (the
+    softs in force the cone's values break, by source line)."""
+    from zuspec.be.bc.interp.activation import _domain_value
+    from zuspec.be.bc.interp.unsat_core import dropped_softs, soft_detail
+    from zuspec.ir.core import constraint as C
+
+    if "solve" in det:
+        _explain_solve_op(model, det)
+        return
+    act, ci = det.pop("act", None), det.pop("cone", None)
+    enabled, wit = det.pop("enabled", []), det.pop("witness", None)
+    det["dropped"] = []
+    try:
+        t = model.activations[act]
+        cone = t.cones[ci]
+        softs = [i for i in enabled
+                 if isinstance(cone.constraints[i].constraint, C.ConstraintSoft)]
+        det["softs"] = len(softs)
+        if softs and wit is not None:
+            vals = {i: _domain_value(w, v) for i, (w, v) in enumerate(zip(wit, cone.vars))}
+            src = t._problem(cone, tuple(softs))
+            gone = {id(c) for c in dropped_softs(src, vals)}
+            det["dropped"] = [soft_detail(c, t.con_text(cone, i))
+                              for i, c in zip(softs, src.constraints) if id(c) in gone]
+    except Exception:       # noqa: BLE001 - the engine's detail stands
+        pass
+
+
+def _explain_solve_op(model, det: dict) -> None:
+    """:func:`explain_solve` for a SOLVE op (be-bc ops_orch
+    ``_solve_event``): the engine's ``solve`` (problem) and ``solved``
+    ([var id, value] pairs) give the values by name, ``softs`` and
+    ``dropped``."""
+    from zuspec.be.bc.interp.activation import describe
+    from zuspec.be.bc.interp.extern import _domain_value
+    from zuspec.be.bc.interp.unsat_core import dropped_softs, soft_detail
+    from zuspec.ir.core import constraint as C
+
+    pid, solved = det.pop("solve"), det.pop("solved", [])
+    try:
+        problem = model.problems[pid]
+        src = problem.source
+        names = problem.var_names
+        if src is None:
+            det["values"] = {names[i]: v for i, v in solved}
+            return
+        vals = {i: _domain_value(v, src.vars[i]) for i, v in solved}
+        det["values"] = {names[i]: v for i, v in vals.items()}
+        softs = [c for c in src.constraints if isinstance(c, C.ConstraintSoft)]
+        det["softs"] = len(softs)
+        if softs:
+            by_slot = {v.slot: v.name for v in src.vars if v.slot is not None}
+            vn = [by_slot.get(i, "$%d" % i) for i in range(max(by_slot, default=-1) + 1)]
+            det["dropped"] = [soft_detail(c, describe(c, vn))
+                              for c in dropped_softs(src, vals)]
+    except Exception:       # noqa: BLE001 - the engine's detail stands
+        pass
+
+
 def check_model(model) -> None:
     """Raise :class:`NativeUnsupported` naming the first op C refuses."""
     from zuspec.be.bc.model import Op
@@ -75,6 +184,25 @@ def check_model(model) -> None:
                 raise NativeUnsupported(
                     f"the C engine does not run {ins.op.name} yet (in "
                     f"{coro.name}): run this test on engine 'py'")
+    for p in getattr(model, "problems", None) or ():
+        if getattr(p, "rand_arrays", None):
+            raise NativeUnsupported(
+                "the C engine has no heap ops yet, so it cannot solve a random "
+                "list's elements: run this test on engine 'py'")
+        if getattr(p, "input_arrays", None):
+            raise NativeUnsupported(
+                "the C engine has no heap ops yet, so it cannot read a list in "
+                "a constraint: run this test on engine 'py'")
+    for name, sig in (getattr(model, "imports", None) or {}).items():
+        if any(len(t) > 2 and t[2] == "string"
+               for t in [sig.get("ret_type") or ()] + list(sig.get("ret_types") or ())):
+            raise NativeUnsupported(
+                f"the C engine has no heap for import {name!r}'s string result "
+                f"yet: run this test on engine 'py'")
+    if getattr(getattr(model, "components", None), "run_hooks", False):
+        raise NativeUnsupported(
+            "the C engine does not run component exec run_start/run_end "
+            "blocks yet: run this test on engine 'py'")
     # rt-eng refuses the whole image (zbc_engine.c act_solve_supported) if any
     # activation's cones need what its SOLVE_NODE does not do yet.
     for coro, table in (getattr(model, "activations", None) or {}).items():
@@ -138,7 +266,7 @@ def run_test(model, symbol: str, seed: int, memory=None,
              imports=None, events=None, watch: int = 0,
              keep=None, setup=(), teardown=(),
              bindings=None, irq: Optional[str] = None,
-             live=None) -> Tuple[int, ...]:
+             live=None, seed_mode: str = "keyed") -> Tuple[int, ...]:
     """Run test function or action ``symbol`` of the root on a fresh C
     engine (an action on a zeroed object of its fields), between
     root functions ``setup`` and ``teardown`` (symbols; tear-down runs also
@@ -155,7 +283,9 @@ def run_test(model, symbol: str, seed: int, memory=None,
     through a CALL is a KeyError. ``irq``: the function entry an interrupt
     (``Engine.notify(N_IRQ, ...)``) starts (``Engine.set_irq``). ``live(eng)``
     is given the running ``Engine`` first and None when the run ends, so a
-    host callback can notify it."""
+    host callback can notify it. ``seed_mode="keyed"`` (default): children's seeds by
+    what they traverse, not their position (be-bc ``RunOpts.seed_mode``);
+    ``"stream"``: by position."""
     from zuspec.be.bc.interp import Obj
     from zuspec.be.bc.interp.extern import Memory, RecordingImportProvider
     from zuspec.rt.eng.host import Engine, run_sync
@@ -167,7 +297,8 @@ def run_test(model, symbol: str, seed: int, memory=None,
     lib = engine_lib(needs_solver(model))
     data = bytearray()
     imports = imports or RecordingImportProvider()
-    with Engine(lib, model.to_bytes(), opts=ENGINE_OPTS) as eng:
+    opts = ENGINE_OPTS + ",seed_mode=" + seed_mode
+    with Engine(lib, model.to_bytes(), opts=opts) as eng:
         if watch and events is not None:
             eng.trace(data.extend, watch & ENGINE_C_EVENTS)
         names = model.components.names
@@ -179,8 +310,12 @@ def run_test(model, symbol: str, seed: int, memory=None,
             live(eng)
 
         def call(sym, obj_slots=0):
-            run_sync(eng.call(sym, (), seed=seed, obj_slots=obj_slots),
-                     memory, imports, bound=bound)
+            try:
+                run_sync(eng.call(sym, (), seed=seed, obj_slots=obj_slots),
+                         memory, imports, bound=bound)
+            except Exception as e:
+                explain_unsat(model, e)
+                raise
         try:
             for sym in setup:
                 call(sym)
@@ -296,8 +431,12 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
         checks = error = None
         try:
             for sym in symbols:
-                run_sync(eng.call(sym, (), seed=seed), memory, imports,
-                         on_stop=on_stop)
+                try:
+                    run_sync(eng.call(sym, (), seed=seed), memory, imports,
+                             on_stop=on_stop)
+                except Exception as e:
+                    explain_unsat(model, e)
+                    raise
             slots = eng.comp_slots()
             checks = ledger(model, Obj(field_names=names,
                                        values=slots[:len(names)]))
@@ -332,6 +471,8 @@ def _emit(data: bytes, events, model=None, imports=None) -> None:
             det["name"] = names.get(det.get("fn_id"))
             if is_mocked is not None:
                 det["mocked"] = bool(is_mocked(det.get("fn_id")))
+        elif d["kind"] == "solve" and model is not None:
+            explain_solve(model, det)
         # ``event`` (not ``emit``): a vm.Session's sink is its ``_Tee``
         events.event(d["kind"], coro=d.get("coro", 0),
                      src_ref=d.get("src_ref", 0), detail=det)

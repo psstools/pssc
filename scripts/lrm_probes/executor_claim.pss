@@ -1,0 +1,9 @@
+// probe: executor claim in an action. LRM Syntax 127-132.
+import executor_pkg::*;
+component pss_top {
+    executor_c<> ex;
+    action Entry {
+        executor_claim_s<> c;
+        exec body { }
+    }
+}

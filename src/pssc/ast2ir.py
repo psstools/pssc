@@ -9,6 +9,7 @@ import copy
 import dataclasses
 import enum
 import logging
+import re
 from typing import Dict, List, Optional, Any, Set, Tuple, TYPE_CHECKING
 import zuspec.ir.core as ir
 
@@ -215,6 +216,35 @@ def _record_deps(ctx, decl, qname) -> None:
     deps = getattr(ctx, "const_deps_by_key", {}).get(_node_key(decl))
     if qname and deps:
         ctx.constant_deps.setdefault(qname, set()).update(deps)
+
+
+def _reads_uid(x, seen) -> bool:
+    if isinstance(x, ir.ExprAttribute) and x.attr == "uid":
+        return True
+    if isinstance(x, (list, tuple)):
+        return any(_reads_uid(y, seen) for y in x)
+    if not dataclasses.is_dataclass(x) or isinstance(x, type) or id(x) in seen:
+        return False
+    seen.add(id(x))
+    return any(_reads_uid(getattr(x, f.name), seen) for f in dataclasses.fields(x)
+               if f.name not in ("loc", "provenance", "super", "datatype"))
+
+
+def _add_uid_fields(ctx) -> None:
+    """Give each base action and component type a non-rand ``bit[32] uid``
+    when some expression reads ``uid``. The parser declares the built-in in
+    its symbol table only. A component's uid is set per instance (ir-core
+    comp_tree), an action's per traversal (be-bc). Flow and resource objects'
+    uid is not supported yet."""
+    if not _reads_uid(list(ctx.type_map.values()), set()):
+        return
+    for dt in ctx.type_map.values():
+        if (not isinstance(dt, ir.DataTypeClass) or dt.super is not None
+                or getattr(dt, "flow_kind", None) is not None
+                or any(f.name == "uid" for f in dt.fields)):
+            continue
+        dt.fields.append(ir.Field(name="uid",
+                                  datatype=ir.DataTypeInt(bits=32, signed=False)))
 
 
 def _mark_offset_functions(ctx) -> None:
@@ -499,9 +529,17 @@ class AstToIrContext:
 
     def __init__(self):
         self.type_map: Dict[str, ir.DataType] = {}
+        # `import class C` (LRM 22.4): not supported (owner's ruling, F6.13).
+        # The declaration is allowed; a use of C as a type is refused by
+        # _check_refs_resolve, located at the declaration. Name -> `line N: `.
+        self.import_classes: Dict[str, str] = {}
         # `export T(...);` (LRM 20.10): the exported actions, qualified as
         # the linker resolved them, in source order.
         self.export_actions: List[str] = []
+        # Each export's parameters (LRM 20.10: `export A1(bit mode);`), by
+        # the exported action's qualified name: the names of the action
+        # fields the caller sets, in order.
+        self.export_params: Dict[str, List[str]] = {}
         self.symbol_table: Dict[str, Any] = {}
         self.errors: List[str] = []
         self.scope_stack: List[ir.DataType] = []
@@ -514,8 +552,18 @@ class AstToIrContext:
         self.specialization_names: Dict[str, Any] = {}
         # Maps qualified action name ('MyC::MyA') -> parent component name ('MyC')
         self.parent_comp_names: Dict[str, str] = {}
+        # `override { type T with T2; }` (LRM 20.5) by the qualified name of
+        # the action that declares it, in source order: (kind, target qname,
+        # with qname, `line N: `), kind 'type' or 'instance' (the instance
+        # path, dotted, as target). Applied by action_override.apply.
+        self.action_overrides: Dict[str, List[tuple]] = {}
+        # The same, by the qualified name of the component that declares it.
+        self.comp_overrides: Dict[str, List[tuple]] = {}
         # Set of local variable names in the current scope (e.g. foreach loop vars)
         self.local_vars: set = set()
+        # A local name that stands for a path, not a value: the iterator of
+        # `forall (it: A)` over action handles, bound to each handle in turn.
+        self.local_aliases: Dict[str, ir.Expr] = {}
         # Package/global-scope `import target/solve function` declarations,
         # surfaced so the SV backend can expose each on `import_api_if` and route
         # exec-body calls through the import handle.
@@ -579,14 +627,10 @@ class AstToIrContext:
         # be reported by name -- §13.3 g forbids `default` there, and nowhere
         # else.
         self.generic_constraint_name: Optional[str] = None
-        # While a constraint block is translated: the statements in it that
-        # have no IR form yet (`soft`, `dist`, `default`), as
-        # ``(kind, where)``. They end up on the block's function as
-        # ``metadata["untranslated"]``, so a consumer that SOLVES the block
-        # refuses it; one that only reads its types (the op-model targets) is
-        # unaffected. None outside a constraint block, where such a
-        # statement is a translation error instead.
-        self.constraint_ledger: Optional[list] = None
+        # True while a constraint block is translated. `soft` and `dist` are
+        # statements of the block there (``ir.StmtSoft``/``ir.StmtDist``);
+        # elsewhere (a `with`, an activity constraint) they are an error.
+        self.in_constraint_block: bool = False
         # While a traversal's `with` block or initializers are translated: the
         # root a name the linker resolved in the traversed action is rooted at
         # (``ir.TypeExprRefTraversed``). None elsewhere.
@@ -661,7 +705,8 @@ class AstToIrTranslator:
     """
 
     def __init__(self, debug: bool = False,
-                 keep_detached_comments: bool = False):
+                 keep_detached_comments: bool = False,
+                 floats: bool = False, pre_body: bool = False):
         """Initialize translator
 
         Args:
@@ -671,9 +716,19 @@ class AstToIrTranslator:
                 those after a block's last statement become a comment-only
                 ``StmtPass`` (`_detached_trailing`). File-scope and
                 declaration orphans are dropped either way.
+            floats: Accept float32/float64 (`DataTypeFloat`, float
+                constants). Off, each use is refused where it stands, as
+                for a construct with no IR form (`_refuse_float`); a back
+                end that lowers floats turns it on.
+            pre_body: Accept an action's ``exec pre_body`` (a function
+                ``pre_body``, exec_kind ``pre_body``). Off, it is refused as
+                an exec kind with nothing to run it; a back end that runs it
+                before ``body`` (bc, ir-core ``_exec_blocks``) turns it on.
         """
         self.debug = debug
         self.keep_detached_comments = keep_detached_comments
+        self.floats = floats
+        self.pre_body = pre_body
         self.logger = logging.getLogger(__name__)
         if debug:
             self.logger.setLevel(logging.DEBUG)
@@ -691,6 +746,9 @@ class AstToIrTranslator:
             Translation context with IR and type registry
         """
         self._type_chain_stack = []
+        #: id(action IR) -> scheduling constraints written in its body before
+        #: its activity (`_body_sched_constraint`)
+        self._pending_sched = {}
         #: fileid -> path, for an IR node's location (``ast_loc``)
         self._files = dict(files or {})
 
@@ -723,6 +781,16 @@ class AstToIrTranslator:
         # the ones it inherits; an unimplemented abstract one is an error.
         from .targets import action_inherit
         action_inherit.complete(ctx)
+
+        # The built-in `uid` (PSS 3.1, clause 9): a field of each action and
+        # component when the model reads it, so the backends need no new name.
+        _add_uid_fields(ctx)
+
+        # `override` blocks (LRM 20.5): each action field and `do` traversal
+        # an override reaches gets a specialized copy of its type, so every
+        # consumer sees plain types.
+        from . import action_override
+        action_override.apply(ctx)
 
         _mark_offset_functions(ctx)
 
@@ -877,6 +945,13 @@ class AstToIrTranslator:
             walk(dtype)
 
         for name in sorted(unresolved):
+            where = ctx.import_classes.get(name.rsplit("::", 1)[-1])
+            if where is not None:
+                ctx.add_error(
+                    f"{where}'{name}' is an 'import class' "
+                    f"({unresolved[name]} use(s) as a type), which is not "
+                    f"supported")
+                continue
             ctx.add_error(
                 f"unresolved type reference '{name}' "
                 f"({unresolved[name]} use(s)): no declaration for it was found")
@@ -954,6 +1029,8 @@ class AstToIrTranslator:
                 self._record_export(ctx, child, None, namespace_prefix)
             elif isinstance(child, pss_ast.ExportAction):
                 self._record_export_action(ctx, child)
+            elif isinstance(child, pss_ast.ImportClass):
+                ctx.import_classes[child.getName().getId()] = _ast_where(child)
             elif isinstance(child, pss_ast.Field):
                 # A package- or global-scope field is a `static const`,
                 # `static` written or not (_is_static_const). Its
@@ -974,6 +1051,12 @@ class AstToIrTranslator:
             return
         if qname not in ctx.export_actions:
             ctx.export_actions.append(qname)
+        names = []
+        for i in range(node.numParameters()):
+            n = node.getParameter(i).getName()
+            names.append(n.getId() if hasattr(n, 'getId') else str(n))
+        if names:
+            ctx.export_params[qname] = names
 
     @staticmethod
     def _record_export(ctx: AstToIrContext, node, scope: Optional[str],
@@ -1134,9 +1217,26 @@ class AstToIrTranslator:
                                    ref=self._ref_qname(ctx, ref, decl))
         value = self._linked_static_const(ctx, expr)
         if value is None:
-            return None
+            return self._spec_static_const(ctx, ref)
         return self._const_of_decl(ctx, decl, value,
                                    self._ref_qname(ctx, ref, decl))
+
+    def _spec_static_const(self, ctx: AstToIrContext, ref) -> Optional[ir.ExprConstant]:
+        """A `static const` of a template specialization, folded: what
+        `sizeof_s<T>::nbytes` / `::nbits` (24.10.2) name. pssparser gives the
+        value to the specialization it builds, not to the template's field,
+        so the path is followed through its specialization step. A literal:
+        the specialization has no name a backend could spell."""
+        K = pss_ast.SymbolRefPathElemKind
+        if not any(pe.kind == K.ElemKind_TypeSpec for pe in ref.getPathList()):
+            return None
+        decl = self._symbol_scope_at(ctx, ref, depth=0, specs=True)
+        if not self._is_static_const(decl):
+            return None
+        value = self._static_const_value(ctx, decl)
+        if value is None:
+            return None
+        return self._const_of_decl(ctx, decl, value, None)
 
     def _template_param_at(self, ctx: AstToIrContext, ref):
         """The template parameter declaration a `SymbolRefPath` ending in a
@@ -1190,7 +1290,8 @@ class AstToIrTranslator:
         return out
 
     def _specialized_struct(self, ctx: AstToIrContext, type_id,
-                            base_name: str) -> Optional[ir.DataType]:
+                            base_name: str,
+                            types_only: bool = False) -> Optional[ir.DataType]:
         """The struct a template specialization (`s_s<4>`) names, translated
         once as a type of its own, or None if *type_id* names no struct
         specialization whose arguments are all values.
@@ -1206,14 +1307,39 @@ class AstToIrTranslator:
             return None
         spec = self._symbol_scope_at(ctx, ref, depth=0, specs=True)
         struct = spec.getTarget() if hasattr(spec, "getTarget") else None
-        if not isinstance(struct, pss_ast.Struct):
+        is_comp = isinstance(struct, pss_ast.Component)
+        if not isinstance(struct, pss_ast.Struct) and not is_comp:
             return None
         params = struct.getParams()
+        # A component is specialized only by a type argument
+        # (`executor_c<t_s>`, F5.4b); with values alone it stays the template.
+        # So is a struct base with *types_only* (F7.3b).
+        if (is_comp or types_only) and not any(
+                isinstance(params.getParam(i), pss_ast.TemplateGenericTypeParamDecl)
+                for i in range(params.numParams() if params is not None else 0)):
+            return None
         args: List[str] = []
+        targs: List[Optional[str]] = []     # qualified type args (F7.3a)
         for i in range(params.numParams() if params is not None else 0):
-            c = self._template_value(ctx, params.getParam(i))
+            p = params.getParam(i)
+            if isinstance(p, pss_ast.TemplateGenericTypeParamDecl):
+                # A type argument names the specialization by the type's
+                # short name: `executor_claim_s<my_trait_s>` is
+                # `executor_claim_s_my_trait_s` (F5.4b).
+                dflt = p.getDflt()
+                if isinstance(dflt, pss_ast.DataTypeUserDefined):
+                    dflt = dflt.getType_id()
+                tn = (self._linked_type_name(ctx, dflt)
+                      if isinstance(dflt, pss_ast.TypeIdentifier) else None)
+                if not tn:
+                    return None
+                args.append(tn.rsplit("::", 1)[-1])
+                targs.append(tn)
+                continue
+            targs.append(None)
+            c = self._template_value(ctx, p)
             if c is None:
-                return None      # a type parameter (E25), or no value
+                return None      # no value
             owner = c.ref.rsplit("::", 1)[0] if c.ref and "::" in c.ref else None
             if owner and any(isinstance(ctx.get_type(n), ir.DataTypeEnum)
                              for n in (owner, owner.rsplit("::", 1)[-1])):
@@ -1244,7 +1370,16 @@ class AstToIrTranslator:
             return existing
         if existing is not None:
             return existing
-        out = self._translate_struct(ctx, struct, name=name)
+        out = (self._translate_component(ctx, struct, name=name) if is_comp
+               else self._translate_struct(ctx, struct, name=name))
+        out.template = base_name          # the template's qualified name
+        out.template_args = targs
+        if base_name == "executor_pkg::executor_claim_s":
+            # The executor a claim is assigned (24.6.2.3): an EXEC row id,
+            # solved with the claim's trait (be-bc), not a name PSS can write.
+            out.fields.append(ir.Field(
+                name="$exec", datatype=ir.DataTypeInt(bits=32, signed=False),
+                kind=ir.FieldKind.Field, rand_kind='rand'))
         specs[name] = out
         return out
 
@@ -1448,6 +1583,10 @@ class AstToIrTranslator:
         'ConstraintBlock':            ('_body_constraint',     _ALL_BODIES),
         'GenericConstraintDeclValue': ('_body_generic_value',  _ALL_BODIES),
         'Covergroup':                 ('_body_covergroup',     {'action', 'struct'}),
+        'CovergroupInstantiation':    ('_body_covergroup_inst', {'action', 'struct'}),
+        # Expanded at each instance (`_body_covergroup_inst`), as one
+        # declared in a package is.
+        'CovergroupType':             (None,                   {'component'}),
         'FunctionDefinition':         ('_body_function',       {'component', 'action'}),
         'ExportFunction':             ('_body_export_function', {'component'}),
         'ExportAction':               ('_body_export_action',  {'component'}),
@@ -1459,6 +1598,12 @@ class AstToIrTranslator:
         'FieldRef':                   ('_body_field_ref',      {'action'}),
         'FieldClaim':                 ('_body_field_claim',    {'action'}),
         'ActivityDecl':               ('_body_activity',       {'action'}),
+        # LRM 13.3.7: written in the body, it constrains the activity's
+        # sub-actions as if written in the activity.
+        'ActivitySchedulingConstraint': ('_body_sched_constraint', {'action'}),
+        # Recorded here, applied once every type is translated
+        # (action_override.apply).
+        'OverrideDecl':               ('_body_override',       {'action', 'component'}),
         # A name lookup is the linker's; ast2ir reads what it resolved.
         'PackageImportStmt':          (None,                   _ALL_BODIES),
         # A declaration only: the definition is built in or imported, and a
@@ -1581,6 +1726,9 @@ class AstToIrTranslator:
         """
         kind = self._body_kind(target_ir)
         entry = self._EXEC_FUNCS.get(child.getKind())
+        if (entry is None and self.pre_body
+                and child.getKind() == pss_ast.ExecKind.ExecKind_PreBody):
+            entry = ('pre_body', False, {'action'})
         if entry is None or kind not in entry[2]:
             ek = self._EXEC_KEYWORDS.get(child.getKind(), child.getKind())
             ctx.add_error(f"{_ast_where(child)}'exec {ek}' in {kind} "
@@ -1612,7 +1760,8 @@ class AstToIrTranslator:
         target_ir.functions.append(
             ir.Function(name=name, is_async=is_async, body=stmts,
                         metadata={"exec_kind": name},
-                        annotations=self._annotations(ctx, child)))
+                        annotations=self._annotations(ctx, child),
+                        loc=self._loc(child)))
 
     @staticmethod
     def _top_locals(stmts) -> set:
@@ -1634,7 +1783,83 @@ class AstToIrTranslator:
     def _body_covergroup(self, ctx, child, target_ir, qualified_name):
         cg = self._translate_covergroup(ctx, child)
         if cg is not None:
+            cg.parent = qualified_name
             target_ir.covergroups.append(cg)
+
+    def _body_covergroup_inst(self, ctx, child, target_ir, qualified_name):
+        """``cg_t cx(x, f);`` or ``cg_t cx(.v(x), .f(f));`` (LRM 19.2): the
+        type is expanded here, once per instance, with each parameter
+        replaced by the field it is bound to -- an inline covergroup to
+        every backend, with ``type_name`` saying what it is an instance of.
+        """
+        where = _ast_where(child)
+        inst = self._id_name(child.getName())
+        decl = self._linked_decl(ctx, child.getType())
+        cg_type = decl.getTarget() if hasattr(decl, 'getTarget') else None
+        if not isinstance(cg_type, pss_ast.CovergroupType):
+            ctx.add_error(f"{where}covergroup instance '{inst}': its type "
+                          f"is not a covergroup type")
+            return
+        type_name = self._linked_type_name(ctx, child.getType())
+        params = [self._id_name(c.getName()) for c in cg_type.children()
+                  if isinstance(c, pss_ast.Field)]
+        actuals = {}
+        if child.numPortmap():
+            for pm in child.getPortmapList():
+                pn = self._id_name(pm.getName())
+                if pn not in params:
+                    ctx.add_error(f"{where}covergroup instance '{inst}': "
+                                  f"'{type_name}' has no parameter '{pn}'")
+                    return
+                actuals[pn] = pm.getTarget()
+        else:
+            actuals = {pn: child.getTarget(i) for i, pn in enumerate(params)
+                       if i < child.numTargets()}
+            if child.numTargets() > len(params):
+                actuals = {}
+        if sorted(actuals) != sorted(params):
+            ctx.add_error(f"{where}covergroup instance '{inst}': "
+                          f"'{type_name}' takes {len(params)} argument(s) "
+                          f"({', '.join(params)}); each needs one")
+            return
+        bound = {}
+        for pn, e in actuals.items():
+            bound[pn] = self._translate_expression(ctx, e)
+            if bound[pn] is None:
+                ctx.add_error(f"{where}covergroup instance '{inst}': the "
+                              f"argument for '{pn}' could not be translated")
+                return
+        cg = self._translate_covergroup(
+            ctx, cg_type, self._cov_options(ctx, child, inst,
+                                            tuple(self._COV_OPTIONS)))
+        if cg is None:
+            return
+        cg = self._bind_cg_params(cg, bound)
+        cg.name = cg.instance_name = inst
+        cg.type_name = type_name
+        cg.parent = qualified_name
+        cg.loc = self._loc(child)
+        target_ir.covergroups.append(cg)
+
+    @classmethod
+    def _bind_cg_params(cls, node, bound):
+        """*node* (IR) with each parameter reference ``self.<p>`` replaced
+        by ``bound[p]``: inside a covergroup type only its parameters are
+        named that way."""
+        if isinstance(node, ir.ExprAttribute) \
+                and isinstance(node.value, ir.TypeExprRefSelf) \
+                and node.attr in bound:
+            return copy.deepcopy(bound[node.attr])
+        if isinstance(node, list):
+            return [cls._bind_cg_params(n, bound) for n in node]
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            for f in dataclasses.fields(node):
+                if f.name == 'loc':
+                    continue
+                v = getattr(node, f.name)
+                if isinstance(v, list) or dataclasses.is_dataclass(v):
+                    setattr(node, f.name, cls._bind_cg_params(v, bound))
+        return node
 
     def _body_activity(self, ctx, child, target_ir, qualified_name):
         # LRM 11.1: more than one activity in an action runs as if the
@@ -1646,6 +1871,21 @@ class AstToIrTranslator:
                           f"activities run as one 'schedule', LRM 11.1)")
             return
         target_ir.activity_ir = self._translate_activity_body(ctx, child)
+        target_ir.activity_ir.stmts.extend(
+            stmt for stmt, _ in self._pending_sched.pop(id(target_ir), []))
+
+    def _body_sched_constraint(self, ctx, child, target_ir, qualified_name):
+        # Joins the activity's statements, where the planner finds the
+        # activity form (action_tree.scheduling_constraints). The body may
+        # write it before the activity: held until `_body_activity`.
+        stmt = self._translate_activity_stmt(ctx, child)
+        if stmt is None:
+            return
+        if target_ir.activity_ir is not None:
+            target_ir.activity_ir.stmts.append(stmt)
+        else:
+            self._pending_sched.setdefault(id(target_ir), []).append(
+                (stmt, child))
 
     def _body_function(self, ctx, child, target_ir, qualified_name):
         func = self._translate_function(ctx, child)
@@ -1692,6 +1932,40 @@ class AstToIrTranslator:
 
     def _body_enum(self, ctx, child, target_ir, qualified_name):
         self._translate_enum(ctx, child)
+
+    def _body_override(self, ctx, child, target_ir, qualified_name):
+        kind = self._body_kind(target_ir)
+        for ovr in child.getChildren():
+            where = _ast_where(ovr) or _ast_where(child)
+            with_q = self._linked_type_name(ctx, ovr.getWith_t())
+            if type(ovr).__name__ == "InstanceOverride":
+                path = ovr.getTarget().getHier_id()
+                target = ".".join(path.getElem(i).getId().getId()
+                                  for i in range(path.numElems())) \
+                    if path is not None else None
+                ovr_kind = "instance"
+            else:
+                target = self._linked_type_name(ctx, ovr.getTarget())
+                ovr_kind = "type"
+            if target is None or with_q is None:
+                ctx.add_error(f"{where}an override could not be resolved")
+                continue
+            if kind == "component":
+                # A component's overrides replace component types (F8.8c).
+                tgt = ctx.get_type(with_q)
+                if isinstance(tgt, ir.DataTypeClass) \
+                        and not isinstance(tgt, ir.DataTypeComponent) \
+                        and getattr(tgt, "flow_kind", None) is None:
+                    ctx.add_error(
+                        f"{where}an override of an action type in component "
+                        f"'{qualified_name}' is an error (LRM 20.5); write it "
+                        f"in the action that contains the field")
+                    continue
+                ctx.comp_overrides.setdefault(qualified_name, []).append(
+                    (ovr_kind, target, with_q, where))
+                continue
+            ctx.action_overrides.setdefault(qualified_name, []).append(
+                (ovr_kind, target, with_q, where))
 
     def _body_annotation(self, ctx, child, target_ir, qualified_name):
         from pssparser import annotations as pa
@@ -1834,7 +2108,8 @@ class AstToIrTranslator:
         # Recurse into package children using the same unit-level dispatch
         self._translate_unit(ctx, pkg, namespace_prefix=prefix, phase=phase)
 
-    def _translate_component(self, ctx: AstToIrContext, component: pss_ast.Component, namespace_prefix: str = "") -> ir.DataTypeComponent:
+    def _translate_component(self, ctx: AstToIrContext, component: pss_ast.Component, namespace_prefix: str = "",
+                             name: Optional[str] = None) -> ir.DataTypeComponent:
         """Translate a PSS component to IR
 
         Args:
@@ -1853,7 +2128,9 @@ class AstToIrTranslator:
         else:
             comp_name = str(name_node)
 
-        qualified_name = f"{namespace_prefix}{comp_name}"
+        # *name*: a specialization's (`executor_c<t_s>` is
+        # `executor_pkg::executor_c_t_s`, `_specialized_struct`).
+        qualified_name = name or f"{namespace_prefix}{comp_name}"
 
         if self.debug:
             self.logger.debug(f"Translating component: {qualified_name}")
@@ -1915,8 +2192,14 @@ class AstToIrTranslator:
         # consumer finds the base without guessing. A template base
         # (`executor_c<>`, `reg_c<...>`) keeps its spelled name.
         if super_name:
+            # A base with a type argument (`core_c : executor_c<t_s>`) is
+            # that specialization (F5.4b).
+            sup_t = component.getSuper_t()
+            spec = (self._specialized_struct(ctx, sup_t, super_name)
+                    if isinstance(sup_t, pss_ast.TypeIdentifier) else None)
             comp.super = ir.DataTypeRef(
-                ref_name=self._linked_type_name(ctx, component.getSuper_t())
+                ref_name=(spec.name if spec is not None else None)
+                or self._linked_type_name(ctx, sup_t)
                 or super_name)
 
         # Translate children (fields, functions, nested types). Shared with
@@ -2066,16 +2349,15 @@ class AstToIrTranslator:
             pool_name=pool_path[-1],
             pool_path=pool_path,
             field_paths=[
-                p for p in (self._bind_target_path(ctx, t) for t in targets)
-                if p is not None
+                p for t in targets for p in self._bind_target_paths(ctx, t)
             ],
             is_wildcard=any(t.getIs_wildcard() and t.numPath() == 0
                             for t in targets),
         ))
 
-    @staticmethod
-    def _bind_target_path(ctx: AstToIrContext, target) -> Optional[str]:
-        """Flatten a ``ComponentBindTarget`` to its dotted path, or ``None``.
+    def _bind_target_paths(self, ctx: AstToIrContext, target) -> List[str]:
+        """Flatten a ``ComponentBindTarget`` to its dotted paths (none, one,
+        or one per selected element of a component array).
 
         The parser splits ``gfx0.producer.out`` three ways: the component
         instances crossed (``getPath()``), the action type (``getType_id()``)
@@ -2084,24 +2366,35 @@ class AstToIrTranslator:
         wildcard is recorded on the enclosing ``PoolBind`` -- and one under
         instances (``dma0.*``) is that path with ``*`` last.
 
-        A range (``gfx[0..1].producer.out``) selects several instances, which
-        only the pool-binding table (P2) can represent: it is a located error,
-        never dropped.
+        Elements of a component array (``gfx[0..1].producer.out``, LRM 15.3
+        a) expand to one path per element (``gfx[0]...``, ``gfx[1]...``); a
+        whole array named without brackets is the pool-binding table's to
+        expand. An open range (``gfx[2..]``) or a range over the action's
+        reference field is a located error, never dropped.
         """
-        parts: List[str] = []
-        ranged = target.getRange() is not None
+        prefixes: List[str] = [""]
+        if target.getRange() is not None:
+            ctx.add_error(f"{_ast_where(target)}bind of a range of reference "
+                          f"fields is not supported")
+            return []
         for i in range(target.numPath()):
             elem = target.getPath(i)
-            ranged = ranged or elem.getRange() is not None
-            parts.append(elem.getId().getId().getId())
-        if ranged:
-            ctx.add_error(f"{_ast_where(target)}bind ranges are not supported "
-                          f"yet (P2 pool-binding table)")
-            return None
+            name = elem.getId().getId().getId()
+            names = [name]
+            rng = elem.getRange()
+            if rng is not None:
+                idx = self._bind_range_indices(ctx, rng)
+                if idx is None:
+                    ctx.add_error(f"{_ast_where(target)}bind range over {name!r} "
+                                  f"must be constant and closed")
+                    return []
+                names = ["%s[%d]" % (name, k) for k in idx]
+            prefixes = [(p + "." if p else "") + n for p in prefixes for n in names]
         if target.getIs_wildcard():
             # `sub.*` binds the subtree of `sub` (LRM Ex 134); a bare `*`,
             # the binding component's own, recorded on the PoolBind.
-            return ".".join(parts + ["*"]) if parts else None
+            return [p + ".*" for p in prefixes if p]
+        parts: List[str] = []
         type_id = target.getType_id()
         if type_id is not None:
             for i in range(type_id.numElems()):
@@ -2111,7 +2404,26 @@ class AstToIrTranslator:
         field = target.getField()
         if field is not None:
             parts.append(field.getId().getId())
-        return ".".join(parts) if parts else None
+        if not parts:
+            return [p for p in prefixes if p]
+        tail = ".".join(parts)
+        return [(p + "." if p else "") + tail for p in prefixes]
+
+    def _bind_range_indices(self, ctx: AstToIrContext, rng) -> Optional[List[int]]:
+        """The element indices a constant, closed ``[a, b..c]`` selects."""
+        out: List[int] = []
+        for k in range(rng.numValues()):
+            v = rng.getValue(k)
+            lo_n, hi_n = v.getLhs(), v.getRhs()
+            if lo_n is None or (hi_n is None and not v.getSingle()):
+                return None
+            lo = _eval_const_ir(self._translate_expression(ctx, lo_n))
+            hi = lo if hi_n is None else _eval_const_ir(
+                self._translate_expression(ctx, hi_n))
+            if not isinstance(lo, int) or not isinstance(hi, int):
+                return None
+            out.extend(range(lo, hi + 1))
+        return out
 
     def _pool_elem_type_name(self, type_node) -> Optional[str]:
         """Best-effort element-type name from a pool's DataTypeUserDefined node."""
@@ -2219,6 +2531,10 @@ class AstToIrTranslator:
                                   action_ir.name if namespace_prefix
                                   else (f"{parent_comp_name}::{action_name}"
                                         if parent_comp_name else action_name))
+        for _, node in self._pending_sched.pop(id(action_ir), []):
+            ctx.add_error(f"{_ast_where(node)}a scheduling constraint in "
+                          f"action '{action_ir.name}' needs an activity "
+                          f"whose sub-actions it orders")
 
         # Flush any `rand int in [range]` domain constraints onto this action.
         self._flush_range_constraints(action_ir)
@@ -2393,9 +2709,33 @@ class AstToIrTranslator:
             if collection is None:
                 ctx.add_error(f"{where}foreach: the collection could not be translated")
                 return None
+            if it_id is None:
+                return ir.ActivityForeach(
+                    iterator=iterator, collection=collection, index_var=index_var,
+                    body=self._activity_body(ctx, node.getBody()),
+                )
+            # `foreach (e : arr)`: the body reads `e` as `arr[i]`, `i` the
+            # loop's index (a hidden one when the source names none), so a
+            # `with` reads the element the iteration is at.
+            if index_var is None:
+                index_var = iterator + "$i"
+            was_local = iterator in ctx.local_vars
+            saved_alias = ctx.local_aliases.pop(iterator, None)
+            ctx.local_vars.add(iterator)
+            ctx.local_aliases[iterator] = ir.ExprSubscript(
+                value=collection,
+                slice=ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr=index_var))
+            try:
+                body = self._activity_body(ctx, node.getBody())
+            finally:
+                ctx.local_aliases.pop(iterator, None)
+                if saved_alias is not None:
+                    ctx.local_aliases[iterator] = saved_alias
+                if not was_local:
+                    ctx.local_vars.discard(iterator)
             return ir.ActivityForeach(
                 iterator=iterator, collection=collection, index_var=index_var,
-                body=self._activity_body(ctx, node.getBody()),
+                body=body,
             )
 
         if isinstance(node, pss_ast.ActivityIfElse):
@@ -2634,6 +2974,15 @@ class AstToIrTranslator:
             if index is None:
                 ctx.add_error(f"{where}the index of '{handle}' could not be translated")
                 return None
+        alias = ctx.local_aliases.get(handle) if index is None else None
+        if not (isinstance(alias, ir.ExprSubscript)
+                and isinstance(alias.value, ir.ExprAttribute)
+                and isinstance(alias.value.value, ir.TypeExprRefSelf)):
+            alias = None
+        if alias is not None:
+            # `foreach (h : aa) { h; }` traverses the element `aa[<index>]`.
+            # Its type is the array's, which the lowering reads off the field.
+            handle, index = alias.value.attr, alias.slice
         inline_constraints = self._extract_inline_constraints(ctx, node)
         # `comp == X` steers the traversal (LRM 13.4.5); it is taken out the
         # same way as for `do T with`, so no consumer reads it as data.
@@ -2645,7 +2994,7 @@ class AstToIrTranslator:
         return ir.ActivityTraversal(
             handle=handle, index=index, inline_constraints=inline_constraints,
             comp_expr=comp_expr, initializers=initializers,
-            type_qname=self._traversed_type_qname(ctx, decl))
+            type_qname=None if alias is not None else self._traversed_type_qname(ctx, decl))
 
     def _traversed_type_qname(self, ctx: AstToIrContext, decl) -> Optional[str]:
         """The qualified action type a traversal reference was LINKED to.
@@ -2710,15 +3059,19 @@ class AstToIrTranslator:
         # (LRM 13.4.5): taken out as comp_expr, which a consumer lowers or
         # refuses.
         comp_expr, filtered = self._extract_comp_expr(inline_constraints)
-        return ir.ActivityAnonTraversal(
+        scope = self._symbol_scope_at(ctx, type_id.getTarget(), depth=0)
+        trav = ir.ActivityAnonTraversal(
             action_type=action_type,
-            type_qname=self._traversed_type_qname(
-                ctx, self._symbol_scope_at(ctx, type_id.getTarget(), depth=0)),
+            type_qname=self._traversed_type_qname(ctx, scope),
             label=label,
             inline_constraints=filtered,
             comp_expr=comp_expr,
             initializers=self._translate_initializers(ctx, node),
         )
+        # `do AB` of an abstract AB is checked once overrides are applied
+        # (action_override.apply), which may replace AB; this is where.
+        trav.metadata_where = _ast_where(node)
+        return trav
 
     def _translate_initializers(self, ctx, node) -> list:
         """``{.x = 1, .s.f = q}`` on *node* -- a traversal, or the handle
@@ -2757,15 +3110,35 @@ class AstToIrTranslator:
         """The expressions of constraint statements *stmts*, for a list typed
         ``List[Expr]``. A statement that is not an expression (an ``if``, a
         ``foreach``) is a located error: it used to be dropped, which
-        silently removed a constraint the user wrote."""
+        silently removed a constraint the user wrote. A ``soft e`` is carried
+        as ``ExprCall(soft, [e])``, as ``a -> b`` is as ``implies``; a
+        ``dist x in [r := w, s :/ v, t]`` as ``ExprCall(dist, [x, ...])``,
+        an item ``ExprCall(':=' or ':/', [range, w])`` or a bare range; a
+        ``unique {a, b}`` as ``ExprCall(unique, [a, b])``."""
         exprs = []
         for s in stmts:
             if isinstance(s, ir.StmtExpr):
                 exprs.append(s.expr)
+            elif isinstance(s, ir.StmtSoft):
+                exprs.append(ir.ExprCall(func=ir.ExprRefUnresolved(name='soft'),
+                                         args=[s.expr]))
+            elif isinstance(s, ir.StmtDist):
+                items = [w.rng if w.weight is None else ir.ExprCall(
+                    func=ir.ExprRefUnresolved(name=':/' if w.per_value else ':='),
+                    args=[w.rng, w.weight]) for w in s.weights]
+                exprs.append(ir.ExprCall(func=ir.ExprRefUnresolved(name='dist'),
+                                         args=[s.target] + items))
+            elif isinstance(s, ir.StmtUnique):
+                exprs.append(ir.ExprCall(func=ir.ExprRefUnresolved(name='unique'),
+                                         args=list(s.items)))
             else:
                 kind = type(s).__name__.removeprefix("Stmt").lower()
                 ctx.add_error(f"{where}'{kind}' inside {what} is not "
                               f"supported yet")
+                continue
+            if exprs[-1].loc is None:
+                # F3.8b: an unsat solve names a 'with' item by its line
+                exprs[-1].loc = s.loc
         return exprs
 
     def _extract_inline_constraints(self, ctx, node) -> list:
@@ -3777,6 +4150,14 @@ class AstToIrTranslator:
                 super_name += "_BIG_ENDIAN"
                 if generic is not None and ctx.get_type(super_name) is None:
                     ctx.add_type(super_name, generic)
+            elif super_name and isinstance(super_t, pss_ast.TypeIdentifier):
+                # A base with a type argument (`transparent_addr_region_s<T>`
+                # : `addr_region_s<T>`) is that specialization, so its
+                # `TRAIT trait` is the argument's type (F7.3b).
+                spec = self._specialized_struct(ctx, super_t, super_name,
+                                                types_only=True)
+                if spec is not None:
+                    super_name = spec.name
             if super_name:
                 struct_ir.super = ir.DataTypeRef(ref_name=super_name)
 
@@ -3903,13 +4284,162 @@ class AstToIrTranslator:
             coll = ir.ExprAttribute(value=coll, attr=name)
         return coll
 
+    def _forall_type_handles(self, ctx: AstToIrContext, type_id,
+                             where: str = "",
+                             within: Optional[ir.Expr] = None) -> Optional[List[ir.Expr]]:
+        """Self-relative paths of the handles `forall (it: T)` iterates.
+
+        Without `in`, `forall` covers every instance of type T
+        (or a subtype) under the enclosing scope, sub-action handles
+        included. None when the name is not a type but a field of the scope
+        (`forall (e: arr)`: the collection form). Types are matched by their
+        unqualified name. With *within* (`forall (it: A in c)`, c a handle
+        path), the instances under that handle; None when *within* is not a
+        handle (a collection: arrays, M6). An anonymous traversal (`do A`) of a matching type
+        has no handle to constrain yet: a located error, not a skipped one.
+        """
+        scope = ctx.current_scope()
+        ti = type_id.getType_id() if type_id is not None and hasattr(type_id, 'getType_id') else None
+        if scope is None or ti is None or ti.numElems() == 0:
+            return None
+        elem = ti.getElem(ti.numElems() - 1)
+        id_obj = elem.getId() if elem is not None else None
+        if id_obj is None:
+            return None
+        want = id_obj.getId() if isinstance(id_obj, pss_ast.ExprId) else str(id_obj)
+        short = lambda n: (n or "").split("::")[-1]
+        by_short: Dict[str, ir.DataType] = {}
+        for qn, t in ctx.type_map.items():
+            by_short.setdefault(short(qn), t)
+
+        def resolve(dt) -> Optional[ir.DataType]:
+            if isinstance(dt, ir.DataTypeRef):
+                return ctx.type_map.get(dt.ref_name) or by_short.get(short(dt.ref_name))
+            return dt
+
+        def fields_of(t) -> List[ir.Field]:
+            out, seen = [], set()
+            while isinstance(t, ir.DataTypeStruct) and id(t) not in seen:
+                seen.add(id(t))
+                out = list(t.fields) + out
+                t = resolve(t.super)
+            return out
+
+        def is_a(t) -> bool:
+            seen = set()
+            while isinstance(t, ir.DataTypeStruct) and id(t) not in seen:
+                seen.add(id(t))
+                if short(getattr(t, 'name', None)) == want:
+                    return True
+                t = resolve(t.super)
+            return False
+
+        if within is None and ti.numElems() == 1 and any(
+                f.name == want for f in fields_of(scope)):
+            return None
+        if want not in by_short:
+            return None
+        base: ir.Expr = ir.TypeExprRefSelf()
+        if within is not None:
+            # The handle's type, field by field from `self`.
+            chain, e = [], within
+            while isinstance(e, ir.ExprAttribute):
+                chain.insert(0, e.attr)
+                e = e.value
+            if not isinstance(e, ir.TypeExprRefSelf):
+                return None
+            for name in chain:
+                f = next((f for f in fields_of(scope) if f.name == name), None)
+                scope = resolve(f.datatype) if f is not None else None
+                if (not isinstance(scope, ir.DataTypeStruct)
+                        or isinstance(scope, ir.DataTypeComponent)):
+                    return None
+            base = within
+
+        handles: List[ir.Expr] = []
+
+        def walk(t, base: ir.Expr, active: set) -> None:
+            for f in fields_of(t):
+                ft = resolve(f.datatype)
+                if (not isinstance(ft, ir.DataTypeStruct)
+                        or isinstance(ft, ir.DataTypeComponent) or id(ft) in active):
+                    continue
+                path = ir.ExprAttribute(value=copy.deepcopy(base), attr=f.name)
+                if is_a(ft):
+                    handles.append(path)
+                walk(ft, path, active | {id(ft)})
+            anon = self._anon_traversals(getattr(t, 'activity_ir', None))
+            if any(is_a(ctx.type_map.get(a.type_qname) or by_short.get(short(a.action_type)))
+                   for a in anon):
+                ctx.add_error(f"{where}forall over '{want}' does not reach an "
+                              f"anonymous traversal (do {want}) yet; traverse "
+                              f"it through a handle")
+
+        if ctx.inline_root is not None:
+            ctx.add_error(f"{where}forall over the type '{want}' inside a "
+                          f"'with' block is not supported yet")
+            return []
+        if within is not None and is_a(scope):
+            handles.append(copy.deepcopy(base))
+        walk(scope, base, {id(scope)})
+        return handles
+
+    @staticmethod
+    def _anon_traversals(stmt) -> List[Any]:
+        """The ``ActivityAnonTraversal`` nodes anywhere under *stmt*."""
+        out: List[Any] = []
+
+        def visit(node) -> None:
+            if isinstance(node, ir.ActivityAnonTraversal):
+                out.append(node)
+            if isinstance(node, list):
+                for x in node:
+                    visit(x)
+            elif isinstance(node, ir.ActivityStmt) and dataclasses.is_dataclass(node):
+                for fld in dataclasses.fields(node):
+                    visit(getattr(node, fld.name, None))
+
+        visit(stmt)
+        return out
+
+    @staticmethod
+    def _constraint_foreach_vars(it_node, idx_node):
+        """``(target, index)`` names of a constraint ``foreach``, as the
+        procedural one has them: ``foreach (v : a[i])`` is ``("v", "i")``,
+        ``foreach (v : a)`` is ``("v", None)`` and ``foreach (a[i])`` is
+        ``("i", "i")`` (the index is the target). ``(None, None)`` if it
+        names neither."""
+        def _name(n):
+            v = n.getName() if n is not None else None
+            if v is None:
+                return None
+            return v.getId() if hasattr(v, 'getId') else str(v)
+        it, idx = _name(it_node), _name(idx_node)
+        return (it if it is not None else idx), idx
+
     def _collect_constraint_stmt(
         self,
         ctx: AstToIrContext,
         stmt,
         body: List[ir.Stmt],
     ) -> None:
-        """Translate a single PSS constraint statement and append IR stmts to body."""
+        """Translate a single PSS constraint statement and append IR stmts to
+        body, each carrying the statement's source location (an unsat solve
+        names the conflicting constraints by it, F3.8)."""
+        n = len(body)
+        self._collect_constraint_stmt_1(ctx, stmt, body)
+        loc = None
+        for st in body[n:]:
+            if getattr(st, "loc", None) is None:
+                loc = loc or self._loc(stmt)
+                st.loc = loc
+
+    def _collect_constraint_stmt_1(
+        self,
+        ctx: AstToIrContext,
+        stmt,
+        body: List[ir.Stmt],
+    ) -> None:
         if isinstance(stmt, pss_ast.ConstraintStmtExpr):
             expr_node = stmt.getExpr()
             if expr_node is None:
@@ -3969,16 +4499,9 @@ class AstToIrTranslator:
         elif isinstance(stmt, pss_ast.ConstraintStmtForeach):
             it_node = stmt.getIt()   # element-style: foreach (e : data)
             idx_node = stmt.getIdx() # index-style:   foreach (data[i])
-            if it_node is not None:
-                var_name_obj = it_node.getName()
-            elif idx_node is not None:
-                var_name_obj = idx_node.getName()
-            else:
+            iter_var_name, idx_var_name = self._constraint_foreach_vars(it_node, idx_node)
+            if iter_var_name is None:
                 return
-            if var_name_obj is None:
-                return
-            iter_var_name = (var_name_obj.getId()
-                             if hasattr(var_name_obj, 'getId') else str(var_name_obj))
 
             collection_expr_node = stmt.getExpr()
             if collection_expr_node is None:
@@ -3988,18 +4511,24 @@ class AstToIrTranslator:
                 return
 
             ctx.local_vars.add(iter_var_name)
+            if idx_var_name is not None:
+                ctx.local_vars.add(idx_var_name)
             foreach_body: List[ir.Stmt] = []
             for j in range(stmt.numConstraints()):
                 sub = stmt.getConstraint(j)
                 if sub is not None:
                     self._collect_constraint_stmt(ctx, sub, foreach_body)
             ctx.local_vars.discard(iter_var_name)
+            ctx.local_vars.discard(idx_var_name)
 
             if foreach_body:
                 body.append(ir.StmtForeach(
                     target=ir.ExprRefLocal(name=iter_var_name),
+                    index_var=(None if idx_var_name is None
+                               else ir.ExprRefLocal(name=idx_var_name)),
                     iter=collection_ir,
                     body=foreach_body,
+                    loc=self._loc(stmt),
                 ))
 
         # ConstraintStmtForall is a subclass of ConstraintScope, so it MUST be
@@ -4016,8 +4545,31 @@ class AstToIrTranslator:
                              if hasattr(iter_id_obj, 'getId') else str(iter_id_obj))
 
             ref_path_node = stmt.getRef_path()
+            within = (None if ref_path_node is None
+                      else self._translate_expression(ctx, ref_path_node))
+            handles = self._forall_type_handles(ctx, stmt.getType_id(),
+                                                _ast_where(stmt), within)
+            if handles is not None:
+                # `forall (it: A)` names a type: the body holds for every
+                # handle of A (or a subtype) under this scope, so it expands
+                # to one copy per handle with `it` bound to that handle.
+                was_local = iter_var_name in ctx.local_vars
+                saved_alias = ctx.local_aliases.pop(iter_var_name, None)
+                ctx.local_vars.add(iter_var_name)
+                for handle in handles:
+                    ctx.local_aliases[iter_var_name] = handle
+                    for j in range(stmt.numConstraints()):
+                        sub = stmt.getConstraint(j)
+                        if sub is not None and not isinstance(sub, pss_ast.ConstraintStmtField):
+                            self._collect_constraint_stmt(ctx, sub, body)
+                ctx.local_aliases.pop(iter_var_name, None)
+                if saved_alias is not None:
+                    ctx.local_aliases[iter_var_name] = saved_alias
+                if not was_local:
+                    ctx.local_vars.discard(iter_var_name)
+                return
             if ref_path_node is not None:
-                collection_ir = self._translate_expression(ctx, ref_path_node)
+                collection_ir = within
             else:
                 # No `in <collection>`: the type position names the collection
                 # itself (a self-relative field path).
@@ -4039,6 +4591,7 @@ class AstToIrTranslator:
                     target=ir.ExprRefLocal(name=iter_var_name),
                     iter=collection_ir,
                     body=forall_body,
+                    loc=self._loc(stmt),
                 ))
 
         elif isinstance(stmt, pss_ast.ConstraintScope):
@@ -4048,27 +4601,20 @@ class AstToIrTranslator:
                     self._collect_constraint_stmt(ctx, sub, body)
 
         elif isinstance(stmt, pss_ast.ConstraintStmtUnique):
-            # StmtUnique names fields of this type. An operand is an
-            # ExprRefPathContext (pssparser X-5); only a single-name one is
-            # such a field. Keeping just the last name of `a.x` made
-            # `unique {a.x, b.x}` into `unique {x, x}`, so a path, and the
-            # one-operand form (`unique {arr}`: distinct elements), are
-            # refused until StmtUnique carries expressions.
-            where = _ast_where(stmt)
-            var_names = []
+            # StmtUnique carries each operand as an expression (`items`), so
+            # a path (`s.x`, `a1.val`) resolves like any constraint operand;
+            # `vars` keeps the names when every operand is a field of this
+            # type, for consumers that read only names. An array operand
+            # (`unique {arr}`) stands for its elements (ir-core expands it).
+            var_names, items = [], []
             for j in range(stmt.numList()):
-                names = self._ref_path_names(stmt.getList(j))
-                if len(names) != 1:
-                    ctx.add_error(
-                        f"{where}unique operand '{'.'.join(names)}' is a path; "
-                        f"only fields of the enclosing type are supported yet")
-                    return
-                var_names.append(names[0])
-            if len(var_names) < 2:
-                ctx.add_error(f"{where}unique with one operand (distinct array "
-                              f"elements) is not supported yet")
-                return
-            body.append(ir.StmtUnique(vars=var_names))
+                op = stmt.getList(j)
+                var_names.append(self._ref_path_names(op))
+                items.append(self._translate_expression(ctx, op))
+            single = all(len(n) == 1 for n in var_names)
+            body.append(ir.StmtUnique(
+                vars=[n[0] for n in var_names] if single else [],
+                items=items))
 
         elif isinstance(stmt, (pss_ast.ConstraintStmtDefault,
                                pss_ast.ConstraintStmtDefaultDisable)):
@@ -4105,13 +4651,19 @@ class AstToIrTranslator:
 
         elif isinstance(stmt, (pss_ast.ConstraintStmtSoft,
                                pss_ast.ConstraintStmtDist)):
-            # No target lowers either from PSS yet (bc can lower both once the
-            # IR spells them). Dropping them silently removed a constraint.
+            # A constraint block keeps both as statements, in declaration
+            # order (soft priority follows it, 13.1.12); a solving consumer
+            # refuses what it cannot lower yet. A `with` or an activity
+            # constraint holds expressions: `_constraint_exprs` carries a
+            # soft or a dist there as a `soft(e)` / `dist(x, ...)` call.
             # pssparser leaves a `dist` statement (and its operand) unlocated:
             # pssc-requests-2026-09-30.md P2.
-            self._untranslated(
-                ctx, stmt,
-                "soft" if isinstance(stmt, pss_ast.ConstraintStmtSoft) else "dist")
+            kind = "soft" if isinstance(stmt, pss_ast.ConstraintStmtSoft) else "dist"
+            out = (self._soft_stmt(ctx, stmt) if kind == "soft"
+                   else self._dist_stmt(ctx, stmt))
+            if out is not None:
+                out.loc = ast_loc(stmt, getattr(self, "_files", {}))
+                body.append(out)
 
         else:
             # Every constraint statement is translated or refused, never
@@ -4119,18 +4671,39 @@ class AstToIrTranslator:
             ctx.add_error(f"{_ast_where(stmt)}constraint statement "
                           f"'{type(stmt).__name__}' is not supported yet")
 
-    @staticmethod
-    def _untranslated(ctx: AstToIrContext, stmt, kind: str) -> None:
-        """A constraint statement with no IR form yet. Dropping it compiled a
-        weaker model without a word; it is recorded on the enclosing
-        constraint block for a solving consumer to refuse, or is an error
-        where there is no block to carry it (a `with`, an activity
-        constraint)."""
+    def _soft_stmt(self, ctx: AstToIrContext, stmt) -> Optional[ir.StmtSoft]:
+        expr = self._translate_expression(ctx, stmt.getExpr())
+        if expr is None:
+            ctx.add_error(f"{_ast_where(stmt)}'soft' has no expression")
+            return None
+        return ir.StmtSoft(expr=expr)
+
+    def _dist_stmt(self, ctx: AstToIrContext, stmt) -> Optional[ir.StmtDist]:
+        """``dist x in [1 := 10, 2..4 :/ 30, 5]``: each item a value or range
+        and its weight (none written: weight 1, ``weight`` None)."""
         where = _ast_where(stmt)
-        if ctx.constraint_ledger is not None:
-            ctx.constraint_ledger.append((kind, where))
-        else:
-            ctx.add_error(f"{where}'{kind}' constraints are not supported yet")
+        target = self._translate_expression(ctx, stmt.getLhs())
+        if target is None:
+            ctx.add_error(f"{where}'dist' names no target")
+            return None
+        weights = []
+        for i in range(stmt.numItems()):
+            item = stmt.getItem(i)
+            rng = item.getRange()
+            lo = rng.getLhs() if rng is not None else None
+            lower = self._translate_expression(ctx, lo) if lo is not None else None
+            if lower is None:
+                ctx.add_error(f"{where}'dist' item {i} has no value")
+                return None
+            hi = rng.getRhs()
+            upper = self._translate_expression(ctx, hi) if hi is not None else None
+            w = item.getWeight()
+            weight = (self._translate_expression(ctx, w.getExpr())
+                      if w is not None else None)
+            weights.append(ir.DistWeight(
+                rng=ir.ExprRange(lower=lower, upper=upper), weight=weight,
+                per_value=bool(w is not None and w.getIs_dividing())))
+        return ir.StmtDist(target=target, weights=weights)
 
     def _collect_constraint_body(self, ctx: AstToIrContext, subs) -> List[ir.Stmt]:
         """The IR statements of a nested constraint body, any kind each."""
@@ -4169,6 +4742,12 @@ class AstToIrTranslator:
             # Auto-generate a unique name based on position in owner's function list
             idx = sum(1 for f in owner.functions if f.metadata.get('_is_constraint'))
             func_name = f'_c_{idx}'
+            # A derived type's block is named apart from its bases': a block of
+            # the same name overrides the base's (named blocks only, 13.1.1),
+            # so an unnamed `_c_0` would silently replace the base's `_c_0`.
+            if getattr(owner, 'super', None) is not None:
+                tag = re.sub(r'\W', '_', owner.name or '')
+                func_name = f'_c_{tag}_{idx}'
 
         # A generic constraint is a template, not a constraint in force (§13.1.2).
         # Its parameters are in scope over its body, so register them as locals for
@@ -4183,7 +4762,7 @@ class AstToIrTranslator:
             ctx.generic_constraint_name = func_name
 
         body: List[ir.Stmt] = []
-        outer_ledger, ctx.constraint_ledger = ctx.constraint_ledger, []
+        outer_in_block, ctx.in_constraint_block = ctx.in_constraint_block, True
 
         for i in range(constraint_block.numConstraints()):
             stmt = constraint_block.getConstraint(i)
@@ -4196,15 +4775,9 @@ class AstToIrTranslator:
                 # Index-style:   foreach (data[i])   → getIdx() returns the var
                 it_node = stmt.getIt()
                 idx_node = stmt.getIdx()
-                if it_node is not None:
-                    var_name_obj = it_node.getName()
-                elif idx_node is not None:
-                    var_name_obj = idx_node.getName()
-                else:
+                iter_var_name, idx_var_name = self._constraint_foreach_vars(it_node, idx_node)
+                if iter_var_name is None:
                     continue
-                if var_name_obj is None:
-                    continue
-                iter_var_name = var_name_obj.getId() if hasattr(var_name_obj, 'getId') else str(var_name_obj)
 
                 collection_expr_node = stmt.getExpr()
                 if collection_expr_node is None:
@@ -4214,16 +4787,21 @@ class AstToIrTranslator:
                     continue
 
                 ctx.local_vars.add(iter_var_name)
+                if idx_var_name is not None:
+                    ctx.local_vars.add(idx_var_name)
                 foreach_body: List[ir.Stmt] = []
                 for j in range(stmt.numConstraints()):
                     sub = stmt.getConstraint(j)
                     if sub is not None:
                         self._collect_constraint_stmt(ctx, sub, foreach_body)
                 ctx.local_vars.discard(iter_var_name)
+                ctx.local_vars.discard(idx_var_name)
 
                 if foreach_body:
                     body.append(ir.StmtForeach(
                         target=ir.ExprRefLocal(name=iter_var_name),
+                        index_var=(None if idx_var_name is None
+                                   else ir.ExprRefLocal(name=idx_var_name)),
                         iter=collection_ir,
                         body=foreach_body,
                     ))
@@ -4232,9 +4810,9 @@ class AstToIrTranslator:
 
         ctx.local_vars -= shadowed
         ctx.generic_constraint_name = outer_generic
-        ledger, ctx.constraint_ledger = ctx.constraint_ledger, outer_ledger
+        ctx.in_constraint_block = outer_in_block
 
-        if not body and not is_generic and not ledger:
+        if not body and not is_generic:
             return None
 
         if is_generic:
@@ -4268,8 +4846,7 @@ class AstToIrTranslator:
             name=func_name,
             is_async=False,
             body=body,
-            metadata=({'_is_constraint': True, 'untranslated': ledger}
-                      if ledger else {'_is_constraint': True}),
+            metadata={'_is_constraint': True},
         )
 
     @staticmethod
@@ -4952,12 +5529,47 @@ class AstToIrTranslator:
             return self._translate_stmt_foreach(ctx, stmt_node)
         elif isinstance(stmt_node, pss_ast.ProceduralStmtMatch):
             return self._translate_stmt_match(ctx, stmt_node)
+        elif isinstance(stmt_node, pss_ast.ProceduralStmtRandomize):
+            return self._translate_stmt_randomize(ctx, stmt_node)
         elif isinstance(stmt_node, pss_ast.ProceduralStmtSuper):
             # Which base block it runs is fixed by where it sits (17.1); the
             # consumer that knows the enclosing type resolves it.
             return ir.StmtSuper()
         else:
             return None
+
+    def _translate_stmt_randomize(self, ctx: AstToIrContext, stmt) -> Optional[ir.Stmt]:
+        """``randomize x, y with { ... };`` -> one StmtRandomize per target
+        list (21.3.1). Targets are plain refs (locals, fields); the `with`
+        constraints are kept as expressions, as a traversal's are."""
+        targets = []
+        for i in range(stmt.numTargets()):
+            t = self._translate_expression(ctx, stmt.getTarget(i))
+            if t is None:
+                return None
+            targets.append(t)
+        if not targets:
+            return None
+        cons = []
+        for ci in range(stmt.numConstraints()):
+            cs = stmt.getConstraint(ci)
+            if cs is None:
+                continue
+            stmts: list = []
+            self._collect_constraint_stmt(ctx, cs, stmts)
+            for st in stmts:
+                # Each keeps its line: an unsat names the conflicting ones.
+                loc = getattr(st, "loc", None) or self._loc(stmt)
+                if isinstance(st, ir.StmtForeach):
+                    # kept whole: the consumer loops over the list (F6.10e)
+                    st.loc = loc
+                    cons.append(st)
+                    continue
+                cons.extend(ir.StmtExpr(expr=e, loc=loc) for e in self._constraint_exprs(
+                    ctx, [st], _ast_where(cs) or _ast_where(stmt),
+                    "a procedural 'randomize ... with' constraint"))
+        target = targets[0] if len(targets) == 1 else ir.ExprTuple(elts=targets)
+        return ir.StmtRandomize(target=target, constraints=cons)
 
     def _translate_stmt_return(self, ctx: AstToIrContext, stmt: pss_ast.ProceduralStmtReturn) -> ir.StmtReturn:
         """Translate a return statement"""
@@ -5247,6 +5859,11 @@ class AstToIrTranslator:
             return None
         elif isinstance(expr_node, pss_ast.ExprString):
             return self._translate_expr_string(ctx, expr_node)
+        elif isinstance(expr_node, pss_ast.ExprFloatLiteral):
+            if not self.floats:
+                ctx.add_error(f"{self._where_expr(expr_node)}this expression "
+                              f"is {_no_ir_form(expr_node)}")
+            return ir.ExprConstant(value=float(expr_node.getValue()))
         elif isinstance(expr_node, pss_ast.ExprBool):
             return self._translate_expr_bool(ctx, expr_node)
         elif isinstance(expr_node, pss_ast.ExprBin):
@@ -5342,18 +5959,57 @@ class AstToIrTranslator:
                          qname: str) -> Optional[ir.ExprConstant]:
         """The `static const` a rooted static path names -- *root* resolved
         by the linker, *leaf_elem*'s target its child -- folded, or None."""
+        decl = self._rooted_static_const_decl(ctx, root, leaf_elem)
+        if decl is None:
+            return None
+        value = self._static_const_value(ctx, decl)
+        if value is None:
+            return None
+        return self._const_of_decl(ctx, decl, value, qname)
+
+    def _rooted_static_const_decl(self, ctx: AstToIrContext, root, leaf_elem):
+        """The `static const` declaration a rooted static path names, or None."""
         scope = self._symbol_scope_at(ctx, root.getTarget(), depth=0)
         idx = leaf_elem.getTarget() if hasattr(leaf_elem, 'getTarget') else None
         if scope is None or not isinstance(idx, int) \
                 or not 0 <= idx < getattr(scope, "numChildren", lambda: 0)():
             return None
         decl = scope.getChild(idx)
-        if not self._is_static_const(decl):
+        return decl if self._is_static_const(decl) else None
+
+    def _rooted_const_member(self, ctx: AstToIrContext, root,
+                             elems) -> Optional[ir.Expr]:
+        """A member of a package-scope struct constant, `pk::MY.a` (or
+        `pk::MY.in.a`): the value its aggregate initializer gives that
+        member, translated where it is used. Such a reference had no
+        translation at all (E26). None if the initializer is not a struct
+        aggregate naming the member (a member left to its type's default
+        is not folded here)."""
+        decl = self._rooted_static_const_decl(ctx, root, elems[0])
+        if decl is None:
             return None
-        value = self._static_const_value(ctx, decl)
+        node = decl.getInit() if hasattr(decl, 'getInit') else None
+        for elem in elems[1:]:
+            if not isinstance(node, pss_ast.ExprAggrStruct):
+                return None
+            want = elem.getId().getId()
+            found = None
+            for i in range(node.numElems()):
+                agg = node.getElem(i)
+                name_node = agg.getName()
+                if isinstance(name_node, pss_ast.ExprRefName):
+                    name_node = name_node.getId()
+                if isinstance(name_node, pss_ast.ExprId) \
+                        and name_node.getId() == want:
+                    found = agg.getValue()
+                    break
+            if found is None:
+                return None
+            node = found
+        value = self._translate_expression(ctx, node)
         if value is None:
             return None
-        return self._const_of_decl(ctx, decl, value, qname)
+        return self._apply_subscripts(ctx, elems[-1], value)
 
     def _translate_expr_ref_static_rooted(self, ctx: AstToIrContext,
                                           expr) -> Optional[ir.Expr]:
@@ -5402,6 +6058,11 @@ class AstToIrTranslator:
             if const is not None:
                 return self._apply_ref_bit_slice(ctx, expr, self._apply_subscripts(
                     ctx, leaf.getElem(0), const))
+        if args_node is None and parts and leaf.numElems() > 1:
+            member = self._rooted_const_member(
+                ctx, root, [leaf.getElem(i) for i in range(leaf.numElems())])
+            if member is not None:
+                return self._apply_ref_bit_slice(ctx, expr, member)
         if args_node is None or not parts:
             return None
 
@@ -5651,15 +6312,17 @@ class AstToIrTranslator:
             first_name = first_id.getId() if isinstance(first_id, pss_ast.ExprId) else str(first_id)
             if first_name in ctx.local_vars:
                 local_name = ctx.local_renames.get(first_name, first_name)
+                alias = ctx.local_aliases.get(first_name)
+                root: ir.Expr = (copy.deepcopy(alias) if alias is not None
+                                 else ir.ExprRefLocal(name=local_name))
                 # The part select (`x[31:12]`) is the reference's, not an
                 # element's: every return below applies it, or `x[31:12]`
                 # silently reads as `x`.
                 if len(elems) == 1:
                     return self._apply_ref_bit_slice(ctx, expr, self._apply_subscripts(
-                        ctx, elems[0], ir.ExprRefLocal(name=local_name)))
+                        ctx, elems[0], root))
                 # Multi-element path rooted at a local variable (e.g. p.x, s.upper())
-                result_lv: ir.Expr = self._apply_subscripts(
-                    ctx, elems[0], ir.ExprRefLocal(name=local_name))
+                result_lv: ir.Expr = self._apply_subscripts(ctx, elems[0], root)
                 for elem in elems[1:]:
                     if not hasattr(elem, 'getId'):
                         continue
@@ -6078,12 +6741,59 @@ class AstToIrTranslator:
         # A `type T` parameter has no type node at all.
         dtype = (self._translate_data_type_kind(ctx, dtype_node)
                  if dtype_node is not None else None)
-        if dtype is None and len(ctx.errors) == n_errors:
+        if (dtype is None and len(ctx.errors) == n_errors) \
+                or (isinstance(dtype, ir.DataTypeFloat) and not self.floats):
             where = (_ast_where(dtype_node) or _ast_where(at)
                      or _ast_where(getattr(self, "_stmt_node", None)))
+            form = (self._ref_form(ctx, dtype_node)
+                    if type(dtype_node).__name__ == "DataTypeRef" else None)
             ctx.add_error(f"{where}{what or 'this type'} is "
-                          f"{_no_ir_form(dtype_node)}")
+                          f"{form or _no_ir_form(dtype_node)}")
         return dtype
+
+    def _ref_decl(self, ctx: AstToIrContext, node):
+        """The declaration the linker resolved a `ref T`'s `T` to, or None."""
+        try:
+            tid = node.getType().getType_id()
+            ref = tid.getTarget() if hasattr(tid, "getTarget") else None
+            scope = (self._symbol_scope_at(ctx, ref, 0)
+                     if ref is not None else None)
+            return scope.getTarget() if hasattr(scope, "getTarget") else scope
+        except Exception:
+            return None
+
+    def _ref_form(self, ctx: AstToIrContext, node) -> Optional[str]:
+        """A refused `ref T`, named by what it refers to (F6.8a), from the
+        declaration the linker resolved `T` to: a reference to a struct or
+        a scalar is no PSS (7.10 allows `ref` only to actions, monitors,
+        components and flow and resource objects); the others are not
+        supported yet. None when the target is not known."""
+        decl = self._ref_decl(ctx, node)
+        name = ""
+        try:
+            name = decl.getName().getId()
+        except Exception:
+            pass
+        kinds = {pss_ast.StructKind.Buffer: "buffer object",
+                 pss_ast.StructKind.Stream: "stream object",
+                 pss_ast.StructKind.State: "state object",
+                 pss_ast.StructKind.Resource: "resource object"}
+        if isinstance(decl, pss_ast.Component):
+            kind = "component"
+        elif isinstance(decl, pss_ast.Action):
+            kind = "action"
+        elif isinstance(decl, pss_ast.Monitor):
+            kind = "monitor"
+        elif isinstance(decl, pss_ast.Struct) and decl.getKind() in kinds:
+            kind = kinds[decl.getKind()]
+        elif decl is not None and name:
+            return (f"a reference to '{name}' (`ref {name}`), which PSS "
+                    f"does not allow: `ref` names an action, monitor, "
+                    f"component, or flow or resource object (LRM 7.10)")
+        else:
+            return None
+        return (f"a reference to {kind} '{name}' (`ref {name}`), which "
+                f"is not supported yet")
 
     def _int_width(self, ctx: AstToIrContext, width) -> Optional[int]:
         """The width of `bit[W]` / `int[W]`: a constant positive expression
@@ -6181,6 +6891,20 @@ class AstToIrTranslator:
 
         elif isinstance(dtype_node, pss_ast.DataTypeChandle):
             return ir.DataTypeChandle()
+
+        elif isinstance(dtype_node, pss_ast.DataTypeFloat):
+            # Refused by `_translate_data_type` unless `self.floats`.
+            return ir.DataTypeFloat(
+                bits=64 if dtype_node.getIs_float64() else 32)
+
+        elif isinstance(dtype_node, pss_ast.DataTypeRef):
+            # `ref C` to a component (F6.8b); other refs are refused by
+            # `_translate_data_type`, named by `_ref_form`.
+            if isinstance(self._ref_decl(ctx, dtype_node), pss_ast.Component):
+                target = self._translate_data_type_kind(ctx, dtype_node.getType())
+                if target is not None:
+                    return ir.DataTypeEntityRef(target=target)
+            return None
 
         elif isinstance(dtype_node, pss_ast.DataTypeEnum):
             # An enum type with a domain (`e_e in [A..B] b`, 7.5.1) parses as
@@ -6338,6 +7062,18 @@ class AstToIrTranslator:
             qualified_name = "::".join(parts)
         else:
             qualified_name = type_name
+
+        # A type parameter in a specialization's body (`TRAIT trait;` in
+        # `executor_claim_s<my_trait_s>`): the argument, which pssparser sets
+        # as the parameter's default (F5.4b).
+        ref = type_id.getTarget() if hasattr(type_id, "getTarget") else None
+        param = self._template_param_at(ctx, ref) if ref is not None else None
+        if isinstance(param, pss_ast.TemplateGenericTypeParamDecl):
+            dflt = param.getDflt()
+            if isinstance(dflt, pss_ast.DataTypeUserDefined):
+                dflt = dflt.getType_id()
+            if isinstance(dflt, pss_ast.TypeIdentifier) and dflt is not type_id:
+                return self._translate_type_identifier(ctx, dflt)
 
         spec = self._specialized_struct(ctx, type_id, qualified_name)
         if spec is not None:
@@ -6888,15 +7624,71 @@ class AstToIrTranslator:
             id_obj = id_obj.getId()
         return id_obj.getId() if isinstance(id_obj, pss_ast.ExprId) else str(id_obj)
 
-    def _translate_covergroup(self, ctx: AstToIrContext, cg_node) -> Optional[object]:
-        """Translate a Covergroup AST node into an IR PssCoverGroup.
+    #: covergroup option -> its value's type (LRM 19.6), and where each may
+    #: be set: covergroup (or instance ``with``), coverpoint, cross
+    _COV_OPTIONS = {"weight": int, "goal": int, "name": str, "comment": str,
+                    "at_least": int, "detect_overlap": bool,
+                    "auto_bin_max": int, "per_instance": bool}
+    _CP_OPTIONS = ("weight", "goal", "comment", "at_least", "detect_overlap",
+                   "auto_bin_max")
+    _CROSS_OPTIONS = ("weight", "goal", "comment", "at_least")
+
+    def _cov_options(self, ctx, node, owner: str, allowed) -> dict:
+        """The ``option.<name> = <value>;`` settings of *node* (a covergroup,
+        coverpoint, cross or instance ``with``), constant-folded; an unknown
+        name or a non-constant value is a located error."""
+        out = {}
+        n = node.numOptions() if hasattr(node, 'numOptions') else 0
+        for i in range(n):
+            o = node.getOption(i)
+            name = self._id_name(o.getName())
+            kind = self._COV_OPTIONS.get(name)
+            if kind is None or name not in allowed:
+                ctx.add_error(f"{_ast_where(o)}'{owner}': 'option.{name}' is "
+                              f"not a {'known' if kind is None else 'valid'} "
+                              f"option here (allowed: {', '.join(allowed)})")
+                continue
+            e = self._translate_expression(ctx, o.getValue())
+            if kind is str:
+                v = e.value if isinstance(e, ir.ExprConstant) else None
+                ok = isinstance(v, str)
+            else:
+                v = _eval_const_ir(e) if e is not None else None
+                ok = isinstance(v, (int, bool)) and (kind is bool or v >= 0)
+            if not ok:
+                ctx.add_error(f"{_ast_where(o)}'{owner}': 'option.{name}' "
+                              f"needs a constant {kind.__name__} value")
+                continue
+            out[name] = kind(v)
+        return out
+
+    def _translate_covergroup(self, ctx: AstToIrContext, cg_node,
+                              inst_options=None) -> Optional[object]:
+        """Translate an inline Covergroup AST node into an IR CovergroupDef.
 
         Uses the singular ``num*()``/``get*(i)`` accessors (the plural list
         accessors wrap each element via ``accept`` and yield ``None``).
+        ``inst_options``: an instance's ``with`` options, over the type's.
+        A coverpoint or cross takes ``at_least`` (and a coverpoint
+        ``auto_bin_max`` and ``detect_overlap``) from the covergroup unless
+        it sets its own.
         """
-        from zuspec.ir.core.coverage import PssCoverGroup, PssCoverPoint, PssCoverCross
+        from zuspec.ir.core.coverage import (
+            CovergroupDef, CoverpointDef, CrossDef, CrossBinDef,
+            CovergroupOptions)
 
         instance_name = self._id_name(cg_node.getName()) or 'cg'
+        cg_opts = self._cov_options(ctx, cg_node, instance_name,
+                                    tuple(self._COV_OPTIONS))
+        cg_opts.update(inst_options or {})
+
+        def point_opts(node, owner, allowed):
+            o = self._cov_options(ctx, node, owner, allowed)
+            for k in ("at_least", "auto_bin_max", "detect_overlap"):
+                if k in allowed and k not in o and k in cg_opts:
+                    o[k] = cg_opts[k]
+            o.pop("detect_overlap", None)
+            return o
 
         coverpoints = []
         for i in range(cg_node.numCoverpoints()):
@@ -6909,7 +7701,16 @@ class AstToIrTranslator:
                            if target is not None else None)
             if target_expr is None:
                 target_expr = ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr=cp_name)
-            coverpoints.append(PssCoverPoint(name=cp_name, target_expr=target_expr))
+            bins = []
+            for j in range(cp.numBins()):
+                b = cp.getBin(j)
+                if b is not None:
+                    bins.append(self._translate_coverpoint_bins(ctx, b, cp_name))
+            coverpoints.append(CoverpointDef(
+                name=cp_name, target=target_expr,
+                iff=self._cov_expr(ctx, cp.getIff(), cp_name, 'iff'),
+                bins=bins, loc=self._loc(cp),
+                **point_opts(cp, cp_name, self._CP_OPTIONS)))
 
         crosses = []
         for i in range(cg_node.numCrosses()):
@@ -6922,11 +7723,78 @@ class AstToIrTranslator:
                 e = cx.getCoverpoint_name(j)
                 if e is not None:
                     names.append(self._id_name(e))
-            crosses.append(PssCoverCross(name=cx_name, coverpoint_names=names))
+            xbins = []
+            for j in range(cx.numBins()):
+                b = cx.getBin(j)
+                if b is None:
+                    continue
+                xbins.append(CrossBinDef(
+                    name=self._id_name(b.getName()),
+                    kind=self._cov_bin_kind(b.getKind()),
+                    select=self._cov_expr(ctx, b.getWith_expr(), cx_name, 'with'),
+                    loc=self._loc(b)))
+            crosses.append(CrossDef(
+                name=cx_name, coverpoints=names, bins=xbins,
+                iff=self._cov_expr(ctx, cx.getIff(), cx_name, 'iff'),
+                loc=self._loc(cx),
+                **point_opts(cx, cx_name, self._CROSS_OPTIONS)))
 
-        return PssCoverGroup(
+        return CovergroupDef(
+            name=instance_name,
             instance_name=instance_name,
             coverpoints=coverpoints,
             crosses=crosses,
+            options=CovergroupOptions(**cg_opts),
+            loc=self._loc(cg_node),
         )
+
+    @staticmethod
+    def _cov_bin_kind(kind):
+        from zuspec.ir.core.coverage import BinKind
+        k = int(kind)
+        if k == int(pss_ast.CovergroupBinsKindE.IllegalBins):
+            return BinKind.ILLEGAL
+        if k == int(pss_ast.CovergroupBinsKindE.IgnoreBins):
+            return BinKind.IGNORE
+        return BinKind.BINS
+
+    def _cov_expr(self, ctx, node, owner: str, what: str):
+        """Translate a coverpoint/cross ``iff`` or ``with`` expression;
+        an untranslatable one is an error, not a dropped filter."""
+        if node is None:
+            return None
+        e = self._translate_expression(ctx, node)
+        if e is None:
+            ctx.add_error(f"{_ast_where(node)}the '{what}' expression of "
+                          f"'{owner}' could not be translated")
+        return e
+
+    def _translate_coverpoint_bins(self, ctx, b, cp_name: str):
+        """One ``bins``/``ignore_bins``/``illegal_bins`` declaration (LRM 19.3)."""
+        from zuspec.ir.core.coverage import BinDef
+        form = int(b.getForm())
+        values = []
+        if form == int(pss_ast.CoverpointBinsFormE.Ranges):
+            for k in range(b.numRanges()):
+                rv = b.getRange(k)
+                lhs, rhs = rv.getLhs(), rv.getRhs()
+                lo = self._translate_expression(ctx, lhs) if lhs is not None else None
+                hi = self._translate_expression(ctx, rhs) if rhs is not None else None
+                # The parser gives `[v]` and `[v..]` the same shape (lhs, no
+                # rhs); both are read as the single value v.
+                if hi is None and lo is not None:
+                    values.append(lo)
+                else:
+                    values.append(ir.ExprRange(lower=lo, upper=hi))
+        size = b.getArray_size()
+        return BinDef(
+            name=self._id_name(b.getName()),
+            kind=self._cov_bin_kind(b.getKind()),
+            values=values,
+            is_default=form == int(pss_ast.CoverpointBinsFormE.Default),
+            array=bool(b.getIs_array()),
+            array_size=(self._translate_expression(ctx, size)
+                        if size is not None else None),
+            with_expr=self._cov_expr(ctx, b.getWith_expr(), cp_name, 'with'),
+            loc=self._loc(b))
 

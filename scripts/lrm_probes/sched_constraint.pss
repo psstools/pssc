@@ -1,0 +1,9 @@
+// probe: scheduling constraint. LRM Syntax 68.
+component pss_top {
+    action A { exec body { } }
+    action Entry {
+        A a1, a2;
+        activity { schedule { a1; a2; } }
+        constraint sequence {a1, a2};
+    }
+}

@@ -98,14 +98,14 @@ def test_an_imports_defaults_are_kept(tmp_path):
 
 
 def test_an_imports_parameter_is_never_dropped(tmp_path):
-    """A float is no import type (20.4.1 c): pssparser reports it (PSS137)
+    """bit[65] is no import type (20.4.1 c): pssparser reports it (PSS137)
     before ast2ir's own refusal (R5) is reached."""
     with pytest.raises(CompileError) as ei:
         translate(tmp_path, """package q {
-  import target function void k(int a, float32 f);
+  import target function void k(int a, bit[65] f);
 }
 component pss_top { }""")
-    assert "parameter 'f' of imported function 'k' has type float, which an " \
+    assert "parameter 'f' of imported function 'k' has type bit[65], which an " \
         "import cannot take" in str(ei.value) + "".join(ei.value.errors)
 
 

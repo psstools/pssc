@@ -1,0 +1,7 @@
+// probe: `unique` constraint. LRM Syntax 64.
+component pss_top {
+    action Entry {
+        rand bit[2] a, b, c;
+        constraint unique {a, b, c};
+    }
+}

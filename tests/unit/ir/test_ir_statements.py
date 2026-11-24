@@ -149,13 +149,18 @@ def test_super_in_an_action_body(tmp_path):
         "Super()", "AnnAssign(y, int[32], 2)"]
 
 
-def test_randomize_is_refused_with_its_line(tmp_path):
-    """`randomize` has no IR form (20.7.12); it is refused, not dropped."""
-    ctx = translate(tmp_path, """component pss_top {
+def test_randomize(tmp_path):
+    """`randomize x, y with {...}` (21.3.1): one StmtRandomize, several
+    targets as a tuple, the `with` constraints as expressions."""
+    src = """component pss_top {
   function void r() {
-    int y;
-    randomize y;
+    int x; int y;
+    randomize x;
+    randomize x, y with { x < y; };
   }
-}""")
-    assert len(ctx.errors) == 1
-    assert "line 5" in ctx.errors[0] and "Randomize" in ctx.errors[0]
+}"""
+    got = [s for s in body(tmp_path, src, fn="r")][2:]
+    assert [type(s).__name__ for s in got] == ["StmtRandomize"] * 2
+    assert got[0].constraints == []
+    assert type(got[1].target).__name__ == "ExprTuple"
+    assert len(got[1].target.elts) == 2 and len(got[1].constraints) == 1

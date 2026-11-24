@@ -121,7 +121,8 @@ DATA_TYPES = {
     "DataTypeFloat":       (_component("  float32 a;"),
                             Refused(r"field 'a' is floating point")),
     "DataTypeRef":         (_component("  ref p_s a;"),
-                            Refused(r"field 'a' is a reference \(`ref T`\)")),
+                            Refused(r"field 'a' is a reference to 'p_s' \(`ref p_s`\), "
+                                    r"which PSS does not allow")),
     "DataTypePyObj":       (_component("  pyobj a;"),
                             Refused(r"field 'a' is a 'DataTypePyObj'")),
 }

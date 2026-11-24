@@ -1,0 +1,16 @@
+// probe: address space, region and transparent claims. LRM Syntax 134-159.
+import addr_reg_pkg::*;
+component pss_top {
+    transparent_addr_space_c<> mem;
+    exec init_down {
+        transparent_addr_region_s<> r;
+        r.size = 0x100;
+        r.addr = 64'h40000000;
+        (void)mem.add_region(r);
+    }
+    action Entry {
+        rand transparent_addr_claim_s<> c;
+        rand transparent_addr_claim_s<> d;
+        constraint c.size == 64; constraint d.size == 64;
+    }
+}

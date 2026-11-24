@@ -166,7 +166,8 @@ def test_floating_point_in_a_body_is_refused(tmp_path, src, what):
 @pytest.mark.parametrize("params, what", [
     pytest.param("int a, float32 b", "'b' of 'h' is floating point",
                  id="float"),
-    pytest.param("int a, ref p_s b", "'b' of 'h' is a reference (`ref T`)",
+    pytest.param("int a, ref p_s b", "'b' of 'h' is a reference to 'p_s' (`ref p_s`), which PSS "
+                 "does not allow",
                  id="ref"),
 ])
 def test_a_parameter_is_never_dropped(tmp_path, params, what):

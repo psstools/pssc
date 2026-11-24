@@ -1,0 +1,5 @@
+// probe: abstract base action, concrete derived. LRM Syntax 28.
+component pss_top {
+    abstract action Base { rand bit[4] v; constraint v < 8; }
+    action Entry : Base { exec body { v = v + 1; } }
+}

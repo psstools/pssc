@@ -1,0 +1,7 @@
+// probe: `compile if`, `compile has`, `compile assert`. LRM Syntax 89-91.
+compile assert (1, "always true");
+component pss_top {
+    compile if (compile has(pss_top)) {
+        action Entry { exec body { } }
+    }
+}

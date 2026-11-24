@@ -1,0 +1,10 @@
+// probe: instance override in a compound action. LRM Syntax 85-88.
+component pss_top {
+    action A { exec body { } }
+    action B : A { exec body { } }
+    action Entry {
+        A a1;
+        override { instance a1 with B; }
+        activity { a1; }
+    }
+}

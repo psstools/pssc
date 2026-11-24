@@ -72,10 +72,29 @@ def test_recursion_too_deep_is_a_run_time_error():
         _run('message(NONE, "%d", deep(2000));')
 
 
-def test_a_struct_parameter_on_a_recursive_function_is_refused():
-    decls = """
+_STRUCTS = """
 struct s_t { int v; }
-function int sum_s(s_t s, int n) { if (n == 0) { return s.v; } return sum_s(s, n - 1); }
+struct p_t { int a; int b; }
+function int sum_s(s_t s, int n) { if (n == 0) { return s.v; } return n + sum_s(s, n - 1); }
+function void bump(s_t s, int n) { if (n == 0) { return; } s.v = s.v + 1; bump(s, n - 1); }
+function s_t pow2(int n) { s_t r; if (n == 0) { r.v = 1; return r; } r = pow2(n - 1); r.v = r.v * 2; return r; }
+function p_t swap_n(p_t p, int n) { p_t q; if (n == 0) { return p; } q.a = p.b; q.b = p.a; return swap_n(q, n - 1); }
 """
-    with pytest.raises(LoweringError, match="struct parameter 's'"):
-        _run("s_t s0; int x = sum_s(s0, 2);", decls=decls)
+
+
+def test_a_struct_parameter_on_a_recursive_function():
+    assert _run('s_t s0; s0.v = 10; message(NONE, "%d", sum_s(s0, 3));',
+                decls=_STRUCTS) == ["16"]
+
+
+def test_a_struct_parameter_is_a_handle_through_a_call():
+    """20.3.2: the parameter names the caller's instance, so a write in a
+    called form reaches the caller's struct, as in an inlined body."""
+    assert _run('s_t s0; bump(s0, 3); message(NONE, "%d", s0.v);',
+                decls=_STRUCTS) == ["3"]
+
+
+def test_a_recursive_function_returns_a_struct():
+    assert _run('s_t r = pow2(5); message(NONE, "%d", r.v);', decls=_STRUCTS) == ["32"]
+    assert _run('p_t p; p.a = 1; p.b = 2; p_t q = swap_n(p, 3); '
+                'message(NONE, "%d %d", q.a, q.b);', decls=_STRUCTS) == ["2 1"]

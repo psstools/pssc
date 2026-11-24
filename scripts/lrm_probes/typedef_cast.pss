@@ -1,0 +1,8 @@
+// probe: typedef and casts. LRM Syntax 17, 18.
+typedef bit[8] u8_t;
+component pss_top {
+    action Entry {
+        rand u8_t v;
+        exec body { int i = (int)v; bit[4] n = (bit[4])i; }
+    }
+}

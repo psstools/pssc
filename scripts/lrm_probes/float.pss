@@ -1,0 +1,6 @@
+// probe: float32/float64 values and arithmetic. LRM Syntax 10.
+component pss_top {
+    action Entry {
+        exec body { float64 f = 1.5; f = f * 2.0; float32 g = 0.25; }
+    }
+}

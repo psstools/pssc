@@ -165,10 +165,10 @@ def field_layout(reg_dtype, resolve=None) -> List[FieldSlice]:
     :func:`_place` (the SV lowering reverses the declaration order on
     emission, not here)."""
     fields = list(getattr(reg_dtype, "fields", []) or [])
-    vs = None
+    vs = value_struct(reg_dtype, resolve)
     if not fields:
-        vs = value_struct(reg_dtype, resolve)
         fields = list(getattr(vs, "fields", []) or []) if vs is not None else []
+    # the register's own field list still takes the value struct's endianness
     return _place(fields, vs is not None and is_big_endian(vs))
 
 

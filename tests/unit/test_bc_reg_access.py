@@ -107,8 +107,17 @@ def test_fields_decode_from_the_data(wb_dma):
 def test_release_lowering_records_no_registers(wb_dma):
     ctx, _ = wb_dma
     m = bc_session.lower(ctx, "wb_dma_c", functions=["*"])
-    assert not hasattr(m, "registers")
+    assert not m.registers
     assert not any(c.regs for c in m.coros)
+
+
+def test_the_register_map_travels_in_the_image(wb_dma):
+    """F1.7b: a debug image read back has the lowered register map (REGMAP)."""
+    from zuspec.be.bc.model import ZbcModel
+    _, model = wb_dma
+    assert model.registers
+    back = ZbcModel.from_bytes(model.to_bytes())
+    assert back.registers == model.registers
 
 
 def test_trace_file_names_registers_and_statement_dataflow(wb_dma):

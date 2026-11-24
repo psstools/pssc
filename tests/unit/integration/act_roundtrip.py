@@ -2,7 +2,9 @@
 and read back has the same tree, slot names and initial values. Each
 constraint's expression is not in the section (its cone's blobs and text
 hold it, P4.10b2), so it is left out of the tree comparison, as are source
-locations and docs; the blobs and text are compared instead."""
+locations and docs; the blobs and text are compared instead. A buffer
+pick's inference candidates (``infer``, M9a2) are not in images until bc
+uses them (M9a3)."""
 
 import dataclasses as dc
 import enum
@@ -10,7 +12,7 @@ import enum
 from zuspec.be.bc.format.writer import Section
 from zuspec.be.bc.model import ZbcModel
 
-_SKIP = {"loc", "doc", "doc_trailing", "constraint"}
+_SKIP = {"loc", "doc", "doc_trailing", "constraint", "infer"}
 
 
 def plain(x):

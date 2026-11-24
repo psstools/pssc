@@ -143,8 +143,10 @@ component pss_top {
 }
 """
     model = _lower(src, root="pss_top::T")
-    (cone,) = [c for t in model.activations.values() for c in t.cones]
-    table, = model.activations.values()
+    # T's table (lane_c::A, which reads `comp.id` too, has its own)
+    table = model.activations[next(e.coro for e in model.entries.values()
+                                   if e.qname == "pss_top::T")]
+    (cone,) = table.cones
     names = [v.name for v in cone.vars]
     from zuspec.be.bc.interp.solve_cache import SolveCache
     ctx = SolveCache()._compile(table.blob(cone, tuple(range(len(cone.constraints)))))

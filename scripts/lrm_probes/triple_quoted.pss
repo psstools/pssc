@@ -1,0 +1,8 @@
+// probe: triple-quoted string literal. LRM Syntax 1-7.
+import std_pkg::*;
+component pss_top {
+    action Entry {
+        exec body { string s = """a
+b"""; message(LOW, s); }
+    }
+}

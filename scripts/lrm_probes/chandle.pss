@@ -1,0 +1,7 @@
+// probe: chandle field and local. LRM Syntax 13.
+component pss_top {
+    chandle h;
+    action Entry {
+        exec body { chandle c; }
+    }
+}

@@ -152,3 +152,169 @@ component pss_top {
 }""")
     with pytest.raises(UnsupportedConstructError, match="12.3 f"):
         _pool(ctx, t, "", "pss_top::A", "o")
+
+
+def test_a_pool_named_by_a_path_into_a_sub_instance():
+    """12.3 a: the pool is a relative instance path (`bind a.own ...`)."""
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c { pool d_b own; action A { output d_b o; } }
+component pss_top {
+    sub_c a, b;
+    bind a.own {a.*, b.*};
+    action T { activity { do sub_c::A; } }
+}""")
+    assert _pool(ctx, t, "a", "sub_c::A", "o") == "own@a"
+    assert _pool(ctx, t, "b", "sub_c::A", "o") == "own@a"
+
+
+def test_a_component_array_is_bound_by_name():
+    """12.3 b: `bind p {arr.*}` reaches every element of the array."""
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c { action A { output d_b o; } }
+component pss_top {
+    sub_c arr[3];
+    sub_c other;
+    pool d_b p;
+    bind p {arr.*};
+    action T { activity { do sub_c::A; } }
+}""")
+    for i in range(3):
+        assert _pool(ctx, t, "arr[%d]" % i, "sub_c::A", "o") == "p@"
+    assert _pool(ctx, t, "other", "sub_c::A", "o") is None
+
+
+def test_an_explicit_bind_through_a_component_array():
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c { action A { output d_b o; input d_b i; } }
+component pss_top {
+    sub_c arr[2];
+    pool d_b p;
+    bind p {arr.A.i};
+    action T { activity { do sub_c::A; } }
+}""")
+    assert _pool(ctx, t, "arr[1]", "sub_c::A", "i") == "p@"
+    assert _pool(ctx, t, "arr[1]", "sub_c::A", "o") is None
+
+
+def test_a_default_bind_in_an_array_element_type():
+    """Ex 134 over an array: each element binds its own pool."""
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c { pool d_b own; bind own *; action A { output d_b o; } }
+component pss_top {
+    sub_c arr[2];
+    action T { activity { do sub_c::A; } }
+}""")
+    assert _pool(ctx, t, "arr[0]", "sub_c::A", "o") == "own@arr[0]"
+    assert _pool(ctx, t, "arr[1]", "sub_c::A", "o") == "own@arr[1]"
+
+
+def test_two_explicit_binds_from_one_component_are_an_error():
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component pss_top {
+    pool d_b p1;
+    pool d_b p2;
+    bind p1 {A.o};
+    bind p2 {A.o};
+    action A { output d_b o; }
+    action T { activity { do A; } }
+}""")
+    with pytest.raises(UnsupportedConstructError, match="12.3 d"):
+        _pool(ctx, t, "", "pss_top::A", "o")
+
+
+def test_explicit_binds_resolve_top_down():
+    """12.3 e for explicit bindings: the top-most instance's wins."""
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c {
+    pool d_b own;
+    bind own {A.o};
+    action A { output d_b o; }
+}
+component pss_top {
+    sub_c a;
+    pool d_b top;
+    bind top {a.A.o};
+    action T { activity { do sub_c::A; } }
+}""")
+    assert _pool(ctx, t, "a", "sub_c::A", "o") == "top@"
+
+
+def test_a_derived_type_does_not_bind_to_its_base_pool():
+    """12.3 g: exact type; a derived buffer is not a default of a base pool,
+    and an explicit bind to it is an error."""
+    src = """
+buffer base_b { rand bit[4] v; }
+buffer der_b : base_b { rand bit[4] w; }
+component pss_top {
+    pool base_b bp;
+    bind bp %s;
+    action A { output der_b o; }
+    action T { activity { do A; } }
+}"""
+    ctx, t = _table(src % "*")
+    assert _pool(ctx, t, "", "pss_top::A", "o") is None
+    ctx, t = _table(src % "{A.o}")
+    with pytest.raises(UnsupportedConstructError, match="12.3 g"):
+        _pool(ctx, t, "", "pss_top::A", "o")
+
+
+def test_binds_and_pools_from_an_extend_component():
+    """`extend component` contributes pools and binds like the body does."""
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c { action A { output d_b o; } }
+component pss_top {
+    sub_c a;
+    action T { activity { do sub_c::A; } }
+}
+extend component pss_top {
+    pool d_b p;
+    bind p {a.*};
+}""")
+    assert _pool(ctx, t, "a", "sub_c::A", "o") == "p@"
+
+
+def test_elements_of_a_component_array_by_index_and_range():
+    """12.3 a: `arr[1..2].*` and `arr[3].A.o` select array elements."""
+    ctx, t = _table("""
+buffer d_b { rand bit[4] v; }
+component sub_c { action A { output d_b o; input d_b i; } }
+component pss_top {
+    sub_c arr[4];
+    pool d_b p;
+    pool d_b q;
+    bind p {arr[1..2].*};
+    bind q {arr[0].A.i, arr[3].A.i};
+    action T { activity { do sub_c::A; } }
+}""")
+    got = [_pool(ctx, t, "arr[%d]" % k, "sub_c::A", "o") for k in range(4)]
+    assert got == [None, "p@", "p@", None]
+    got = [_pool(ctx, t, "arr[%d]" % k, "sub_c::A", "i") for k in range(4)]
+    assert got == ["q@", "p@", "p@", "q@"]
+
+
+def test_an_open_range_in_a_bind_is_a_located_error():
+    fd, fname = tempfile.mkstemp(suffix=".pss")
+    try:
+        os.write(fd, b"""
+buffer d_b { rand bit[4] v; }
+component sub_c { action A { output d_b o; } }
+component pss_top {
+    sub_c arr[4];
+    pool d_b p;
+    bind p {arr[2..].*};
+    action T { activity { do sub_c::A; } }
+}""")
+        os.close(fd)
+        parser = pssc.Parser()
+        parser.parse([fname])
+        ctx = AstToIrTranslator().translate(parser.link(), files=parser.file_map)
+    finally:
+        os.unlink(fname)
+    assert any("line 7" in e and "constant and closed" in e for e in ctx.errors), ctx.errors

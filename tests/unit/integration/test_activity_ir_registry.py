@@ -98,11 +98,17 @@ CASES = {
     "ActivityParallel[SELECT]": (
         lambda: A.ActivityParallel(stmts=[_b(), _b()], join_spec=A.JoinSpec(
             kind=A.JoinKind.SELECT, count=_c(1))),
-        Refused("SELECT")),
+        LOWERS),
     "ActivityParallel[BRANCH]": (
+        lambda: A.ActivityParallel(stmts=[A.ActivityAnonTraversal(
+            action_type="B", label="L"), _b()], join_spec=A.JoinSpec(
+            kind=A.JoinKind.BRANCH, branch_labels=["L"])),
+        LOWERS),
+    # LRM 13.3.6 a.1: a join_branch label names a top-level branch.
+    "ActivityParallel[BRANCH-unknown]": (
         lambda: A.ActivityParallel(stmts=[_b(), _b()], join_spec=A.JoinSpec(
             kind=A.JoinKind.BRANCH, branch_labels=["L"])),
-        Refused("BRANCH")),
+        Refused("not a top-level branch")),
     "ActivityRepeat": (lambda: A.ActivityRepeat(count=_c(2), body=[_b()]), LOWERS),
     "ActivityReplicate": (lambda: A.ActivityReplicate(count=_c(2), body=[_b()]),
                           LOWERS),
@@ -117,7 +123,7 @@ CASES = {
         Refused("schedule")),
     "ActivitySchedulingConstraint": (
         lambda: A.ActivitySchedulingConstraint(is_parallel=False),
-        Refused("ActivitySchedulingConstraint")),
+        Refused("not members of one schedule")),
     "ActivitySelect": (
         lambda: A.ActivitySelect(branches=[A.SelectBranch(body=[_b()]),
                                            A.SelectBranch(body=[_b()])]),

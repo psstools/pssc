@@ -1,7 +1,7 @@
 """Address handles, memory and executors on bc (bc procedural gaps G5, B-D6).
 
-bc models transparent address spaces only, so an ``addr_handle_t`` is its
-address: ``add_region`` returns the region's ``addr``, and
+An ``addr_handle_t`` is its address: ``add_region`` of a transparent space
+returns the region's ``addr`` (of a contiguous one, an opaque base), and
 ``make_handle_from_handle`` adds. A memory access goes to the executor in force
 for the calling code's instance (21.7.2.6), resolved when the model is
 lowered; with none, or for a primitive the executor does not override, the
@@ -75,14 +75,21 @@ component dev_c {
         == ["x r32 0x8010", "1234"]
 
 
+def test_a_contiguous_region_returns_an_opaque_base():
+    """add_region of a contiguous space returns an opaque handle (F7.3e):
+    not 0, and with room below it for the region (``k << 40`` steps)."""
+    out = _run('message(NONE, "%x %x", addr_value(comp.oh) >> 40, '
+               'addr_value(comp.oh) & 0xffffffffff);',
+               fields="contiguous_addr_space_c<> other; addr_handle_t oh;",
+               init="addr_region_s<> q; q.size = 0x100; oh = other.add_region(q);")
+    hi, lo = out[0].split()
+    assert int(hi, 16) != 0 and lo == "0"
+
+
 @pytest.mark.parametrize("fields,init,body,match", [
     ("log_xtr_c xtr;", "if (ram == ram) { set_executor(xtr); }", "read32(h);",
      "not a top-level statement"),
     ("", "", "set_executor(comp.sys_mem);", "outside a component's init block"),
-    ("contiguous_addr_space_c<> other;", "addr_region_s<> q; other.add_region(q);", "",
-     "non-transparent address space"),
-    ("", "transparent_addr_region_s<> q; q.trait = q.trait;", "",
-     "struct template parameter"),
 ])
 def test_refused(fields, init, body, match):
     with pytest.raises(LoweringError, match=match):

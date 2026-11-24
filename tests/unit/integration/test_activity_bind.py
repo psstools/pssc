@@ -131,13 +131,14 @@ component pss_top {
     assert _attr_chain(binds[0].dst) == ["c", "in_data"]
 
 
-def test_bc_refuses_a_stream_bind():
-    """bc binds buffers and states (B5), not streams yet: a stream reference
-    is refused by the scenario pass -- never lowered as if it were not
-    there. Buffer binds run in test_bc_flow_objects.py."""
+def test_bc_refuses_a_stream_bind_in_sequence():
+    """Stream partners start together (LRM 13.2 d, M8b4): a bind between
+    two actions that run one after the other is refused by the scenario
+    pass. Stream pairs run in test_activity_bc_runs.py (M8b4); buffer binds
+    in test_bc_flow_objects.py."""
     from zuspec.ir.core.xf import PSSToScenarioPass
     from zuspec.ir.core.xf.validate import UnsupportedConstructError
     ctx = _build_ctx(PSS_SRC)
     assert not ctx.errors, ctx.errors
-    with pytest.raises(UnsupportedConstructError, match="stream reference"):
+    with pytest.raises(UnsupportedConstructError, match="start together"):
         PSSToScenarioPass(exports=["test"]).lower(ctx)

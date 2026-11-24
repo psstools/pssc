@@ -1,0 +1,7 @@
+// probe: run_start/run_end exec blocks. LRM Syntax 92.
+component pss_top {
+    int n;
+    exec run_start { n = 1; }
+    exec run_end { n = 2; }
+    action Entry { exec body { } }
+}

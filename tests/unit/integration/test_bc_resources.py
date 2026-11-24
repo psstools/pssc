@@ -16,6 +16,7 @@ import pytest
 
 from zuspec.be.bc.interp import NativeBlobBackend, run_model
 from zuspec.be.bc.interp.activation import ScopeUnsatError
+from zuspec.ir.core.xf.validate import UnsupportedConstructError
 
 from .test_activity_bc_runs import _lower
 
@@ -79,8 +80,10 @@ def test_parallel_locks_take_different_instances():
 
 
 def test_parallel_over_subscription_is_an_error():
-    """UC8: three concurrent locks of a pool of two. Not serialized."""
-    with pytest.raises(ScopeUnsatError, match="parallel cannot lock"):
+    """UC8: three concurrent locks of a pool of two. Not serialized: the
+    export is refused at lowering, at the parallel (M8a6 FlowChecks)."""
+    with pytest.raises(UnsupportedConstructError,
+                       match=r":14: the branches of this parallel in 'T' lock 3 instances"):
         _runs(_model(_pool(2, "action T { activity { parallel { do L; do L; do L; } } }")),
               seeds=range(1))
 

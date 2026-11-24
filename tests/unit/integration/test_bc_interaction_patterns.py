@@ -9,7 +9,6 @@ procedural half of a pattern, where there is one, is a matrix case.
 """
 import pytest
 
-from zuspec.be.bc.lower.errors import LoweringError
 
 from .test_activity_bc_runs import trace
 
@@ -174,10 +173,10 @@ component pss_top {
 
 # --- known-unsupported on bc: refused, not dropped ----------------------------
 
-def test_ip98_executor_is_refused():
-    """IP-98 (21.7.2.5): `executor()` has no lowering on bc yet."""
-    with pytest.raises(LoweringError, match="executor"):
-        trace("""
+def test_ip98_executor_is_null_until_assigned():
+    """IP-98 (21.7.2.5; F5.4c): `executor()` is null in pre_solve, before the
+    action has an executor, and the context's executor in its body."""
+    assert trace("""
 import std_pkg::*;
 import executor_pkg::*;
 component tap_c : executor_c<> { }
@@ -190,14 +189,14 @@ component pss_top {
   }
   action T { activity { do A; } }
 }
-""")
+""") == ["pre null", "body set"]
 
 
-def test_ip51_write_struct_and_read_struct_are_refused():
-    """IP-51 (21.13.1): `write_struct`/`read_struct` have no lowering on bc
-    yet (nor on any op-model target)."""
-    with pytest.raises(LoweringError, match="write_struct"):
-        trace("""
+def test_ip51_write_struct_and_read_struct_round_trip():
+    """IP-51 (21.13.1; F7.5c-d): `write_struct` packs a little-endian struct
+    into memory (b bit 0, e bits 2:1, v bits 7:3 -> 0x1d) and `read_struct`
+    reads it back member by member."""
+    assert trace("""
 import std_pkg::*;
 import addr_reg_pkg::*;
 enum e_e : bit[2] { E0, E1, E2 }
@@ -220,4 +219,4 @@ component pss_top {
     message(NONE, "%x %n %n %d", read8(comp.ram), q.b, q.e, q.v);
   } }
 }
-""")
+""") == ["1d true E2 3"]

@@ -218,3 +218,32 @@ def test_time_grows_linearly(export):
         times[n] = min(_run(model, s)[1] for s in (2, 3))
     assert times[200] < _BOUND_S, times
     assert times[800] < 8 * times[200], times
+
+
+#: the simulation lane's budget for one solve in pyvm, the whole run divided by
+#: its solves: about 4x jobs_xfer's wide, arithmetic-tied solves today (~280
+#: us; jobs_seq ~120 us). Under Verilator a bus request costs ~120-135 us of
+#: VM time on the WB DMA bench (full-PSS plan F0.3).
+_SOLVE_BUDGET_S = 1e-3
+
+
+@pytest.mark.perf
+@pytest.mark.parametrize("export", ["jobs_seq", "jobs_xfer"])
+def test_time_per_solve(export, monkeypatch):
+    """A run at N = 200 costs at most ``_SOLVE_BUDGET_S`` per solve."""
+    from zuspec.be.bc.interp import solve_cache
+    solves = [0]
+    orig = solve_cache.SolveCache.solve
+
+    def counted(self, ctx, seed):
+        solves[0] += 1
+        return orig(self, ctx, seed)
+
+    monkeypatch.setattr(solve_cache.SolveCache, "solve", counted)
+    model = _model(export, 200)
+    _run(model, 1)                           # warm: imports, first compiles
+    solves[0] = 0
+    t = min(_run(model, s)[1] for s in (2, 3))
+    per_solve = t / (solves[0] / 2)
+    assert solves[0] > 0
+    assert per_solve < _SOLVE_BUDGET_S, (per_solve, solves[0])

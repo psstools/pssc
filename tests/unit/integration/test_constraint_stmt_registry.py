@@ -7,10 +7,10 @@ nested `if` and anything under an implication vanished, most often taking the
 whole constraint block with them. The scope solve P1 builds is exactly as
 right as the constraints that reach it.
 
-A statement with no IR form yet (`soft`, `dist`) is recorded on its
-block, ``metadata["untranslated"]``, with its line: a consumer that SOLVES the
-block refuses it (``collect_solve_problem``), and one that only reads types
-(the op-model targets) is unaffected. `default` and `default disable` are
+`soft` and `dist` are IR statements (``StmtSoft``/``StmtDist``, shapes in
+test_ir_rand_forms.py): a consumer that SOLVES the block refuses them by line
+until they are lowered (``collect_solve_problem``), and one that only reads
+types (the op-model targets) is unaffected. `default` and `default disable` are
 IR statements of their own (LRM 13.1.11), resolved where the object is laid
 out (`test_bc_default_constraints.py`).
 
@@ -30,12 +30,6 @@ from pssc.ast2ir import AstToIrTranslator
 from zuspec.ir import core as ir
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
-
-
-class Ledger:
-    """Recorded on c1 as untranslated *kind*, on line 1."""
-    def __init__(self, kind):
-        self.kind = kind
 
 
 def _translate(body: str):
@@ -85,9 +79,9 @@ CASES = {
                                   lambda b: _shape(b) == [("foreach", ["StmtExpr"])]),
     "ConstraintStmtForall":      None,   # needs an action-handle collection; see test_forall*
     "ConstraintStmtUnique":      ("unique { x, y };", lambda b: _shape(b) == ["StmtUnique"]),
-    "ConstraintStmtSoft":        ("soft x == 3;", Ledger("soft")),
-    # pssparser does not locate a dist statement (pssc-requests-2026-09-30.md P2).
-    "ConstraintStmtDist":        ("dist x in [0..3 := 1, 4 := 5];", Ledger("dist")),
+    "ConstraintStmtSoft":        ("soft x == 3;", lambda b: _shape(b) == ["StmtSoft"]),
+    "ConstraintStmtDist":        ("dist x in [0..3 := 1, 4 := 5];",
+                                  lambda b: _shape(b) == ["StmtDist"]),
     "ConstraintStmtDefault":     ("default x == 3;", lambda b: _shape(b) == ["StmtDefault"]),
     "ConstraintStmtDefaultDisable": ("default disable x;",
                                      lambda b: _shape(b) == ["StmtDefaultDisable"]),
@@ -119,12 +113,8 @@ def test_every_constraint_statement_is_accounted_for():
 def test_constraint_statement(name):
     body, expect = CASES[name]
     ctx = _translate(body)
-    if isinstance(expect, Ledger):
-        assert not ctx.errors, ctx.errors
-        assert _c1_fn(ctx).metadata["untranslated"] == [(expect.kind, "line 1: ")]
-    else:
-        assert not ctx.errors, ctx.errors
-        assert expect(_c1(ctx)), _shape(_c1(ctx))
+    assert not ctx.errors, ctx.errors
+    assert expect(_c1(ctx)), _shape(_c1(ctx))
 
 
 # -- nesting: what used to vanish ------------------------------------------
@@ -153,42 +143,40 @@ def test_an_empty_true_branch_keeps_its_else_under_the_negated_condition():
     assert isinstance(stmt.test, ir.ExprUnary) and stmt.test.op is ir.UnaryOp.Not
 
 
-@pytest.mark.parametrize("body,kind", [
-    ("x > 1 -> { soft z == 1; }", "soft"),
-    ("foreach (a[i]) { soft a[i] == 1; }", "soft"),
+@pytest.mark.parametrize("body,shape", [
+    ("x > 1 -> { soft z == 1; }", [("if", ["StmtSoft"], [])]),
+    ("foreach (a[i]) { soft a[i] == 1; }", [("foreach", ["StmtSoft"])]),
 ])
-def test_an_untranslated_statement_is_recorded_at_any_depth(body, kind):
+def test_soft_is_kept_at_any_depth(body, shape):
     ctx = _translate(body)
     assert not ctx.errors, ctx.errors
-    assert [k for k, _ in _c1_fn(ctx).metadata["untranslated"]] == [kind]
+    assert _shape(_c1(ctx)) == shape
+    assert "untranslated" not in _c1_fn(ctx).metadata
 
 
-def test_a_block_holding_only_an_untranslated_statement_is_kept():
-    """It used to vanish: an empty body made no function at all."""
-    ctx = _translate("soft x == 3;")
-    assert _c1_fn(ctx) is not None and _c1(ctx) == []
-
-
-def test_bc_refuses_to_solve_a_block_with_an_untranslated_statement():
+def test_bc_refuses_to_solve_a_block_with_a_conditional_soft_statement():
+    """A top-level `soft` solves (F3.2); one under a condition is refused by line."""
     from zuspec.ir.core.xf import PSSToScenarioPass
     from zuspec.ir.core.xf.validate import UnsupportedConstructError
-    ctx = _translate("x < 10; soft x == 3;")
+    ctx = _translate("x < 10; if (x > 1) { soft x == 3; }")
     with pytest.raises(UnsupportedConstructError,
                        match=r"line 1: 'soft' constraint in 'c1'"):
         PSSToScenarioPass(root="pss_top", exports=["A"]).lower(ctx)
 
 
-def test_outside_a_constraint_block_it_is_an_error():
-    """A `with` holds a list of expressions; there is no block to carry it."""
+def test_outside_a_constraint_block_a_conditional_dist_is_an_error():
+    """A `with` holds a list of expressions: a top-level `soft` or `dist` is
+    carried as a call (F3.2b, F3.3b); one under an `if` is refused."""
     fd, fname = tempfile.mkstemp(suffix=".pss")
     try:
         os.write(fd, b"component pss_top { action B { rand bit[4] x; } "
-                     b"action A { B b1; activity { b1 with { soft x == 1; }; } } }")
+                     b"action A { B b1; activity { b1 with { "
+                     b"if (x > 1) { dist x in [0..3]; } }; } } }")
         os.close(fd)
         parser = pssc.Parser()
         parser.parse([fname])
         ctx = AstToIrTranslator().translate(parser.link())
     finally:
         os.unlink(fname)
-    assert any("'soft' constraints are not supported yet" in e
+    assert any("'if' inside an inline 'with' constraint is not supported yet" in e
                for e in ctx.errors), ctx.errors

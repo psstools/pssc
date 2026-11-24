@@ -1,0 +1,8 @@
+// probe: packed_s struct and sizeof_s. LRM Syntax 145, 146.
+import addr_reg_pkg::*;
+struct S : packed_s<> { bit[8] a; bit[8] b; }
+component pss_top {
+    action Entry {
+        exec body { int n = sizeof_s<S>::nbytes; }
+    }
+}

@@ -1,0 +1,13 @@
+// probe: file I/O functions (solve functions: exec post_solve). LRM Syntax 108.
+import std_pkg::*;
+component pss_top {
+    action Entry {
+        exec post_solve {
+            file_handle_t fh = file_open("/tmp/pssc-lrm-probe-file_io.txt",
+                                         file_option_e::TRUNCATE);
+            file_write(fh, "hi %d\n", 1);
+            file_close(fh);
+            print("exists=%d", file_exists("/tmp/pssc-lrm-probe-file_io.txt"));
+        }
+    }
+}

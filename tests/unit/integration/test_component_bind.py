@@ -115,9 +115,15 @@ def test_bind_target_keeps_component_path():
         "gfx0.producer.out", "gfx0.consumer.inp"]
 
 
-def test_bind_range_is_a_located_error():
-    """A range selects several instances; until the pool-binding table (P2)
-    there is nothing to bind them to, so it is refused, never dropped."""
+def test_bind_range_expands_to_elements():
+    """A closed range selects array elements, one path each (LRM 15.3 a)."""
     ctx = _translate(_GFX % "bind gfx0.dpool { gfx[0..1].producer.out };")
-    assert any("bind ranges are not supported" in e and "line 10" in e
+    assert not ctx.errors, ctx.errors
+    assert ctx.type_map["pss_top"].pool_binds[0].field_paths == [
+        "gfx[0].producer.out", "gfx[1].producer.out"]
+
+
+def test_open_bind_range_is_a_located_error():
+    ctx = _translate(_GFX % "bind gfx0.dpool { gfx[1..].producer.out };")
+    assert any("constant and closed" in e and "line 10" in e
                for e in ctx.errors), ctx.errors

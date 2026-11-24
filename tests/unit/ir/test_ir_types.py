@@ -175,7 +175,15 @@ def test_a_domain_is_a_constraint(tmp_path, decl, want):
 @pytest.mark.parametrize("decl, what", [
     ("float32 a;", "field 'a' is floating point"),
     ("float64 a;", "field 'a' is floating point"),
-    ("ref p_s a;", "field 'a' is a reference (`ref T`)"),
+    ("ref p_s a;", "field 'a' is a reference to 'p_s' (`ref p_s`), which PSS "
+                   "does not allow: `ref` names an action, monitor, component, "
+                   "or flow or resource object (LRM 7.10)"),
+    # F6.8a: what a legal `ref` refers to, until it is supported.
+    ("ref act_a a;\n  action act_a { }", "field 'a' is a reference to action "
+                                        "'act_a' (`ref act_a`), which is not "
+                                        "supported yet"),
+    ("ref b_s a;\n  buffer b_s { }", "field 'a' is a reference to buffer object 'b_s' "
+                   "(`ref b_s`), which is not supported yet"),
     ("typedef bit[8] b_t;", "a typedef in component 'pss_top' is not "
                             "supported yet"),
 ])
@@ -186,6 +194,16 @@ def test_a_type_with_no_ir_form_is_refused_with_its_line(tmp_path, decl,
     # Line 8: the prelude `translate` writes, _PRE, then the component.
     assert any(e.startswith("line 8: ") and what in e for e in ctx.errors), \
         ctx.errors
+
+
+def test_a_component_ref_has_an_ir_form(tmp_path):
+    """F6.8b: `ref C` to a component is a DataTypeEntityRef naming C."""
+    ctx = translate(tmp_path, _PRE + "component sub_c { }\n"
+                    "component pss_top {\n  ref sub_c a;\n}\n")
+    assert not ctx.errors, ctx.errors
+    f = next(f for f in ctx.get_type("pss_top").fields if f.name == "a")
+    assert isinstance(f.datatype, ir.DataTypeEntityRef)
+    assert f.datatype.kind == "component"
 
 
 def test_each_template_specialization_is_its_own_type(tmp_path):

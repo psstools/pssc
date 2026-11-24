@@ -71,7 +71,11 @@ component other_c : mid_c {
         assert name in ctx.type_map
 
 
-def test_an_untranslatable_statement_is_an_error_not_a_drop(tmp_path):
+def test_an_untranslatable_statement_is_an_error_not_a_drop(tmp_path, monkeypatch):
+    # `randomize` stands in for a statement kind with no IR form.
+    from pssc.ast2ir import AstToIrTranslator
+    monkeypatch.setattr(AstToIrTranslator, "_translate_stmt_randomize",
+                        lambda self, ctx, stmt: None)
     ctx = _translate(tmp_path, """
 struct s_t { rand bit[8] v; }
 component pss_top {

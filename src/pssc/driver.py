@@ -149,7 +149,9 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
               reg_rmw: str = "native",
               prelude: Sequence[tuple] = (),
               comments: bool = True,
-              keep_detached_comments: bool = False) -> AstToIrContext:
+              keep_detached_comments: bool = False,
+              floats: bool = False,
+              pre_body: bool = False) -> AstToIrContext:
     """Parse + link + translate ``sources`` (file paths) to an ``AstToIrContext``.
 
     The returned context is enriched with ``ctx.ir_context`` — the canonical
@@ -168,6 +170,10 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
 
     ``keep_detached_comments`` keeps the comments a blank line detached from
     a statement, in procedural bodies only (`AstToIrTranslator`).
+
+    ``floats`` accepts float32/float64 into the IR; off (the default), each
+    use is a located error (`AstToIrTranslator` ``floats``). ``pre_body``
+    accepts an action's ``exec pre_body`` the same way (bc runs it).
     """
     paths = source_list(sources)
 
@@ -187,7 +193,8 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
     except ParseException as e:
         raise _parse_error(e, prelude) from None
     ctx = AstToIrTranslator(
-        keep_detached_comments=keep_detached_comments).translate(
+        keep_detached_comments=keep_detached_comments,
+        floats=floats, pre_body=pre_body).translate(
             root, files=parser.file_map)
     if reg_rmw == "expand":
         _reg_rmw.expand_all(ctx)
@@ -273,6 +280,7 @@ def compile(
         ctx = translate(paths, reg_rmw=getattr(opts, "reg_rmw", "native"),
                         comments=not getattr(opts, "no_comments", False),
                         keep_detached_comments=bool(keep),
+                        floats=bool(getattr(tgt, "floats", False)),
                         prelude=prelude)
     except CompileError as e:
         if raise_on_error:

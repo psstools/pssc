@@ -57,7 +57,8 @@ component pss_top {
     assert inv.child_base == m.trees["A"].node_at("bs[1]").base
 
 
-def test_s1_a_computed_array_index_is_refused_by_the_pass():
+def test_s1_a_computed_array_index_matches_on_the_element_nodes():
+    """F8.4b: a computed index picks one of the element nodes at run time."""
     ctx = _translate("""\
 component pss_top {
     action B { }
@@ -65,9 +66,10 @@ component pss_top {
 }
 """)
     assert not ctx.errors, ctx.errors
-    with pytest.raises(UnsupportedConstructError,
-                       match="handle array 'bs' with a computed index"):
-        PSSToScenarioPass(root="pss_top", exports=["A"]).lower(ctx)
+    m = PSSToScenarioPass(root="pss_top", exports=["A"]).lower(ctx)
+    match, = [s for s in m.coroutines["A"].body if type(s).__name__ == "ScMatch"]
+    assert [c.body[0].child_base for c in match.cases] == [
+        m.trees["A"].node_at("bs[%d]" % i).base for i in range(2)]
 
 
 @pytest.mark.parametrize("activity,cls", [

@@ -1,0 +1,7 @@
+// probe: urandom/urandom_range in exec. LRM Syntax 114-119.
+import std_pkg::*;
+component pss_top {
+    action Entry {
+        exec body { bit[32] r = urandom(); bit[32] s = urandom_range(1, 4); }
+    }
+}

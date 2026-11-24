@@ -1,0 +1,7 @@
+// probe: `comp` reference to a component field from an action. LRM Syntax 25-27.
+component pss_top {
+    int counter;
+    action Entry {
+        exec body { comp.counter = comp.counter + 1; }
+    }
+}

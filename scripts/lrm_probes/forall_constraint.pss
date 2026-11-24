@@ -1,0 +1,8 @@
+// probe: `forall` constraint over sub-action instances. LRM Syntax 63.
+component pss_top {
+    action A { rand bit[4] v; }
+    action Entry {
+        activity { do A; do A; }
+        constraint forall (x : A) { x.v < 5; }
+    }
+}

@@ -1,0 +1,10 @@
+// probe: reference type field (`ref <action>`). LRM Syntax 16.
+component pss_top {
+    action A { rand bit[4] v; }
+    action Entry {
+        A a1;
+        ref A h;
+        activity { a1; }
+        exec post_solve { h = a1; }
+    }
+}

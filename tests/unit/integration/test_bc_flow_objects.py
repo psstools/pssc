@@ -23,9 +23,11 @@ from .test_activity_bc_runs import _lower
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 
 
-def _runs(src, seeds=range(40), root="pss_top::T"):
+def _runs(src, seeds=range(40), root="pss_top::T", unmirrored=None):
     """Each seed's run: the printed lines, each split into its words."""
     model = _lower(src, root=root)
+    if unmirrored:
+        model.act_sweep_unmirrored = unmirrored
     out = []
     for seed in seeds:
         lines = []
@@ -128,7 +130,9 @@ component pss_top {
 
 def test_a_reader_sees_the_initial_object_then_the_last_output():
     got = _runs(_STATE.replace("@BODY@", """
-    action T { activity { do Get; do Set; do Get; do Need2; } }"""))
+    action T { activity { do Get; do Set; do Get; do Need2; } }"""),
+                # hidden Set chains join the cone (M9a5c); C has none
+                unmirrored="C runs no inferred node (M14)")
     for g0, st, g1, n2 in got:
         assert g0[:3] == ["Get", "0", "1"]           # initial: mode 0
         assert st[1:4] == ["0", "1", "2"]            # read the initial object
@@ -145,13 +149,70 @@ def test_the_initial_object_is_random_where_unconstrained():
     assert len({r[0][3] for r in got}) > 3
 
 
-def test_a_state_input_no_object_satisfies_is_an_error():
-    """`Need2` before any `Set`: the pool holds the initial object, mode 0.
-    Nothing infers a `Set` (P4); it is an error naming the traversal."""
-    with pytest.raises(ScopeUnsatError, match="Need2"):
-        _runs(_STATE.replace("@BODY@", """
-    action T { activity { do Need2; } }"""), seeds=range(1))
+def test_a_state_input_no_object_satisfies_infers_a_writer():
+    """`Need2` before any `Set`: the pool holds the initial object, mode 0,
+    so a `Set` is inferred before it (LRM 18.2, M9a5) and `Need2` reads its
+    output. (The C engine runs no inferred node yet: M14.)"""
+    model = _lower(_STATE.replace("@BODY@", """
+    action T { activity { do Need2; } }"""))
+    model.act_sweep_unmirrored = "C runs no inferred node (M14)"
+    for seed in range(10):
+        lines = []
+        run_model(model, seed=seed, solve_backend=NativeBlobBackend(),
+                  out=lines.append)
+        st, n2 = [ln.split() for ln in lines if ln.strip()]
+        assert st[:4] == ["Set", "0", "1", "2"]
+        assert n2 == ["Need2", st[4]]
 
+
+def test_a_state_input_no_writer_satisfies_is_an_error():
+    """No writer of the pool makes mode 3: nothing can be inferred, and it
+    is an error naming the traversal."""
+    model = _lower(_STATE.replace("@BODY@", """
+    action Need3 { input cfg_s cur; constraint cur.mode == 3; }
+    action T { activity { do Need3; } }"""))
+    model.act_sweep_unmirrored = "C runs no inferred node (M14)"
+    with pytest.raises(ScopeUnsatError, match="Need3"):
+        run_model(model, seed=0, solve_backend=NativeBlobBackend(),
+                  out=lambda _: None)
+
+
+
+_PREV = """import std_pkg::*;
+component pss_top {
+  state S {
+    rand bit[@W@] v; rand bit[4] w;
+    constraint initial -> v == 0 && w == 8;
+    constraint v == prev.v + 1;
+    constraint w in [prev.w - 1 .. prev.w + 1];
+  }
+  pool S sp;
+  bind sp *;
+  action W { output S o;
+    exec body { message(NONE, "W %u %u", o.v, o.w); } }
+  action R { input S i;
+    exec body { message(NONE, "R %u %u", i.v, i.w); } }
+  action T { activity { do W; do W; do W; do R; } }
+}
+"""
+
+
+def test_a_state_follows_from_its_prev():
+    """`prev` (13.3) is the pool's object before this output; constraints
+    that read it are vacuous for the initial object."""
+    got = _runs(_PREV.replace("@W@", "4"))
+    for run in got:
+        assert [r[1] for r in run] == ["1", "2", "3", "3"]
+        ws = [8] + [int(r[2]) for r in run[:3]]
+        assert all(abs(a - b) <= 1 for a, b in zip(ws, ws[1:]))
+        assert run[3][2] == run[2][2]
+    assert len({tuple(r[2] for r in run) for run in got}) > 3
+
+
+def test_a_prev_constraint_no_value_satisfies_is_an_error():
+    """bit[1] v: 0 (initial), 1, then 2 does not fit."""
+    with pytest.raises(ScopeUnsatError):
+        _runs(_PREV.replace("@W@", "1"), seeds=range(1))
 
 # -- picking a producer ---------------------------------------------------------
 
@@ -215,7 +276,95 @@ def test_a_pick_steers_the_lane_and_the_lane_the_pick():
     assert lanes == {"0", "1", "2"}
 
 
-def test_a_pick_with_no_candidate_is_an_error():
-    with pytest.raises(ScopeUnsatError, match="inferring a producer"):
+def test_a_pick_with_no_candidate_infers_a_writer_in_its_lane():
+    """M9b1c: the reader's lane is its solve's choice; a writer is inferred
+    in that lane to feed it."""
+    got = _runs(_LANES.replace("@BODY@", """
+    action T { activity { do lane_c::R; } }"""), seeds=range(30),
+                unmirrored="C runs no inferred node (M14)")
+    lanes = set()
+    for r in got:
+        (lane, v), = [x[1:] for x in r if x[0] == "W"]
+        (comp, rl, rv), = [x[1:] for x in r if x[0] == "R"]
+        assert comp == rl == lane and rv == v
+        lanes.add(comp)
+    assert lanes == {"0", "1", "2"}
+
+
+def test_a_pick_no_writer_can_feed_is_an_error():
+    with pytest.raises(ScopeUnsatError, match="no inferred producer made one"):
         _runs(_LANES.replace("@BODY@", """
-    action T { activity { do lane_c::R; } }"""), seeds=range(1))
+    action T { activity { do lane_c::R with { i.lane > 5; }; } }"""), seeds=range(1),
+              unmirrored="C runs no inferred node (M14)")
+
+
+_SUB = """import std_pkg::*;
+buffer b_s { rand bit[8] v; }
+component sub_c {
+    bit[8] id;
+    pool b_s bp;
+    bind bp *;
+    action F {
+        output b_s o;
+        constraint o.v == comp.id;
+        exec body { message(NONE, "F %u %u", comp.id, o.v); }
+    }
+    action C {
+        input b_s i;
+        exec body { message(NONE, "C %u %u", comp.id, i.v); }
+    }
+}
+component pss_top {
+    sub_c ch[2];
+    exec init_down { ch[0].id = 5; ch[1].id = 9; }
+@BODY@
+}
+"""
+
+
+@pytest.mark.parametrize("body", [
+    """action T { activity { parallel {
+        do sub_c::C with { comp == this.comp.ch[0]; };
+        do sub_c::C with { comp == this.comp.ch[1]; }; } } }""",
+    "action T { activity { do sub_c::C; } }",
+], ids=["pinned", "chosen"])
+def test_a_producer_is_inferred_in_the_consumers_instance(body):
+    """M9b1c: the pool is in a component with several instances; the
+    consumer's instance is its solve's choice, and the inferred producer
+    runs in it and feeds it."""
+    got = _runs(_SUB.replace("@BODY@", body), seeds=range(12),
+                unmirrored="C runs no inferred node (M14)")
+    seen = set()
+    for r in got:
+        fs = sorted(x[1:] for x in r if x[0] == "F")
+        cs = sorted(x[1:] for x in r if x[0] == "C")
+        assert fs == cs and all(c == v for c, v in cs)
+        seen.update(c for c, _ in cs)
+    assert seen == {"5", "9"}
+
+
+def test_a_base_actions_constraints_hold_on_an_inferred_consumer():
+    """A constraint a base action declares -- on its input's field and on a
+    plain rand field -- is in force on the derived action in the scope solve
+    that infers its producer (LRM 16.1.3), not only on its own."""
+    got = _runs("""import std_pkg::*;
+component pss_top {
+    buffer data_b { rand bit[8] v; }
+    pool data_b dp;
+    bind dp *;
+    action base_a {
+        input data_b i;
+        rand bit[8] x;
+        constraint i.v in [3..7];
+        constraint x in [3..7];
+    }
+    action C : base_a {
+        exec body { message(NONE, "C %u %u", i.v, x); }
+    }
+    action P { output data_b o; }
+    action T { activity { do C; } }
+}
+""", seeds=range(20), unmirrored="C runs no inferred node (M14)")
+    for r in got:
+        (v, x), = [ln[1:] for ln in r if ln[0] == "C"]
+        assert 3 <= int(v) <= 7 and 3 <= int(x) <= 7

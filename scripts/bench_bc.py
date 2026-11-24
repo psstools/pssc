@@ -33,7 +33,7 @@ here reads it. ``--trace`` keeps it, to measure what keeping it costs.
 **Variety.** ``--variety`` reports the distribution of every ``rand`` leaf
 of every action, as each traversal solved it; ``--tuple ACTION:a,b,c`` the
 joint distribution of those leaves of one action (a dotted leaf path, as in
-``io.op``). Values are collected through ``run_model(on_solve=...)``.
+``io.op``). Values are collected through be-bc ``run`` (``RunOpts(on_solve=...)``).
 
 ``--fair-pick`` solves with dv-solve's fair decision tie-break.
 """
@@ -181,7 +181,8 @@ def _work(cfg):
     from pssc.ast2ir import AstToIrTranslator
     from zuspec.ir.core.xf import PSSToScenarioPass
     from zuspec.be.bc.lower import lower_module
-    from zuspec.be.bc.interp import NativeBlobBackend, run_model
+    from zuspec.be.bc.interp import NativeBlobBackend
+    from zuspec.be.bc.run import RunOpts, run as bc_run
     from zuspec.be.bc.interp.solve_cache import SolveCache
     from zuspec.be.bc.trace.sink import MemorySink, NullSink
 
@@ -231,10 +232,10 @@ def _work(cfg):
             rec = {"seed": seed}
             t = time.perf_counter()
             try:
-                run_model(model, seed=seed, solve_backend=NativeBlobBackend(),
-                          out=lines.append, verbosity=2, solve_cache=cache,
-                          on_solve=variety,
-                          sink=MemorySink() if cfg["trace"] else NullSink())
+                bc_run(model, None, None, seed, RunOpts(
+                    solve_backend=NativeBlobBackend(), out=lines.append,
+                    verbosity=2, solve_cache=cache, on_solve=variety,
+                    sink=MemorySink() if cfg["trace"] else NullSink())).check()
             except Exception as e:      # a located error is a result, not a crash
                 rec["error"] = "%s: %s" % (type(e).__name__, str(e)[:300])
             finally:

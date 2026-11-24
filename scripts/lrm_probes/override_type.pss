@@ -1,0 +1,7 @@
+// probe: type override in a component. LRM Syntax 85-88 (22.x override).
+component pss_top {
+    action A { exec body { } }
+    action B : A { exec body { } }
+    override { type A with B; }
+    action Entry { activity { do A; } }
+}

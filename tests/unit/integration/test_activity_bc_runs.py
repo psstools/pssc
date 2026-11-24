@@ -29,7 +29,7 @@ def _lower(src: str, root: str = "pss_top::T", lookahead: bool = True):
         os.close(fd)
         parser = pssc.Parser()
         parser.parse([fname])
-        ctx = AstToIrTranslator().translate(parser.link(), files=parser.file_map)
+        ctx = AstToIrTranslator(floats=True).translate(parser.link(), files=parser.file_map)
     finally:
         os.unlink(fname)
     assert not ctx.errors, ctx.errors
@@ -180,11 +180,22 @@ def test_parallel_join_none_runs():
     assert sorted(trace(src)) == ["A", "B", "C"]
 
 
-@pytest.mark.parametrize("spec", ["join_select(1)", "join_branch(L1)"])
-def test_parallel_join_select_and_branch_refused(spec):
-    src = _ACTIONS % ("action T { activity { parallel %s { L1: do B; do C; } } }"
-                      % spec)
-    with pytest.raises(LoweringError, match="deferred"):
+def test_parallel_join_branch_runs_and_continues_after_named_branch():
+    src = _ACTIONS % ("action T { activity { L0: parallel join_branch(L2) "
+                      "{ L1: do B; L2: do C; } do A; } }")
+    assert sorted(trace(src)) == ["A", "B", "C"]
+
+
+def test_parallel_join_select_runs():
+    src = _ACTIONS % ("action T { activity { parallel join_select(1) "
+                      "{ do B; do C; } do A; } }")
+    assert sorted(trace(src)) == ["A", "B", "C"]
+
+
+def test_join_branch_unknown_label_is_located_error():
+    src = _ACTIONS % ("action T { activity { parallel join_branch(LX) "
+                      "{ L1: do B; do C; } } }")
+    with pytest.raises(Exception, match="unknown identifier 'LX'"):
         trace(src)
 
 
@@ -246,6 +257,9 @@ component pss_top {
     pool [1] r_r rp; bind rp *;
     action P { output d_b o; exec body { message(NONE, "P"); } }
     action L { lock r_r r; exec body { message(NONE, "L"); } }
+    action L2 { lock r_r r; exec body { message(NONE, "L2"); } }
+    action S1 { share r_r r; exec body { message(NONE, "S1"); } }
+    action S2 { share r_r r; exec body { message(NONE, "S2"); } }
     action W { activity { do L; } }
     action B { exec body { message(NONE, "B"); } }
     %s
@@ -253,21 +267,256 @@ component pss_top {
 """
 
 
-@pytest.mark.parametrize("member", ["do P;", "do L;", "do W;"])
-def test_schedule_with_interacting_member_rejected(member):
-    """A member with a flow-object reference or a resource claim -- directly,
-    or through a compound action -- interacts: schedule may not pick an
-    order for it until P3/P4 (design D4)."""
+@pytest.mark.parametrize("member", ["do L;", "do W;"])
+def test_schedule_with_resource_member_runs(member):
+    """A member with a resource claim -- directly, or through a compound
+    action -- runs beside one that claims nothing."""
     src = _FLOW % ("action T { activity { schedule { %s do B; } } }" % member)
-    with pytest.raises(UnsupportedConstructError, match="schedule"):
+    assert sorted(trace(src)) == ["B", "L"]
+
+
+@pytest.mark.parametrize("first", ["do L;", "do W;", "do S1;"])
+def test_schedule_lockers_of_one_resource_take_turns(first):
+    """M8b2b: members that lock the one resource of a pool of 1 (directly,
+    through a compound action, or lock against share) run one after the
+    other, in both orders across seeds."""
+    src = _FLOW % ("action T { activity { schedule { %s do L2; } } }" % first)
+    name = first[3:-1].replace("W", "L")
+    runs = {tuple(trace(src, seed=k)) for k in range(12)}
+    assert runs == {(name, "L2"), ("L2", name)}
+
+
+def test_schedule_sharers_of_one_resource_both_run():
+    src = _FLOW % "action T { activity { schedule { do S1; do S2; } } }"
+    assert sorted(trace(src)) == ["S1", "S2"]
+
+
+def test_schedule_with_unconsumed_output_runs():
+    src = _FLOW % "action T { activity { schedule { do P; do B; } } }"
+    assert sorted(trace(src)) == ["B", "P"]
+
+
+# --- M8b2: planner v0 orders members that exchange flow objects ----------------
+
+_PLAN = """\
+import std_pkg::*;
+component pss_top {
+    buffer d_b { rand bit[4] v; }
+    buffer e_b { rand bit[4] v; }
+    state s_s { rand bit[4] v; }
+    pool d_b dp; bind dp *;
+    pool e_b ep; bind ep *;
+    pool s_s sp; bind sp *;
+    action P { output d_b o; exec body { message(NONE, "P"); } }
+    action C { input d_b i; exec body { message(NONE, "C"); } }
+    action W1 { output s_s o; exec body { message(NONE, "W1"); } }
+    action W2 { output s_s o; exec body { message(NONE, "W2"); } }
+    action X1 { input d_b i; output e_b o; exec body { message(NONE, "X1"); } }
+    action X2 { input e_b i; output d_b o; exec body { message(NONE, "X2"); } }
+    action PP { activity { do P; } }
+    action B { exec body { message(NONE, "B"); } }
+    %s
+}
+"""
+
+
+@pytest.mark.parametrize("body", ["do P; do C;", "do C; do P;", "do C; do PP;"])
+def test_schedule_runs_producer_before_consumer(body):
+    """Written in either order, or through a compound action, the buffer's
+    producer completes before its consumer starts (LRM 13.3.5, 14.4)."""
+    src = _PLAN % ("action T { activity { schedule { %s } } }" % body)
+    for seed in range(4):
+        assert trace(src, seed=seed) == ["P", "C"]
+
+
+def test_schedule_consumer_waits_for_every_producer():
+    src = _PLAN % "action T { activity { schedule { do C; do P; do P; do B; } } }"
+    for seed in range(4):
+        out = [x for x in trace(src, seed=seed) if x != "B"]
+        assert out == ["P", "P", "C"]
+
+
+def test_schedule_state_writers_take_turns_in_seeded_order():
+    """Two writers of one state pool never overlap; which goes first is the
+    seed's choice."""
+    src = _PLAN % "action T { activity { schedule { do W1; do W2; } } }"
+    seen = {tuple(trace(src, seed=seed)) for seed in range(16)}
+    assert seen == {("W1", "W2"), ("W2", "W1")}
+
+
+def test_schedule_buffer_cycle_rejected():
+    src = _PLAN % "action T { activity { schedule { do X1; do X2; } } }"
+    with pytest.raises(UnsupportedConstructError, match="cycle"):
         _lower(src)
 
 
-def test_schedule_with_scheduling_constraint_rejected():
-    src = _ACTIONS % ("action T { B b1, b2; activity { schedule { b1; b2; "
-                      "constraint sequence {b1, b2}; } } }")
-    with pytest.raises(UnsupportedConstructError, match="schedule"):
+def test_schedule_join_first_over_interacting_members_rejected():
+    src = _PLAN % ("action T { activity { schedule join_first(1) "
+                   "{ do P; do C; } } }")
+    with pytest.raises(UnsupportedConstructError, match="join"):
         _lower(src)
+
+
+# --- M8b3: scheduling constraints (LRM 16.2) shape the schedule ---------------
+
+@pytest.mark.parametrize("where", ["inside", "beside"])
+def test_sequence_constraint_orders_state_writers(where):
+    """`constraint sequence` picks one of the orders the seed could pick,
+    written in the schedule or beside it in the activity."""
+    c = "constraint sequence {w2, w1};"
+    body = ("schedule { w1; w2; %s }" % c if where == "inside"
+            else "schedule { w1; w2; } %s" % c)
+    src = _PLAN % ("action T { W1 w1; W2 w2; activity { %s } }" % body)
+    for seed in range(6):
+        assert trace(src, seed=seed) == ["W2", "W1"]
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_sequence_constraint_in_action_body_orders_schedule(first):
+    """LRM 13.3.7: written in the action body, before or after the
+    activity, it orders the schedule as if written in the activity."""
+    c = "constraint sequence {b, a};"
+    act = "activity { schedule { a; b; } }"
+    body = f"{c} {act}" if first else f"{act} {c}"
+    src = _ACTIONS % ("action T { A a; B b; %s }" % body)
+    for seed in range(6):
+        assert trace(src, seed=seed) == ["B", "A"]
+
+
+def test_sequence_constraint_in_action_body_without_activity_rejected():
+    fd, fname = tempfile.mkstemp(suffix=".pss")
+    try:
+        os.write(fd, (_ACTIONS % "action T { A a1, a2; "
+                      "constraint sequence {a1, a2}; }").encode())
+        os.close(fd)
+        parser = pssc.Parser()
+        parser.parse([fname])
+        ctx = AstToIrTranslator().translate(parser.link(), files=parser.file_map)
+    finally:
+        os.unlink(fname)
+    assert any("needs an activity" in e for e in map(str, ctx.errors)), ctx.errors
+
+
+def test_sequence_constraint_orders_independent_labelled_members():
+    src = _ACTIONS % ("action T { activity { schedule { L1: do B; L2: do C; "
+                      "constraint sequence {L2, L1}; } } }")
+    for seed in range(6):
+        assert trace(src, seed=seed) == ["C", "B"]
+
+
+def test_parallel_constraint_over_independent_members_runs_both():
+    src = _ACTIONS % ("action T { B b; C c; activity { schedule { b; c; "
+                      "constraint parallel {b, c}; } } }")
+    assert sorted(trace(src)) == ["B", "C"]
+
+
+def test_sequence_constraint_against_flow_rejected():
+    src = _PLAN % ("action T { P p; C c; activity { schedule { p; c; "
+                   "constraint sequence {c, p}; } } }")
+    with pytest.raises(UnsupportedConstructError, match="legal order"):
+        _lower(src)
+
+
+def test_parallel_constraint_over_tied_members_rejected():
+    """Writers of one state cannot overlap (LRM 16.2 e)."""
+    src = _PLAN % ("action T { W1 w1; W2 w2; activity { schedule { w1; w2; "
+                   "constraint parallel {w1, w2}; } } }")
+    with pytest.raises(UnsupportedConstructError, match="cannot run in parallel"):
+        _lower(src)
+
+
+def test_parallel_constraint_with_waiting_member_rejected():
+    src = _PLAN % ("action T { C c; B b; activity { schedule { do P; c; b; "
+                   "constraint parallel {c, b}; } } }")
+    with pytest.raises(UnsupportedConstructError, match="start together"):
+        _lower(src)
+
+
+def test_scheduling_constraint_outside_one_schedule_rejected():
+    src = _ACTIONS % ("action T { B b1, b2; activity { b1; schedule { b2; do C; } "
+                      "constraint sequence {b1, b2}; } }")
+    with pytest.raises(UnsupportedConstructError, match="not a member"):
+        _lower(src)
+
+
+# --- M8b4: stream partners start together and share one object ---------------
+
+_STREAM = """\
+import std_pkg::*;
+component pss_top {
+    stream s_s { rand bit[8] v; }
+    pool s_s sp; bind sp *;
+    action SP { output s_s o; constraint o.v < 20;
+                exec body { message(NONE, "P %%d", o.v); } }
+    action SC { input s_s i; constraint i.v > 10;
+                exec body { message(NONE, "C %%d", i.v); } }
+    action B { exec body { message(NONE, "B"); } }
+    action X { activity { parallel { do SP; do SC; } } }
+    %s
+}
+"""
+
+
+@pytest.mark.parametrize("body", [
+    "action T { activity { parallel { do SP; do SC; } } }",
+    "action T { activity { schedule { do SC; do SP; } } }",
+    "action T { SP p; SC c; activity { parallel { p; c; } bind p.o c.i; } }",
+    "action T { activity { do B; do X; } }",
+])
+def test_stream_partners_share_one_object(body):
+    """The producer's and the consumer's constraints both hold on the one
+    object (LRM 13.2 c), paired implicitly or by `bind`."""
+    for seed in range(4):
+        lines = [ln for ln in trace(_STREAM % body, seed=seed) if ln != "B"]
+        vals = {ln.split()[0]: int(ln.split()[1]) for ln in lines}
+        assert sorted(vals) == ["C", "P"] and vals["P"] == vals["C"]
+        assert 10 < vals["P"] < 20
+
+
+@pytest.mark.parametrize("body", [
+    "action T { activity { do SP; } }",
+    "action T { activity { parallel { do SP; sequence { do B; do SC; } } } }",
+    "action T { activity { parallel { do SP; do SC; do SC; } } }",
+])
+def test_stream_without_parallel_partner_gets_inferred_partners(body):
+    """M9a6a: a stream reference with no partner that starts with it gets
+    hidden partner nodes (test_infer_planner.py `-k stream`)."""
+    model = _lower(_STREAM % body)
+    assert any(n.stream_infer for t in model.activations.values() for n in t.tree.nodes)
+
+
+def test_stream_bind_in_sequence_rejected():
+    with pytest.raises(UnsupportedConstructError, match="start together"):
+        _lower(_STREAM % "action T { SP p; SC c; activity { p; c; bind p.o c.i; } }")
+
+
+_STREAM_INST = """\
+import std_pkg::*;
+component d_c {
+    int tag;
+    stream s_s { rand bit[8] v; }
+    pool s_s sp; bind sp *;
+    action SP { output s_s o; exec body { message(NONE, "P %d", comp.tag); } }
+    action SC { input s_s i; exec body { message(NONE, "C %d", comp.tag); } }
+}
+component pss_top {
+    d_c d0, d1;
+    exec init_down { d0.tag = 0; d1.tag = 1; }
+    action U { activity { parallel { do d_c::SP; do d_c::SC; } } }
+}
+"""
+
+
+def test_stream_partners_share_a_component_instance():
+    """Each instance of d_c has its own stream pool, so partners run in the
+    same instance (M8b4b; corpus flow_basic.pss)."""
+    seen = set()
+    for seed in range(8):
+        lines = trace(_STREAM_INST, root="pss_top::U", seed=seed)
+        assert sorted(ln[0] for ln in lines) == ["C", "P"]
+        assert lines[0][2:] == lines[1][2:], lines
+        seen.add(lines[0][2:])
+    assert seen == {"0", "1"}
 
 
 @pytest.mark.parametrize("kind", ["parallel", "schedule"])
@@ -278,3 +527,46 @@ def test_replicate_directly_in_parallel_rejected(kind):
                       % kind)
     with pytest.raises(UnsupportedConstructError, match="replicate"):
         _lower(src)
+
+
+# --- M8b5a: select skips branches that can never run ---------------------------
+
+_SELECT_FEAS = """\
+import std_pkg::*;
+component pss_top {
+    buffer buf_s { rand bit[8] v; } pool buf_s bp; bind bp *;
+    resource rs_s { } pool[%d] rs_s rp; bind rp *;
+    action C { input buf_s i; exec body { message(NONE, "C"); } }
+    action L { lock rs_s r; exec body { message(NONE, "L"); } }
+    action H { lock rs_s r; exec body { message(NONE, "H"); } }
+    action B { exec body { message(NONE, "B"); } }
+    %s
+    action T { activity { %s } }
+}
+"""
+
+
+def _select_seen(pool: int, extra: str, body: str) -> set:
+    return {ln for seed in range(8)
+            for ln in trace(_SELECT_FEAS % (pool, extra, body), seed=seed)}
+
+
+def test_select_skips_branch_whose_buffer_no_action_produces():
+    """No action type outputs buf_s, so `do C` can never get its input."""
+    assert _select_seen(1, "", "select { do C; do B; }") == {"B"}
+
+
+def test_select_keeps_branch_whose_buffer_is_produced():
+    extra = "action P { output buf_s o; exec body { message(NONE, \"P\"); } }"
+    assert _select_seen(1, extra, "do P; select { do C; do B; }") == {"P", "C", "B"}
+
+
+@pytest.mark.parametrize("pool, seen", [(1, {"H", "B"}), (2, {"H", "L", "B"})])
+def test_select_skips_branch_locking_what_a_parallel_sibling_holds(pool, seen):
+    """H holds the pool's one instance while the select starts beside it."""
+    assert _select_seen(pool, "", "parallel { do H; select { do L; do B; } }") == seen
+
+
+def test_select_with_no_branch_that_can_run_rejected():
+    with pytest.raises(UnsupportedConstructError, match="no branch of this select"):
+        _lower(_SELECT_FEAS % (1, "", "parallel { do H; select { do C; do L; } }"))

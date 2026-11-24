@@ -33,7 +33,7 @@ GUARD = ("test_scope_solve.py", "test_lookahead.py", "test_generic_constraints.p
          "test_bc_comp_attr_constraints.py", "test_bc_resources.py", "test_bc_flow_objects.py", "test_bc_loop_index_with.py",
          "test_bc_cone_reuse.py", "test_comp_choice.py", "test_bc_recursion.py",
          "test_bc_channels.py", "test_bc_comp_array.py", "test_bc_if_chain.py",
-         "test_bc_interaction_patterns.py")
+         "test_bc_interaction_patterns.py", "test_bc_data_arrays.py")
 
 
 def enabled() -> bool:
@@ -51,7 +51,7 @@ def _outcome(exc):
     return "ok" if exc is None else "error"
 
 
-def run_c(model, seed: int, verbosity: int):
+def run_c(model, seed: int, verbosity: int, seed_mode: str = "keyed"):
     """``(lines, exc)`` of a run of ``model``'s entry on the C engine: its
     info ``message()`` lines and what it raised (None)."""
     from zuspec.be.bc.interp.extern import Memory, RecordingImportProvider
@@ -68,12 +68,14 @@ def run_c(model, seed: int, verbosity: int):
     lib = native.engine_lib(native.needs_solver(model))
     data = bytearray()
     exc = None
-    with Engine(lib, model.to_bytes(), opts=f"verbosity={verbosity}") as eng:
+    opts = f"verbosity={verbosity}" + (f",seed_mode={seed_mode}" if seed_mode else "")
+    with Engine(lib, model.to_bytes(), opts=opts) as eng:
         eng.trace(data.extend, ev.EV_MESSAGE)
         try:
             run_sync(eng.call(symbol, (), seed=seed, obj_slots=nobj),
                      Memory(), RecordingImportProvider())
         except Exception as e:      # noqa: BLE001 - recorded, compared
+            native.explain_unsat(model, e)
             exc = e
     lines = []
     if data:
