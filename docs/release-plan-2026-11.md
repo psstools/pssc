@@ -115,17 +115,17 @@ For each repo, in dependency order:
 
 | Step | Repo | Status |
 |---|---|---|
-| 1.0 | dv-solve | ☐ |
-| 1.1 | zuspec-ir-core | ☐ |
-| 1.2 | zuspec-rt-core | ☐ |
-| 1.3 | pssparser | ☐ |
-| 1.4 | pss-corpus | ☐ |
-| 1.5 | zuspec-solver | ☐ |
-| 1.6 | zuspec-rt-eng | ☐ |
-| 1.7 | zuspec-be-py | ☐ |
-| 1.8 | zuspec-be-bc | ☐ |
-| 1.9 | pssc | ☐ |
-| 1.10 | agent-skills-pss (push only; 1 commit waiting) | ☐ |
+| 1.0 | dv-solve | ✅ 60f34b2, 723b4cd pushed |
+| 1.1 | zuspec-ir-core | ✅ 4 commits → 2023e46 pushed |
+| 1.2 | zuspec-rt-core | ✅ 70f0297 pushed |
+| 1.3 | pssparser | ✅ 8effb1b pushed (PSS137 float imports; marker text in 4 places still says no float, follow-up) |
+| 1.4 | pss-corpus | ✅ 5 commits → 2e0083a pushed |
+| 1.5 | zuspec-solver | ✅ 4c7bdac pushed |
+| 1.6 | zuspec-rt-eng | ✅ e2cb90d pushed. 13 local fails in tests/test_events.py: C engine lacks defs/uses on stmt events |
+| 1.7 | zuspec-be-py | ✅ 3 commits → 78433b9 pushed (incl. Forgejo workflow) |
+| 1.8 | zuspec-be-bc | ✅ 6 commits → 35103ef pushed (589 passed) |
+| 1.9 | pssc | ✅ 8 commits 840a1ce..e848916 + this status update, pushed. Local: unit 4924 pass / 3 fail (2 from this change: archived-note banner on be-bc-survey.md and pss-mock-executor.md; ast2ir.py:230 and bc_session.py:475/591 hand-kept IR field skip lists; 1 pre-existing: ir-core `Base.anchor` not in NON_CHILD_FIELDS). Golden fails are env-only (no package metadata → "(unknown version)"). Compliance: 212 op-model-py/sv fails, pre-existing at base (activity refusal → compile_error vs expected UNSUPPORTED) |
+| 1.10 | agent-skills-pss (push only; 1 commit waiting) | ✅ pushed |
 
 ## Phase 2: Monitor CI and fix
 
