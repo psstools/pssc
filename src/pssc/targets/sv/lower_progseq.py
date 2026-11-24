@@ -14,13 +14,14 @@ import API to the user object and exposes the static `create()`.
 from __future__ import annotations
 
 import dataclasses as dc
+import struct
 from typing import Any, Dict, List, Optional, Tuple
 
 import zuspec.ir.core as ir
 
 from .. import pkg_functions as pf
 from ..bit_select import bit_select
-from ..expr_types import is_integral
+from ..expr_types import is_float, is_integral
 from ...diag import Refusal
 from ..body_walker import (BodyWalker, assigns_local, foreach_parts,
                            in_as_compare, match_values)
@@ -44,6 +45,7 @@ _DT_CHANNEL = "DataTypeChannel"
 # identifier spelled as one is renamed by appending '_' so generated code
 # compiles.
 from .keywords import SV_KEYWORDS as _SV_KEYWORDS
+from .string_literal import sv_string
 
 
 def _strip_pkg(name: Optional[str]) -> str:
@@ -73,6 +75,8 @@ def sv_type(dtype) -> str:
         return f"bit{sign} [{bits - 1}:0]"
     if cn == "DataTypeString":
         return "string"
+    if cn == "DataTypeFloat":
+        return "shortreal" if int(getattr(dtype, "bits", 64)) == 32 else "real"
     if cn == _DT_CHANDLE:
         # `addr_reg_pkg::addr_handle_t` is `typedef chandle addr_handle_t`, and
         # a typedef leaves no name behind in the IR. The address handle is the
@@ -542,10 +546,44 @@ class _BodyEmitter(BodyWalker):
 
     def _builtin_call(self, call) -> Optional[str]:
         """A PSS exec built-in rendered as its SV analogue, or ``None``."""
+        from ..c.lower_progseq import C_FLOAT_MATH, C_FLOAT_BITS
+        from .sv_builtins import builtin_name
+        name = builtin_name(call.func)
+        if name in C_FLOAT_MATH or name in C_FLOAT_BITS:
+            return self._float_lib_call(name, call.args)
         if self._builtin_hook is None:
             from .sv_builtins import make_pss_builtin_call_hook
             self._builtin_hook = make_pss_builtin_call_hook(self.expr)
         return self._builtin_hook(call)
+
+    #: The float library (21.5.2) as IEEE 1800 20.8's real math functions.
+    _SV_MATH = {"log": "$ln"}
+
+    def _float_lib_call(self, name: str, args) -> str:
+        """The float library (21.5): `sqrt(x)` is SV's `$sqrt` (20.8), which
+        has no round: it halves away from zero from $floor/$ceil, through a
+        temporary when the operand calls. The bit functions read or build the
+        binary64 pattern with `$realtobits`/`$bitstoreal`."""
+        from ..c.lower_progseq import C_FLOAT_MATH, _has_call
+        texts = [f"real'({self.expr(a)})" for a in args]
+        if name == "round":
+            x = texts[0]
+            if _has_call(args[0]):
+                x = self._temp("real")
+                self._emit_prefix([f"{x} = {texts[0]};"], "'round'")
+            return f"(({x} >= 0.0) ? $floor({x} + 0.5) : $ceil({x} - 0.5))"
+        if name in C_FLOAT_MATH:
+            fn = self._SV_MATH.get(name, "$" + name)
+            return f"{fn}({', '.join(texts)})"
+        if name == "to_float":
+            m, e, sg = (self.expr(a) for a in args)
+            return f"$bitstoreal({{1'({sg}), 11'({e}), 52'({m})}})"
+        bits = f"$realtobits({texts[0]})"
+        if name == "float_mantissa":
+            return f"52'({bits})"
+        if name == "float_exponent":
+            return f"11'({bits} >> 52)"
+        return f"1'({bits} >> 63)"
 
     @property
     def types(self):
@@ -604,6 +642,11 @@ class _BodyEmitter(BodyWalker):
         if not rest:
             raise ValueError(f"'{name}' needs a format string")
         fmt_e, vals = rest[0], rest[1:]
+        if not vals and not (_dt_name(fmt_e) == "ExprConstant"
+                             and isinstance(fmt_e.value, str)):
+            # A computed format with no arguments has no specifiers (LRM
+            # 24.1.1): its text is the line, printed through "%s".
+            fmt_e, vals = ir.ExprConstant(value="%s"), [fmt_e]
         fmt = getattr(fmt_e, "value", None)
         if _dt_name(fmt_e) != "ExprConstant" or not isinstance(fmt, str):
             raise Refusal(
@@ -628,6 +671,12 @@ class _BodyEmitter(BodyWalker):
         for (start, end, flags, width, prec, conv), v in zip(specs, vals):
             out.append(lit(fmt[pos:start]))
             pos = end
+            if conv in "efgEG":
+                spec, arg = self._fmt_float(name, fmt, fmt_e,
+                                            (flags, width, prec, conv), v)
+                out.append(spec)
+                sv_args.append(arg)
+                continue
             if flags or width is not None or prec is not None or conv == "X":
                 raise Refusal(
                     f"{name}({fmt!r}): '{fmt[start:end]}' has no "
@@ -638,6 +687,33 @@ class _BodyEmitter(BodyWalker):
             sv_args.append(arg)
         out.append(lit(fmt[pos:]))
         return ['"' + "".join(out) + '"'] + sv_args
+
+    def _fmt_float(self, name, fmt, fmt_e, spec, v):
+        """``(sv specifier, sv argument)`` for `%f %e %g %E %G`: SV renders a
+        real as C's printf does (IEEE 1800 21.2.1.3); its specifiers ignore
+        case, so `%E`/`%G` print through `toupper()`."""
+        flags, width, prec, conv = spec
+        t = self.types.type_of(v)
+        if t is None or t.kind != "float":
+            raise Refusal(f"{name}({fmt!r}): %{conv} formats only a float "
+                          f"(LRM 21.1.1 c)", fmt_e)
+        if set(flags) - set("-0"):
+            raise Refusal(
+                f"{name}({fmt!r}): flags '{flags}' on %{conv} have no "
+                f"SystemVerilog rendering yet (only '-' and '0')", fmt_e)
+        sv = ("%" + flags + (str(width) if width is not None else "")
+              + (f".{prec}" if prec is not None else "") + conv.lower())
+        x = self.expr(v)
+        if not conv.isupper():
+            return sv, x
+        if self._block is None or self._prefix is None:
+            raise Refusal(f"{name}({fmt!r}): %{conv} has no SystemVerilog "
+                          f"rendering here", fmt_e)
+        # Verilator takes no method call on `$sformatf(...)`: a temporary.
+        tmp = self._temp("string")
+        self._emit_prefix([f'{tmp} = $sformatf("{sv}", {x});'],
+                          "a message argument")
+        return "%s", f"{tmp}.toupper()"
 
     def _fmt_arg(self, conv: str, v):
         """``(sv specifier, sv argument)`` for one PSS specifier."""
@@ -820,7 +896,7 @@ class _BodyEmitter(BodyWalker):
             # NOT repr(): Python prefers single quotes, and 'x' in
             # SystemVerilog is the start of a based literal, not a string.
             # Every message() in the model came out as a syntax error.
-            return '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
+            return sv_string(v)
         return repr(v)
 
     def expr_ref_local(self, e) -> str:
@@ -934,6 +1010,12 @@ class _BodyEmitter(BodyWalker):
                 + ["  " + ln for ln in pre]
                 + [f"  {t} = ({rhs}) ? 1'b1 : 1'b0;", "end"], f"'{op}'")
             return t
+        if op == "**" and is_float(self.types.type_of(e)):
+            # 8.5.1: a float power is the library's pow() (SV's `$pow`).
+            text = (f"$pow(real'({self.expr(e.lhs)}), "
+                    f"real'({self.expr(e.rhs)}))")
+            return (f"shortreal'({text})"
+                    if self.types.type_of(e).width == 32 else text)
         if op in ("==", "!=") and _dt_name(e.rhs) == "ExprStructLiteral":
             # `s == {...}` (8.5.3, Example 33): the literal is typed by the
             # struct it is compared with (E13).
@@ -989,6 +1071,14 @@ class _BodyEmitter(BodyWalker):
         return f"[{self.expr(e.lower)}:{self.expr(e.upper)}]"
 
     def expr_cast(self, e) -> str:
+        if _dt_name(e.target_type) == "DataTypeFloat" \
+                or is_float(self.types.type_of(e.value)):
+            # `(int)f` truncates and `(float32)x` rounds to binary32 (8.7.1).
+            text = self._numeric(e.target_type, e.value)
+            if _dt_name(e.target_type) != "DataTypeFloat" \
+                    or text.startswith("pssc_f32("):
+                return text
+            return f"{sv_cast(e.target_type)}'({text})"
         text = f"{sv_cast(e.target_type)}'({self.expr(e.value)})"
         if _dt_name(e.target_type) != _DT_INT or sv_cast(e.target_type) \
                 == "int":
@@ -1043,6 +1133,10 @@ class _BodyEmitter(BodyWalker):
         # address-space object in generated SV, only 64-bit addresses.
         if _dt_name(callee) == "ExprAttribute" and callee.attr in _ADDR_BUILTINS:
             return _ADDR_BUILTINS[callee.attr](self, e)
+        if (callee_name(callee) == "executor" and not e.args
+                and "executor" not in self.own_fn_names):
+            # No executors here (`executors.check` refuses the call otherwise).
+            return self.expr(ir.ExprNull())
         if callee_name(callee) == "message":
             return self._message(e)
         name = callee_name(callee)
@@ -1611,7 +1705,31 @@ class _BodyEmitter(BodyWalker):
         if dtype is not None and _dt_name(dtype) == _DT_ENUM \
                 and not self._held_as(e, dtype):
             return f"{_strip_pkg(dtype.name)}'({self.expr(e)})"
+        if _dt_name(dtype) in (_DT_INT, "DataTypeFloat"):
+            return self._numeric(dtype, e)
         return self.expr(e)
+
+    def _numeric(self, dtype, e) -> str:
+        """``e`` converted to the integer or float ``dtype`` (8.7.2) where
+        SV's own conversion differs: a float to an integer truncates toward
+        zero (SV rounds), and a float32 holds only what binary32 does
+        (Verilator keeps a `shortreal` as a `real`)."""
+        s = self.types.type_of(e)
+        if _dt_name(dtype) == _DT_INT:
+            if not is_float(s):
+                return self.expr(e)
+            text = f"{sv_cast(dtype)}'(pssc_rtol({self.expr(e)}))"
+            if getattr(dtype, "signed", False) or sv_cast(dtype) == "int":
+                return text
+            # A size cast keeps its operand's (signed) sign (`expr_cast`).
+            return f"unsigned'({text})"
+        if int(getattr(dtype, "bits", 64)) != 32 \
+                or (is_float(s) and s.width == 32):
+            return self.expr(e)
+        if _dt_name(e) == "ExprConstant" and isinstance(e.value, (int, float)) \
+                and not isinstance(e.value, bool):
+            return repr(struct.unpack("f", struct.pack("f", e.value))[0])
+        return f"pssc_f32({self.expr(e)})"
 
     def _held_as(self, e, enum_dtype) -> bool:
         """Is *e* held in SV as a value of *enum_dtype*?"""

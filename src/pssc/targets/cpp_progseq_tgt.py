@@ -30,6 +30,9 @@ class CppProgSeqTarget(OpModelTarget):
         DataTypeString="the C++ target has no string representation; "
                        "ruling R3")
 
+    #: float32/float64 are C++ `float`/`double` (F6.6).
+    floats = True
+
     #: A derived component is a derived class: `: public base`, `base::f`.
     native_inheritance = True
 

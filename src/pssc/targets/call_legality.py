@@ -105,6 +105,11 @@ _COMMON_LIST = [
     _e("make_handle_from_handle", Disposition.ADDR, BOTH, "21.12"),
     _e("addr_value",              Disposition.ADDR, BOTH, "21.12"),
 
+    # executor_pkg: the operative executor (21.7.2.5). Null on a target that
+    # does not track executors; `executors.check` refuses a call to it there
+    # once the model has one.
+    _e("executor", Disposition.UTILITY, TARGET_ONLY, "21.7.2.5"),
+
     # Register-group offsets: evaluated, never emitted. `pure function`, so
     # legal in both contexts -- and a constructor is where they are actually
     # used, to place a sub-component array.
@@ -178,12 +183,15 @@ def core_function(name: str) -> Optional[str]:
 # foreign function, which is a different conversation.
 
 _FLOAT_REASON = (
-    "PSS floating-point functions take and return float64 (21.5.2, Annex C) and "
-    "pssc has no float64 in its type mapper; no target lowers them")
+    "PSS floating-point functions take and return float64 (21.5.2, Annex C); "
+    "this target does not lower them yet")
 
 _MATH = ("log", "log10", "exp", "sqrt", "pow", "round", "floor", "ceil",
          "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "hypot",
          "sinh", "cosh", "tanh", "asinh", "acosh", "atanh")
+
+#: The float bit functions (21.5.1): binary64 pattern <-> its fields.
+_FLOAT_BITS = ("to_float", "float_mantissa", "float_exponent", "float_sign")
 
 _TIER0_LIST = [
     _e(n, Disposition.UTILITY, BOTH, "21.5.2", _FLOAT_REASON) for n in _MATH
@@ -300,6 +308,10 @@ _SV_EXT = [
     # accesses (docs/design/write-struct-plan.md).
     _e("read_struct",  Disposition.MEM, TARGET_ONLY, "21.12"),
     _e("write_struct", Disposition.MEM, TARGET_ONLY, "21.12"),
+    # The float library: IEEE 1800 20.8 real math, and the bit functions on
+    # the binary64 pattern (sv/lower_progseq.py `_float_lib_call`).
+] + [_e(n, Disposition.UTILITY, BOTH, "21.5.2") for n in _MATH] + [
+    _e(n, Disposition.UTILITY, BOTH, "21.5.1") for n in _FLOAT_BITS
 ]
 
 #: What each target adds beyond COMMON, and what it explicitly cannot do.
@@ -434,6 +446,10 @@ register_extension("op-model-c", [
         # the accesses (docs/design/write-struct-plan.md).
         _e("read_struct",  Disposition.MEM, TARGET_ONLY, "21.12"),
         _e("write_struct", Disposition.MEM, TARGET_ONLY, "21.12"),
+    # The float library: <math.h>, and the bit functions on the binary64
+    # pattern (lower_progseq.py `_float_lib_call`).
+    ] + [_e(n, Disposition.UTILITY, BOTH, "21.5.2") for n in _MATH] + [
+        _e(n, Disposition.UTILITY, BOTH, "21.5.1") for n in _FLOAT_BITS
 ])
 
 # C++ reaches the same conclusions as C and for the same reasons -- no string
@@ -469,6 +485,10 @@ register_extension("op-model-cpp", [
     # Renderable: pssc::chan1<T>::try_get / try_put (DEPTH > 1 is rejected).
     _e("try_get", Disposition.CHANNEL, TARGET_ONLY, "21.9.1"),
     _e("try_put", Disposition.CHANNEL, TARGET_ONLY, "21.9.1"),
+    # The float library: <cmath>, and the bit functions on the binary64
+    # pattern (cpp/lower_progseq.py `_float_lib_call`).
+] + [_e(n, Disposition.UTILITY, BOTH, "21.5.2") for n in _MATH] + [
+    _e(n, Disposition.UTILITY, BOTH, "21.5.1") for n in _FLOAT_BITS
 ])
 
 

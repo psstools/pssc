@@ -295,4 +295,34 @@ package pssc_reg_pkg;
     return -1;
   endfunction
 
+  // ----- Floating point (PSS 7.3, 8.7.2). -----
+  // A float converted to an integer truncates toward zero in PSS; SV's
+  // `longint'(r)` rounds to nearest.
+  function automatic longint pssc_rtol(real r);
+    return longint'(r < 0.0 ? $ceil(r) : $floor(r));
+  endfunction
+
+  // `r` rounded to binary32 (to nearest, ties to even), as a float32 holds
+  // it: Verilator keeps a `shortreal` as a `real`, so a store rounds here.
+  // Too large is an infinity; too small, a binary32 subnormal or zero.
+  function automatic real pssc_f32(real r);
+    bit [63:0] b = $realtobits(r);
+    int e = int'(b[62:52]) - 1023;
+    int drop;
+    longint unsigned m, q, rem, half;
+    real v;
+    if (b[62:52] == 11'h7ff || r == 0.0) return r;
+    if (b[62:52] == 0) return b[63] ? -0.0 : 0.0;   // below any binary32
+    m = {12'b1, b[51:0]};
+    drop = e >= -126 ? 29 : -97 - e;
+    if (drop > 53) return b[63] ? -0.0 : 0.0;
+    q = m >> drop;
+    rem = m & ((64'd1 << drop) - 1);
+    half = 64'd1 << (drop - 1);
+    if (rem > half || (rem == half && q[0])) q++;
+    v = real'(q) * 2.0 ** (e - 52 + drop);
+    if (v > 3.4028234663852886e38) v = $bitstoreal(64'h7ff0000000000000);
+    return b[63] ? -v : v;
+  endfunction
+
 endpackage

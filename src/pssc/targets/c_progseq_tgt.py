@@ -30,6 +30,9 @@ class CProgSeqTarget(OpModelTarget):
         OpModelTarget.unsupported_types,
         DataTypeString="the C target has no string representation; ruling R3")
 
+    #: float32/float64 are C `float`/`double` (F6.6).
+    floats = True
+
     # This backend emits plain C functions. It generates no coroutine runtime
     # and no scheduler -- that is what the `c-host` / `c-embedded` targets are
     # for -- so there is no way for a caller here to suspend until another

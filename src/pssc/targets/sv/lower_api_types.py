@@ -150,6 +150,11 @@ def sv_member_type(dtype) -> str:
         return f"bit{sign}" if bits == 1 else f"bit{sign} [{bits - 1}:0]"
     if cn in (_DT_ENUM, _DT_STRUCT):
         return _strip_pkg(dtype.name)
+    if cn == "DataTypeFloat":
+        return "shortreal" if int(getattr(dtype, "bits", 64)) == 32 else "real"
+    if cn == "DataTypeChandle":
+        # As a local or parameter (lower_progseq `sv_type`): an address.
+        return "addr_handle_t"
     raise ValueError(f"unsupported SV struct member type {cn}")
 
 

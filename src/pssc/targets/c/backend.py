@@ -185,6 +185,8 @@ class COpModelBackend:
         _log.info("c-progseq: prefixes: %s",
                   ", ".join(f"{getattr(c, 'name', '?')}->{self.prefixes[c]}"
                             for c in self.comps))
+        # Set by the bodies when one calls the float library (`_uses_libm`).
+        self.uses_libm = False
         self.impl = self.emit_impl(model, s)
         if self.constants is not None and self.constants.used:
             from .constants import model_identifiers
@@ -812,6 +814,8 @@ class COpModelBackend:
         from.
         """
         out = list(self.style.impl_includes(model, s))
+        if getattr(self, "uses_libm", False):
+            out.append("#include <math.h>")
         if self._regs_text:
             out.append(f'#include "{self.style.regs_header_name(s.prefix)}"')
         return out + [""]

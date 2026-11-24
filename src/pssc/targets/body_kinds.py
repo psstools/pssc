@@ -67,6 +67,7 @@ _PSS = {
     "StmtSuper": "`super;`",
     "StmtPass": "an empty statement",
     "ExprDict": "a map literal",
+    "StmtRandomize": "`randomize`",
 }
 
 #: How a refusal names a place.

@@ -63,8 +63,11 @@ from ..progseq_model import (FuncKind, INIT_EXEC_KINDS, _dt_name,
                              func_kind, resolve_ref, struct_base,
                              field_is_reg_group, scalar_offset, sub_components)
 from ..expr_types import (CONTEXT_BINARY, CONTEXT_UNARY, LEFT_TYPED,
-                          INT, RELATIONAL, ExprTypes, PssType, is_integral)
+                          INT, RELATIONAL, ExprTypes, PssType, is_float,
+                          is_integral)
 from . import pss_int
+from ..c.lower_progseq import (C_FLOAT_MATH as FLOAT_MATH,
+                               C_FLOAT_BITS as FLOAT_BITS)
 from .lower_reg_model import accessor_map, value_class_name
 from .pss_format import check_args
 from .naming import (CTOR_METHOD, DEFAULT_EXECUTOR, EXECUTOR_ATTR,
@@ -76,6 +79,7 @@ _DT_INT = "DataTypeInt"
 _DT_BOOL = "DataTypeBool"
 _DT_ENUM = "DataTypeEnum"
 _DT_CHANDLE = "DataTypeChandle"
+_DT_FLOAT = "DataTypeFloat"
 _DT_ARRAY = "DataTypeArray"
 
 #: PSS binary operators, in Python. `&&`/`||` become `and`/`or`, which are the
@@ -112,9 +116,9 @@ _MEM_PRIMS = {
 #: registry exists to prevent.
 PY_BUILTINS = frozenset({
     "message", "print", "error", "fatal", "format",
-    "make_handle_from_handle", "addr_value",
+    "make_handle_from_handle", "addr_value", "executor",
     "add_region", "add_nonallocatable_region",
-}) | frozenset(_MEM_PRIMS)
+}) | frozenset(_MEM_PRIMS) | FLOAT_MATH | FLOAT_BITS
 
 #: Register methods this target renders, and the argument count each takes.
 _REG_ACCESSORS = {
@@ -218,6 +222,8 @@ def default_value(dtype, type_map=None) -> str:
         return f"[{elem}] * {n}"
     if cn in (_DT_INT, _DT_BOOL, _DT_CHANDLE):
         return "0"
+    if cn == _DT_FLOAT:
+        return "0.0"
     raise ValueError(f"no default value for a variable of type {cn}")
 
 
@@ -526,7 +532,34 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         if _dt_name(e) == "ExprList" and target is not None \
                 and target.kind == "array":
             return self.array_literal(e, self.types.resolve(target.dtype))
+        if target is not None and target.kind in ("int", "float"):
+            s = self.types.type_of(e)
+            if is_float(s) and target.kind == "int":
+                # Truncated toward zero, then to the target's width (8.7.2):
+                # a Python int has no width of its own, so this is the same
+                # pattern C gets through int64_t.
+                text = f"int({self.expr(e)})"
+                if target.signed:
+                    return f"_pss_sint({text}, {target.width})"
+                return f"{text} & 0x{(1 << target.width) - 1:x}"
+            if target.kind == "float":
+                return self._to_float(e, s, target)
         return super().convert_to(e, target)
+
+    def _to_float(self, e, s, target) -> str:
+        """*e* stored in a float of *target*'s width (8.7.2): an integer
+        becomes a Python float, and a float32 holds only what binary32 does
+        (`float32 f = 0.1;` is not 0.1 as a float64)."""
+        if _dt_name(e) == "ExprConstant" and isinstance(e.value, (int, float)) \
+                and not isinstance(e.value, bool):
+            v = float(e.value)
+            return repr(pss_int._pss_f32(v) if target.width == 32 else v)
+        text = self.expr(e)
+        if not is_float(s):
+            text = f"float({text})"
+        if target.width == 32 and not (is_float(s) and s.width == 32):
+            text = f"_pss_f32({text})"
+        return text
 
     def struct_literal_text(self, e, dtype) -> str:
         """The value class, by keyword: every member starts at its default,
@@ -552,6 +585,8 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             return str(v)
         if isinstance(v, str):
             return py_string_literal(v)
+        if isinstance(v, float):
+            return repr(v)          # a float literal that round-trips
         raise ValueError(f"unsupported constant of type {type(v).__name__}")
 
     def expr_ref_local(self, e) -> str:
@@ -690,6 +725,12 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
     def _untyped_bin(self, e) -> str:
         """An operator whose operands this backend cannot type, or that is not
         integer arithmetic at all (`&&`, `==` on strings or structs)."""
+        t = self.types.type_of(e)
+        if e.op.name == "Exp" and is_float(t):
+            # 8.5.1: a float power is the library's pow() (`_pss_fmath`).
+            text = (f"_pss_fmath('pow', {self.expr(e.lhs)}, "
+                    f"{self.expr(e.rhs)})")
+            return f"_pss_f32({text})" if t.width == 32 else text
         op = _BINOP.get(e.op.name)
         if op is None:
             raise ValueError(f"unsupported binop {e.op.name}")
@@ -721,6 +762,8 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
                 f"loosely enough to change the value. Split the condition: "
                 f"evaluate the right-hand side into a local first, or use "
                 f"nested `if`s.")
+        if is_float(self.types.type_of(e)) and e.op.name == "Div":
+            return f"{lhs} / {rhs}"
         if e.op.name in ("Div", "Mod"):
             # Untyped operands may still be negative, and PSS `/` truncates
             # toward zero where `//` floors.
@@ -1280,12 +1323,33 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             return self._handle_from_handle(args)
         if name == "addr_value":
             return self.expr(args[0])
+        if name == "executor":
+            # The resolved executor (`emit_bind`), else null as this target
+            # renders it -- which a comparison with `null` expects.
+            null = self.expr(ir.ExprNull())
+            if not self.has_executors:
+                return null
+            return (f"({null} if self.{EXECUTOR_ATTR} is None "
+                    f"else self.{EXECUTOR_ATTR})")
         if name in ("add_region", "add_nonallocatable_region"):
             return self._add_region(name, args)
         if name in _MEM_PRIMS:
             return self._mem_call(name, args, call)
         if name in ("message", "print"):
             return self._message_call(name, args)
+        if name in FLOAT_MATH:
+            # The float library (21.5.2), with C's results (`_pss_fmath`).
+            texts = [self.expr(a) for a in args]
+            return f"_pss_fmath({name!r}, {', '.join(texts)})"
+        if name == "to_float":
+            return f"_pss_tofloat({', '.join(self.expr(a) for a in args)})"
+        if name in FLOAT_BITS:
+            bits = f"_pss_fbits({self.expr(args[0])})"
+            if name == "float_mantissa":
+                return f"({bits} & 0xFFFFFFFFFFFFF)"
+            if name == "float_exponent":
+                return f"(({bits} >> 52) & 0x7FF)"
+            return f"({bits} >> 63)"
         if name == "error":
             return f"_pss_error({self._format_text(name, args)})"
         if name == "format":
@@ -1318,6 +1382,8 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         chain = []
         while dt is not None:
             chain.append((getattr(dt, "name", "") or "").split("::")[-1])
+            # A specialization (`transparent_addr_region_s<>`) by its template.
+            chain.append((getattr(dt, "template", "") or "").split("::")[-1])
             dt = struct_base(dt, tm)
         if "transparent_addr_region_s" not in chain:
             raise Refusal(
@@ -1436,6 +1502,11 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             # `\n`; the message seam is line-oriented and ends every call's
             # line itself, so the format's last newline is that one.
             fmt_e = ir.ExprConstant(value=fmt_e.value[:-1])
+        if not vals and not (_dt_name(fmt_e) == "ExprConstant"
+                             and isinstance(fmt_e.value, str)):
+            # A computed format with no arguments has no specifiers (LRM
+            # 24.1.1): its text is the line, printed through "%s".
+            fmt_e, vals = ir.ExprConstant(value="%s"), [fmt_e]
         fmt = getattr(fmt_e, "value", None)
         if _dt_name(fmt_e) != "ExprConstant" or not isinstance(fmt, str):
             raise Refusal(
@@ -1463,6 +1534,8 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             return '("s",)'
         if t.kind == "enum":
             return f'("e", {t.items!r})'
+        if t.kind == "float":
+            return '("f",)'
         return f'("i", {t.width}, {t.signed})'
 
     def _sub_op_receiver(self, func):

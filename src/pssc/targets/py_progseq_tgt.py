@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from .call_legality import BOTH, SOLVE_ONLY, TARGET_ONLY, Disposition, Entry
+from .call_legality import _FLOAT_BITS, _MATH
 from .op_model import OpModelTarget
 
 
@@ -60,6 +61,9 @@ class PyProgSeqTarget(OpModelTarget):
     name = "op-model-py"
     description = "Python operation-model API generated from a component tree"
     language = "Python"
+
+    #: float32/float64 are Python floats, a float32 rounded on store (F6.6).
+    floats = True
     supports_entries = True
     native_inheritance = True
     supports_package_functions = True
@@ -111,7 +115,10 @@ class PyProgSeqTarget(OpModelTarget):
         # component's executor, and the tree's assignment is resolved once it
         # is built. Rendered only in `exec init_down`/`init_up` (21.7.2.6).
         _e("set_executor", Disposition.STRUCTURAL, SOLVE_ONLY, "21.7.2.6"),
-    )
+    # The float library, with C's results, and the bit functions on the
+    # binary64 pattern (py/pss_int.py `_pss_fmath`, `_pss_fbits`).
+    ) + tuple(_e(n, Disposition.UTILITY, BOTH, "21.5.2") for n in _MATH) + tuple(
+        _e(n, Disposition.UTILITY, BOTH, "21.5.1") for n in _FLOAT_BITS)
 
     def __init__(self) -> None:
         super().__init__()

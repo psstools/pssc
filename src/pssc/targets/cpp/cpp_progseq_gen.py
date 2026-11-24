@@ -12,10 +12,12 @@ register groups and their children.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import List
 
 from ..progseq_model import CompKind
+from ..c.lower_progseq import C_FLOAT_MATH
 
 _log = logging.getLogger("pssc.progseq.cpp")
 
@@ -26,6 +28,10 @@ _log = logging.getLogger("pssc.progseq.cpp")
 _CORE_REG = "pssc_reg.hpp"
 _CORE_CHAN = "pssc_chan.hpp"
 _CORE_ENV = "pssc_env.hpp"
+#: A body calling the float library (lower_progseq.py `_float_lib_call`, float
+#: `**`) needs <cmath> and <cstring>; other models keep their header as it was.
+_LIBM_USE = re.compile(r"\bstd::(?:memcpy|" + "|".join(
+    sorted(C_FLOAT_MATH)) + r")\(")
 
 
 def model_has_channels(model) -> bool:
@@ -149,7 +155,12 @@ def generate(model, namespace: str, *,
     h.append(f"#ifndef {guard}")
     h.append(f"#define {guard}")
     h.append("")
-    for inc in ("<array>", "<cstddef>", "<cstdint>", "<memory>", "<utility>"):
+    incs = ["<array>", "<cstddef>", "<cstdint>", "<memory>", "<utility>"]
+    body = "\n".join(s for s in (unions, groups, api_types, import_api,
+                                  components) if s)
+    if _LIBM_USE.search(body):
+        incs += ["<cmath>", "<cstring>"]
+    for inc in sorted(incs):
         h.append(f"#include {inc}")
     h.append(f'#include "{_CORE_REG}"')
     if has_chan:

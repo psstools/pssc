@@ -130,26 +130,19 @@ def native_xfail(cases, why, *names):
 #: Defects of the C engine (zuspec-rt-eng) the matrix shows.
 C_MATCH_ERR = ("native: a failed match stops the C engine with a bare "
                "run-time error, no `error: match: ...` message")
+C_INDEX_ERR = ("native: an array index out of bounds stops the C engine with "
+               "a bare run-time error, no `error: ...` message")
 
 
 #: Defects of pyvm (bc lowering, `pssc.testing.vm`) shared by many cases.
 BC_ARRAY = "pyvm: bc procedural code has no arrays (DataTypeArray)"
 BC_SELECT = ("pyvm: bc lowers no bit/part select or array element "
              "(\"an array element is not supported by bc here\")")
-BC_IN = "pyvm: bc lowers no `in` expression (ExprIn)"
-BC_POW = "pyvm: bc has no ** operator"
 BC_DOMAIN = "pyvm: a domain-typed field needs entry pss_top::_range_0, absent"
-BC_NULL = "pyvm: bc lowers no `null` (ExprNull)"
 BC_REG_ARRAY = "pyvm: bc accesses no register array element (grp.reg[i])"
-BC_STRUCT_LIT = "pyvm: bc cannot move a struct literal (ExprStructLiteral)"
 BC_STRUCT_RET = "pyvm: a function returning a struct is not supported by bc"
 BC_CALL_TARGET = ("pyvm: bc resolves no call through a component/channel "
                   "array element or virtual dispatch")
-BC_ENUM_WIDTH = ("pyvm: bc counts an enum field of a register struct wider "
-                 "than its base type (\"register struct of 62 bits\")")
-BC_PACKED_STRUCT = "pyvm: bc has no read_struct/write_struct"
-
-
 #: Python builds a sub-component whose type has a constructor AT its
 #: `initialize` call (`_sub_storage`), and it is `None` until then.
 PY_LAZY_SUB = "py: a sub-component with a constructor is None until called"
@@ -174,7 +167,11 @@ LOCATED = re.compile(r"\S+:\d+:\d+: |line \d+: ")
 
 def trace_matches(got, want):
     """``got`` (a target's lines) against ``want`` (an expectation, which may
-    end in ERROR or FATAL)."""
+    end in ERROR or FATAL). A message with a newline is two lines of a log
+    but one entry of a Python trace, so both are split at newlines."""
+    got = [ln for g in got for ln in str(g).split("\n")]
+    want = [ln for w in want
+            for ln in ([w] if w in (ERROR, FATAL) else w.split("\n"))]
     if want and want[-1] in (ERROR, FATAL):
         head, n = list(want[:-1]), len(want) - 1
         if list(got[:n]) != head or len(got) <= n:

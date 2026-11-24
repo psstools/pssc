@@ -62,7 +62,7 @@ def test_refused_test_says_why(fx):
     assert fx.built.setup == ["bind_dma"]
     # the pssunit imports are the root's import API, with their outputs
     assert [a.output for a in fx.built.imports["double_call"]] == \
-        [True, False, False]
+        [True, False, False, False]
 
 
 def test_sv_accesses_match_pyvm(fx):

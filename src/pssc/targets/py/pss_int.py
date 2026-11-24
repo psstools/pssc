@@ -56,9 +56,62 @@ def _pss_pow(a, b, n):
     return 0
 
 
+def _pss_f32(v):
+    """*v* rounded to binary32, all a float32 holds (LRM 7.3)."""
+    import struct
+    return struct.unpack("<f", struct.pack("<f", v))[0]
+
+
+def _pss_fmath(name, *a):
+    """The float library function *name* (LRM 21.5.2) as C's <math.h> gives
+    it: Python's `math` raises where C returns an infinity or a NaN, returns an
+    int from floor/ceil, and has no `round` that halves away from zero."""
+    import math
+    x = a[0]
+    if name in ("round", "floor", "ceil"):
+        if not math.isfinite(x):
+            return float(x)
+        if name != "round":
+            return float(getattr(math, name)(x))
+        t = math.trunc(x)
+        if abs(x - t) >= 0.5:
+            t += 1 if x > 0 else -1
+        return math.copysign(float(t), x)
+    inf = float("inf")
+    odd = (name == "pow" and float(a[1]).is_integer() and int(a[1]) % 2 == 1)
+    try:
+        return float(getattr(math, name)(*a))
+    except ValueError:                  # a pole or outside the domain
+        if name in ("log", "log10") and x == 0:
+            return -inf
+        if name == "atanh" and abs(x) == 1:
+            return math.copysign(inf, x)
+        if name == "pow" and x == 0:
+            return math.copysign(inf, x) if odd else inf
+        return float("nan")
+    except OverflowError:
+        if name == "sinh" or (name == "pow" and x < 0 and odd):
+            return math.copysign(inf, x)
+        return inf
+
+
+def _pss_fbits(x):
+    """The binary64 pattern of *x*, as an unsigned integer (LRM 21.5.1)."""
+    import struct
+    return struct.unpack("<Q", struct.pack("<d", x))[0]
+
+
+def _pss_tofloat(m, e, s):
+    """The float64 with mantissa *m*, exponent *e* and sign *s* (21.5.1)."""
+    import struct
+    u = (m & 0xFFFFFFFFFFFFF) | ((e & 0x7FF) << 52) | ((s & 1) << 63)
+    return struct.unpack("<d", struct.pack("<Q", u))[0]
+
+
 #: The functions a generated module may call, by name.
 HELPERS: Dict[str, object] = {
-    f.__name__: f for f in (_pss_sint, _pss_div, _pss_mod, _pss_pow)}
+    f.__name__: f for f in (_pss_sint, _pss_div, _pss_mod, _pss_pow,
+                            _pss_f32, _pss_fmath, _pss_fbits, _pss_tofloat)}
 
 
 def inline_source(names) -> str:

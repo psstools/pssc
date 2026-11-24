@@ -218,7 +218,7 @@ def _lower_pyvm(tmp_path, pss):
     paths = [str(x) for x in sources.all_sources([str(p)])]
 
     def translate():
-        ctx = driver.translate(paths)
+        ctx = driver.translate(paths, floats=True)
         if ctx.errors:
             errs = [str(e) for e in ctx.errors]
             raise driver.CompileError("\n".join(errs), errs)
@@ -246,13 +246,14 @@ def _run_pyvm(tmp_path, pss, args=(), mem=None):
         s.call(root, "initialize", *args)
         s.call(root, "run")
     except VMError as e:
-        # error()/fatal()/an unmatched match stop the VM; the trace line is
-        # the other targets' (`_matrix.ERROR`, `FATAL`).
+        # error()/fatal()/an unmatched match/an array index out of bounds
+        # stop the VM; the trace line is the other targets' (`_matrix.ERROR`,
+        # `FATAL`).
         text = str(e)
         m = re.match(r"fatal \(status -?\d+\): (.*)", text, re.S)
         if m:
             plat.log.append("fatal: " + m.group(1))
-        elif text.startswith("error: ") or text.startswith("match: "):
+        elif text.startswith(("error: ", "match: ", "index out of bounds")):
             plat.log.append(text if text.startswith("error: ")
                             else "error: " + text)
         else:
@@ -388,7 +389,7 @@ def _prepare_c(tmp_path, pss, args=(), mem=None):
     return Build(
         steps=[([CC[0], "-std=c99", "-Wall", "-Wextra", "-Werror", "-I",
                  str(out), str(out / "main.c"), str(out / "pss_top.c"),
-                 "-o", str(out / "run")], str(out))],
+                 "-o", str(out / "run"), "-lm"], str(out))],
         run=([str(out / "run")], str(out)),
         lines=str.splitlines)
 

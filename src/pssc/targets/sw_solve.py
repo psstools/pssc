@@ -318,7 +318,9 @@ def build_problem(action):
 
     def add_stmt(stmt):
         if isinstance(stmt, ir.StmtUnique):
-            vids = [var_id[(v,)] for v in stmt.vars if (v,) in var_id]
+            paths = ([(v,) for v in stmt.vars] if stmt.vars
+                     else [_resolve_path(x, {}) for x in stmt.items])
+            vids = [var_id[p] for p in paths if p in var_id]
             if len(vids) >= 2:
                 b.add_all_different(vids)
             return

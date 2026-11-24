@@ -1,4 +1,4 @@
-"""Constructs refused by ruling: floating point (R5), list/map/set (R4),
+"""Constructs refused by ruling: the float library (F6.6e), list/map/set (R4),
 and an import's `output`/`inout` parameter (W18); and every other construct
 an op-model target refuses, by design or for now (P3): each refusal checked
 for what it names, and where a target does render the construct, its trace.
@@ -12,8 +12,6 @@ from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, Refused
 
-I16 = ("I16: an `import class` is dropped silently; a field of its type "
-       "gives an unlocated \"unresolved type reference\"")
 E42 = ("E42: a template string initializing a `static const` is refused "
        "without a location")
 
@@ -21,8 +19,8 @@ FLOAT_EXPR = (r"line \d+: this expression is floating point \(float32/float64\),
               r"which is not supported")
 TQS = (r"a triple-quoted string with mustache expressions or control-flow "
        r"directives \(LRM 4.7.1\) is not supported yet")
-RANDOMIZE = (r"line \d+: a 'ProceduralStmtRandomize' statement could not be "
-             r"translated")
+# Op-model targets never solve (20.7.12); the IR carries the statement.
+RANDOMIZE = r"\d+:\d+: pss_top::\w+: `randomize` is not lowered to "
 
 
 def each(pattern, n):
@@ -32,22 +30,6 @@ def each(pattern, n):
 
 
 CASES = {
-
-    "floating point": Case("""
-component pss_top {""" + ONE + """
-  target function void run() {
-    float64 f = 1.5;
-    a.STS.write_val((bit[32])f);
-  }
-}""", Refused([r"line \d+: local 'f' is floating point", r"not supported"]),
-        covers=("DT-FP", "DT-FP.1", "EX-LIT.8", "ST-VAR.5")),
-
-    "a floating-point parameter is refused, not dropped": Case("""
-component pss_top {""" + ONE + """
-  function int g(int x, float32 y) { return x; }
-  target function void run() { a.STS.write_val(g(1, 2.0)); }
-}""", Refused([r"line \d+: parameter 'y' of 'g' is floating point"]),
-        covers=("DT-FP", "FN-PARAM", "DT-FP.1")),
 
     "a list": Case("""
 component pss_top {""" + ONE + """
@@ -98,7 +80,7 @@ component pss_top {""" + ONE + """
 }""", Refused([r"pss_top::run.*'(q::)?fetch' has an output parameter 'v'"]),
         covers=("FN-IMPORT", "FN-PARAM", "FN-IMPORT.4", "FN-PARAM.7")),
 
-    # --- P3: refused in ast2ir, with the line -------------------------------------
+    # --- P3: refused by the op-model targets, with the line -------------------------------------
     # `randomize` in a body (20.7.12): op-model targets never solve.
     "randomize": Case("""
 component pss_top {""" + ONE + """
@@ -107,8 +89,7 @@ component pss_top {""" + ONE + """
     randomize x with { x < 5; };
     a.STS.write_val(x);
   }
-}""", Refused([r"line \d+: a 'ProceduralStmtRandomize' statement could not "
-               r"be translated"]), covers=("ST-RAND", "ST-RAND.1",
+}""", Refused([RANDOMIZE]), covers=("ST-RAND", "ST-RAND.1",
                                            "ST-RAND.3")),
 
     "a reduction operator": Case("""
@@ -123,7 +104,7 @@ component pss_top {""" + ONE + """
   sub_c s;
   target function void g(ref sub_c r) { }
   target function void run() { g(s); a.STS.write_val(1); }
-}""", Refused([r"line \d+: parameter 'r' of 'g' is a reference \(`ref T`\)"]),
+}""", Refused([r"pss_top::g: parameter 'r': a reference \(`ref T`\)"]),
         covers=("DT-REF", "DT-REF.8", "FN-PARAM.10")),
 
     "a typedef in a component": Case("""
@@ -289,24 +270,21 @@ component pss_top {""" + ONE + """
   target function void run() {
     repeat (i : 3) { int v; randomize v with { v > i; v < 10; }; a.STS.write_val(v); }
   }
-}""", Refused([r"line \d+: a 'ProceduralStmtRandomize' statement could not "
-               r"be translated"]),
+}""", Refused([RANDOMIZE]),
         covers=("ST-RAND", "ST-REPEAT", "IP-56")),
 
     "randomize a struct after setting its non-rand fields": Case("""
 struct p_s { int k; rand int r; constraint r > k; }
 component pss_top {""" + ONE + """
   target function void run() { p_s p; p.k = 4; randomize p; a.STS.write_val(p.r); }
-}""", Refused([r"line \d+: a 'ProceduralStmtRandomize' statement could not "
-               r"be translated"]),
+}""", Refused([RANDOMIZE]),
         covers=("ST-RAND", "DT-STRUCT", "IP-57", "DT-STRUCT.8", "ST-RAND.4",
                 "ST-RAND.6")),
 
     "randomize a domain-typed local": Case("""
 component pss_top {""" + ONE + """
   target function void run() { int in [1..5] x; randomize x; a.STS.write_val(x); }
-}""", Refused([r"line \d+: a 'ProceduralStmtRandomize' statement could not "
-               r"be translated"]),
+}""", Refused([RANDOMIZE]),
         covers=("ST-RAND", "DT-INT", "IP-58", "DT-INT.6", "ST-RAND.10")),
 
     # IP-63: a call through `ref base_c` holding a derived instance.
@@ -317,7 +295,7 @@ component pss_top {""" + ONE + """
   der_c d;
   target function int call(ref base_c b) { return b.f(); }
   target function void run() { a.STS.write_val(call(d)); }
-}""", Refused([r"line \d+: parameter 'b' of 'call' is a reference"]),
+}""", Refused([r"pss_top::call: parameter 'b': a reference"]),
         covers=("FN-VIRT", "DT-REF", "IP-63", "DT-REF.8", "FN-VIRT.6",
                 "FN-PARAM.10", "FN-CALL.5")),
 
@@ -407,66 +385,6 @@ component pss_top {""" + ONE + """
     # A model below uses a construct several times, and the refusal is
     # required to name EVERY use (`each`), so none is hidden behind the first.
 
-    # Float literals converted to integers (8.7.1, 8.7.2): -2.7 truncates to
-    # -2, 300.9 to 300 and then 44 at bit[8], and (bit[8])-1.5 to -1, 0xFF.
-    "float literals converted to integers": Case("""
-component pss_top {""" + ONE + """
-  target function void run() {
-    int i = -2.7;
-    bit[8] b = 300.9;
-    bit[8] c = (bit[8])-1.5;
-    a.STS.write_val(i + b + c);
-  }
-}""", Refused([each(FLOAT_EXPR, 3)]),
-        covers=("DT-FP.3", "DT-FP.5", "DT-CAST.4")),
-
-    # 0.1 rounded to binary32 is not 0.1 as a float64 (7.3, 8.7.2): false.
-    "a float32 compared with a float64": Case("""
-component pss_top {""" + ONE + """
-  target function void run() {
-    float32 f = 0.1;
-    if (f == 0.1) { a.STS.write_val(1); } else { a.STS.write_val(2); }
-  }
-}""", Refused([r"line \d+: local 'f' is floating point", each(FLOAT_EXPR, 2)]),
-        covers=("DT-FP.4",)),
-
-    # An integer operand is self-determined, then converted just before the
-    # float operator (8.7.1 Table 22, Ex 44): `x + y` wraps at 2 bits to 1,
-    # so `x + y + 10.0` is 11.0; `2 < 2.5` and `1.5 in [1..2]` are true, and
-    # `x ** 2.0` is a float64 9.0 (8.5.1).
-    "integer operands mixed with floating point": Case("""
-component pss_top {""" + ONE + """
-  target function void run() {
-    int i = 2;
-    bit[2] x = 3;
-    bit[2] y = 2;
-    if (i < 2.5) { a.STS.write_val(1); }
-    if (1.5 in [1..2]) { a.STS.write_val(2); }
-    a.STS.write_val((int)(x + y + 10.0));
-    a.STS.write_val((int)(x ** 2.0));
-  }
-}""", Refused([each(FLOAT_EXPR, 4)]),
-        covers=("DT-FP.6", "DT-FP.7", "EX-REL.4", "EX-IN.9", "EX-WIDTH.7")),
-
-    # A struct with a non-rand float field is still a randomizable type (7.1).
-    "a struct with a floating-point field": Case("""
-struct s_s { float64 f; rand int a; }
-component pss_top {""" + ONE + """
-  target function void run() { s_s s; s.a = 2; a.STS.write_val(s.a); }
-}""", Refused([r"line \d+: field 'f' is floating point"]),
-        covers=("DT-FP.2",)),
-
-    # sqrt (21.5.2) and float_mantissa (21.5.3) take and return floats.
-    "floating-point library functions": Case("""
-import std_pkg::*;
-component pss_top {""" + ONE + """
-  target function void run() {
-    a.STS.write_val((bit[32])sqrt(4.0));
-    a.STS.write_val(float_mantissa(20.25));
-  }
-}""", Refused([each(FLOAT_EXPR, 2)]),
-        covers=("LIB-FP.1", "LIB-FP.3")),
-
     # Reductions (8.5.6, Table 22), for when they are lowered: `|x + 1` is
     # `(|x) + 1` = 2; `^s` is 1 (five 1-bits at int[5]'s own width);
     # `&(-1)` is 1; `|(p + q)` is 0, its operand self-determined at 4 bits
@@ -535,7 +453,8 @@ component pss_top {
                r"'pss_top' is not supported"]),
         covers=("FN-TT.3", "FN-TT.4")),
 
-    # --- references (7.10), refused by ast2ir at each declaration ---
+    # --- references (7.10): bc runs component refs (F6.8); op-model
+    # targets refuse each declaration (`unsupported_types`) ---
     "reference locals, a reference result and a reference in ?:": Case("""
 component sub_c { int v; target function int foo() { return v; } }
 component pss_top {""" + ONE + """
@@ -551,10 +470,10 @@ component pss_top {""" + ONE + """
     n = r;
     if (n == r && r != null) { a.STS.write_val(1); }
   }
-}""", Refused([r"line \d+: the result of 'pick' is a reference \(`ref T`\)",
-               r"line \d+: local 'r' is a reference \(`ref T`\)",
-               r"line \d+: local 'q' is a reference",
-               r"line \d+: local 'n' is a reference"]),
+}""", Refused([r"pss_top::pick: result: a reference \(`ref T`\)",
+               r"pss_top::run: local 'r': a reference \(`ref T`\)",
+               r"pss_top::run: local 'q': a reference",
+               r"pss_top::run: local 'n': a reference"]),
         covers=("DT-REF.1", "DT-REF.9", "DT-REF.10", "EX-EQ.7",
                 "EX-ASSIGN.10")),
 
@@ -576,8 +495,8 @@ component pss_top {
   target function void run() {
     if (r != null && r == s && ir == r) { message(LOW, "%d", r.data); }
   }
-}""", Refused([r"line \d+: field 'r' is a reference \(`ref T`\)",
-               r"line \d+: field 'ir' is a reference"]),
+}""", Refused([r"pss_top\.r: a reference \(`ref T`\)",
+               r"pss_top\.ir: a reference"]),
         covers=("DT-REF.2", "DT-REF.3", "DT-REF.4", "DT-REF.5", "DT-MUT.3",
                 "EX-REF.10")),
 
@@ -592,9 +511,8 @@ component pss_top {""" + ONE + """
     ref d_c q = (ref d_c)r;
     if (q != null) { a.STS.write_val(1); } else { a.STS.write_val(2); }
   }
-}""", Refused([r"line \d+: local 'r' is a reference",
-               r"line \d+: local 'q' is a reference",
-               r"line \d+: this type is a reference"]),
+}""", Refused([r"pss_top::run: local 'r': a reference",
+               r"pss_top::run: local 'q': a reference"]),
         covers=("DT-REF.6",)),
 
     # Ex 26 and Ex 358.
@@ -605,8 +523,7 @@ component pss_top {""" + ONE + """
   list<ref sub_c> used;
   target function void clr(ref reg_sized_c<32> r) { r.write_val(0); }
   target function void run() { clr(a.STS); }
-}""", Refused([r"line \d+: this type is a reference \(`ref T`\)",
-               r"line \d+: parameter 'r' of 'clr' is a reference"]),
+}""", Refused([r"line \d+: parameter 'r' of 'clr' is a reference"]),
         covers=("DT-REF.7", "DT-REG.7")),
 
     # --- collections (ruling R4) ---
@@ -771,18 +688,8 @@ component pss_top {
                r"no runtime form"]),
         covers=("LIB-REG.11",)),
 
-    # executor() (21.7.2.5, the Ex 333 idiom) and get_context() (Ex 300).
-    # The refusal today says neither is declared by PSS, which is wrong (M2);
-    # the pattern names only the function.
-    "executor()": Case("""
-import executor_pkg::*;
-component pss_top {""" + ONE + """
-  target function void run() {
-    if (executor() != null) { a.STS.write_val(1); } else { a.STS.write_val(2); }
-  }
-}""", Refused([r"pss_top::run: cannot lower call: .*'executor'"]),
-        covers=("LIB-EXEC.1", "LIB-EXEC.2")),
-
+    # get_context() (Ex 300). The refusal today says it is not declared by
+    # PSS, which is wrong (M2); the pattern names only the function.
     "get_context()": Case("""
 import executor_pkg::*;
 component tap_c : executor_c<> {
@@ -832,23 +739,33 @@ component pss_top {
     randomize x with { x > 5; x < 3; };
     v_s w;
     randomize this.f, w.a;
+  }
+  target function void run() { a.STS.write_val(1); }
+}""", Refused([each(RANDOMIZE, 4)]),
+        covers=("ST-RAND.2", "ST-RAND.5", "ST-RAND.7", "ST-RAND.9")),
+
+    # A list target: the list local is refused first (ruling R4).
+    "randomize a list": Case("""
+component pss_top {
+  ga_c a;
+  solve function void initialize(addr_handle_t base) {
+    a.set_handle(base);
     list<bit[4]> l = {1, 2};
     randomize l;
   }
   target function void run() { a.STS.write_val(1); }
-}""", Refused([each(RANDOMIZE, 5)]),
-        covers=("ST-RAND.2", "ST-RAND.5", "ST-RAND.7", "ST-RAND.9",
-                "ST-RAND.12")),
+}""", Refused([r"local 'l': a list \(collections are not supported"]),
+        covers=("ST-RAND.12",)),
 
     # 20.4.3: an import class and one derived from it. The refusal must
-    # name the declaration; today it is dropped (I16).
+    # name the declaration (F6.13: refused where it is used as a type).
     "an import class": Case("""
 import class base_ic { void base_function(); }
 import class ext_ic : base_ic { int ext_function(int x); }
 component pss_top {""" + ONE + """
   ext_ic b;
   target function void run() { b.base_function(); a.STS.write_val(b.ext_function(1)); }
-}""", Refused([r"line \d+: .*import class"]), xfail=on(ALL, I16),
+}""", Refused([r"line \d+: .*import class"]),
         covers=("FN-IMPORT.7",)),
 
     # pre_body (20.1.2) and run_start/run_end (20.1.5.1); ast2ir refuses an

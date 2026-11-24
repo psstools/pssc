@@ -73,6 +73,9 @@ def c_member_type(dtype) -> str:
         return c_struct_name(dtype)
     if cn == "DataTypeChandle":
         return "pssc_addr_t"
+    if cn == "DataTypeFloat":
+        from .lower_progseq import c_type
+        return c_type(dtype)
     raise ValueError(f"unsupported C struct member type {cn}")
 
 

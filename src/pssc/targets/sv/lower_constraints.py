@@ -10,6 +10,7 @@ from typing import List, Optional
 import zuspec.ir.core as ir
 
 from .context import LoweringContext
+from .string_literal import sv_string
 
 
 # Mapping from IR BinOp to SV operator string
@@ -112,7 +113,7 @@ def _constraint_items_from_stmt(stmt: ir.Stmt, out: List[ir.Constraint]) -> None
 
     elif isinstance(stmt, ir.StmtUnique):
         out.append(ir.ConstraintUnique(
-            items=[ir.ExprRefUnresolved(name=v) for v in stmt.vars]))
+            items=list(stmt.items) or [ir.ExprRefUnresolved(name=v) for v in stmt.vars]))
 
 
 def _expr_name(expr: ir.Expr) -> str:
@@ -246,7 +247,8 @@ def _lower_constraint_stmt(
         out.append(f"foreach ({coll_name}[{iter_name}]) {{ {inner_str} }}")
 
     elif isinstance(stmt, ir.StmtUnique):
-        var_list = ", ".join(stmt.vars)
+        var_list = ", ".join(_lower_expr(ctx, e) for e in stmt.items) \
+            if stmt.items else ", ".join(stmt.vars)
         out.append(f"unique {{{var_list}}}")
 
 
@@ -380,5 +382,5 @@ def _format_constant(expr: ir.ExprConstant) -> str:
             return str(v)
         return str(v)
     if isinstance(v, str):
-        return f'"{v}"'
+        return sv_string(v)
     return str(v)

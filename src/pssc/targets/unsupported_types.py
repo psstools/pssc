@@ -25,7 +25,8 @@ _OPAQUE = ("DataTypeComponent", "DataTypeAction", "DataTypeClass")
 
 #: A refused type's PSS spelling, by IR class.
 _PSS_NAME = {"DataTypeList": "list", "DataTypeMap": "map",
-             "DataTypeSet": "set", "DataTypeString": "string"}
+             "DataTypeSet": "set", "DataTypeString": "string",
+             "DataTypeEntityRef": "reference (`ref T`)"}
 
 
 def _is_core(dtype) -> bool:

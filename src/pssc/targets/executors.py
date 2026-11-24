@@ -165,6 +165,8 @@ def check(components, type_map, *, delegating: bool) -> List[str]:
     else.
     """
     msgs: List[str] = []
+    if not delegating and any(is_executor(c, type_map) for c in components):
+        msgs += _executor_calls(components)
     for comp in components:
         if not is_executor(comp, type_map):
             continue
@@ -191,4 +193,23 @@ def check(components, type_map, *, delegating: bool) -> List[str]:
                 msgs.append(at((fn, comp), f"{name}::{fn.name}: overrides a "
                                    f"memory primitive, but {why} (LRM "
                                    f"Syntax 159)"))
+    return msgs
+
+
+def _executor_calls(components) -> List[str]:
+    """A refusal for each `executor()` call among *components*, for a target
+    that does not track executors. It renders `executor()` as null, which is
+    right only while the model has no executor to return (21.7.2.5)."""
+    from .pkg_functions import calls_in
+    from .validate_calls import callee_name
+
+    msgs: List[str] = []
+    for comp in components:
+        name = getattr(comp, "name", "?")
+        for fn in getattr(comp, "functions", None) or []:
+            if any(callee_name(c.func) == "executor" for c in calls_in(fn)):
+                msgs.append(at((fn, comp), (
+                    f"{name}::{fn.name}: calls 'executor()' (LRM 21.7.2.5), "
+                    f"and this target does not track executors, so it "
+                    f"cannot return the one this model assigns")))
     return msgs

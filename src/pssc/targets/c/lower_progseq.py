@@ -49,7 +49,8 @@ from ..body_walker import (BodyWalker, CallDispatch, match_values,
 from ..bit_select import bit_select
 from ..call_legality import Ctx
 from ..expr_types import (CONTEXT_BINARY, CONTEXT_UNARY, LEFT_TYPED,
-                          RELATIONAL, INT, PssType, assign_source_type, is_integral)
+                          RELATIONAL, INT, PssType, assign_source_type, is_float,
+                          is_integral)
 from ..int_semantics import IntSemantics, _Val, _br
 from .. import group_binding
 from ..overridable import overridable
@@ -62,6 +63,7 @@ from ..comments import BLOCK, blank_line, comment_lines, doc_block
 _DT_STRUCT = "DataTypeStruct"
 _DT_INT = "DataTypeInt"
 _DT_CHANDLE = "DataTypeChandle"
+_DT_FLOAT = "DataTypeFloat"
 _DT_ENUM = "DataTypeEnum"
 _DT_BOOL = "DataTypeBool"
 _DT_ARRAY = "DataTypeArray"
@@ -363,6 +365,8 @@ def c_type(dtype) -> str:
         return "bool"
     if cn == _DT_ENUM:
         return c_enum_name(dtype)
+    if cn == _DT_FLOAT:
+        return "float" if int(getattr(dtype, "bits", 64)) == 32 else "double"
     if cn == _DT_CHANDLE:
         # `typedef chandle addr_handle_t` -- the typedef name is not in the IR,
         # and the address handle is the only chandle this API can reach.
@@ -663,6 +667,10 @@ def _field_defaults(comp, target: str = HANDLE,
             out += _literal_assigns(f"{target}->{mangle(f.name)}", iv,
                                     "    ", enums)
             continue
+        if _dt_name(iv) == "ExprStructLiteral":
+            out += _struct_literal_assigns(f"{target}->{mangle(f.name)}", iv,
+                                           f.datatype, "    ", enums)
+            continue
         if iv is not None:
             out.append(f"    {target}->{mangle(f.name)} = "
                        f"{_const_expr(iv, enums)};")
@@ -685,6 +693,24 @@ def _literal_assigns(lv: str, lst, pad: str,
             out += _literal_assigns(f"{lv}[{i}]", e, pad, enums)
         else:
             out.append(f"{pad}{lv}[{i}] = {_const_expr(e, enums)};")
+    return out
+
+
+def _struct_literal_assigns(lv: str, lit, dtype, pad: str,
+                            enums: Optional[CEnums] = None) -> List[str]:
+    """A field's struct literal (`{.x = 3}`): the struct's defaults, then
+    one assignment per member the literal names."""
+    out = _default_assigns(lv, dtype, pad, enums=enums)
+    for sf in lit.fields:
+        mlv = f"{lv}.{sf.name}"
+        if _dt_name(sf.value) == "ExprStructLiteral":
+            mt = next((m.datatype for m in getattr(dtype, "fields", []) or []
+                       if m.name == sf.name), None)
+            out += _struct_literal_assigns(mlv, sf.value, mt, pad, enums)
+        elif is_literal(sf.value):
+            out += _literal_assigns(mlv, sf.value, pad, enums)
+        else:
+            out.append(f"{pad}{mlv} = {_const_expr(sf.value, enums)};")
     return out
 
 
@@ -759,7 +785,7 @@ def _const_expr(e, enums: Optional[CEnums] = None) -> str:
         v = e.value
         if isinstance(v, bool):
             return "1" if v else "0"
-        return str(v)
+        return repr(v) if isinstance(v, float) else str(v)
     if cn == "ExprRefUnresolved":
         return e.name
     if cn == "ExprAttribute":
@@ -1193,9 +1219,19 @@ _MEM_PRIMS = {
 #: which is the exact defect the registry exists to prevent.
 C_BUILTINS = frozenset({
     "message", "print", "error", "fatal",
-    "make_handle_from_handle", "addr_value",
+    "make_handle_from_handle", "addr_value", "executor",
     "read_struct", "write_struct",
 }) | frozenset(_MEM_PRIMS)
+
+#: The float library (21.5.2): each is the <math.h> function of its name.
+C_FLOAT_MATH = frozenset({
+    "log", "log10", "exp", "sqrt", "pow", "round", "floor", "ceil",
+    "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "hypot",
+    "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"})
+#: The float bit functions (21.5.1), on the binary64 pattern of a double.
+C_FLOAT_BITS = frozenset({"to_float", "float_mantissa", "float_exponent",
+                          "float_sign"})
+C_BUILTINS = C_BUILTINS | C_FLOAT_MATH | C_FLOAT_BITS
 
 
 def with_defaults(args, fn) -> list:
@@ -1495,6 +1531,10 @@ class CIntSemantics(IntSemantics):
         finally:
             self._int_root_e = saved
 
+    def scalar_type(self, dtype) -> str:
+        """The type *dtype* is declared as in this language."""
+        return c_type(dtype)
+
     def convert_to(self, e, target) -> str:
         """*e* in an assignment-like context whose target type is *target*
         (8.7.2). Where the C store holds exactly the target's width -- a
@@ -1505,6 +1545,21 @@ class CIntSemantics(IntSemantics):
                 and target.kind == "struct":
             return self.struct_literal_text(e, self.types.resolve(target.dtype))
         s = self.types.type_of(e)
+        if is_float(s) and target is not None and target.kind == "int":
+            # A float converts to an integer by truncating toward zero, then
+            # to the target's width (8.7.2): through int64_t, as C's own
+            # double-to-narrow conversion is undefined out of range.
+            text = f"(int64_t)({self.expr(e)})"
+            if (target.width, target.signed) == (64, True):
+                return text
+            if _c_store_exact(target):
+                # Cast, not just stored: a constant out of range is then no
+                # `-Woverflow` error (`bit[8] b = 300.9;` is 44).
+                dt = ir.DataTypeInt(bits=target.width, signed=target.signed)
+                return f"({self.scalar_type(dt)}){text}"
+            e = ir.ExprCast(target_type=ir.DataTypeInt(bits=64, signed=True),
+                            value=e)
+            s = self.types.type_of(e)
         if target is None or target.kind != "int" or not is_integral(s):
             return self.expr(e)
         if _dt_name(e) == "ExprConstant" and isinstance(e.value, int) \
@@ -2481,6 +2536,8 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
             return str(v)
         if isinstance(v, str):
             return c_string_literal(v)
+        if isinstance(v, float):
+            return repr(v)          # a double literal that round-trips
         raise ValueError(
             f"unsupported constant of type {type(v).__name__}")
 
@@ -2602,6 +2659,11 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
             t = self.types.type_of(e)
             if is_integral(t):
                 return self._int_root(e, t.as_int()).text
+            if op == "Exp" and is_float(t):
+                # 8.5.1: a float power is the library's pow().
+                self._uses_libm()
+                text = f"pow({self.expr(e.lhs)}, {self.expr(e.rhs)})"
+                return f"(float){text}" if t.width == 32 else text
         cop = _BINOP.get(op)
         if cop is None:
             raise ValueError(f"unsupported binop {op}")
@@ -2841,6 +2903,9 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
         if name == "addr_value":
             # The handle IS the address here, so this is the identity.
             return self.expr(args[0])
+        if name == "executor":
+            # No executors here (`executors.check` refuses the call otherwise).
+            return self.expr(ir.ExprNull())
         if name in _MEM_PRIMS:
             return self._mem_call(name, args)
         if name in ("read_struct", "write_struct"):
@@ -2849,8 +2914,37 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
             return self._message_call(name, args)
         if name in ("error", "fatal"):
             return self._report_call(name, args)
+        if name in C_FLOAT_MATH or name in C_FLOAT_BITS:
+            return self._float_lib_call(name, args)
         raise ValueError(f"built-in '{name}' is claimed by the C target but "
                          f"has no rendering; see targets/c/lower_progseq.py")
+
+    def _uses_libm(self):
+        """Tell the backend the `.c` needs <math.h> (`emit_impl_includes`)."""
+        api = getattr(getattr(self, "op_ctx", None), "api", None)
+        if api is not None:
+            api.uses_libm = True
+
+    def _float_lib_call(self, name: str, args) -> str:
+        """The float library (21.5): `sqrt(x)` is <math.h>'s, whose `round`
+        also halves away from zero; the bit functions read or build the
+        binary64 pattern through a union, which C99 defines (6.5.2.3)."""
+        texts = [f"({self.expr(a)})" for a in args]
+        if name in C_FLOAT_MATH:
+            self._uses_libm()
+            return f"{name}({', '.join(texts)})"
+        if name == "to_float":
+            m, e, sg = texts
+            return ("((union { uint64_t u; double d; }){ .u = "
+                    f"((uint64_t){m} & 0xFFFFFFFFFFFFFull) | "
+                    f"(((uint64_t){e} & 0x7FFu) << 52) | "
+                    f"(((uint64_t){sg} & 1u) << 63) }}).d")
+        bits = f"((union {{ double d; uint64_t u; }}){{ .d = {texts[0]} }}).u"
+        if name == "float_mantissa":
+            return f"({bits} & 0xFFFFFFFFFFFFFull)"
+        if name == "float_exponent":
+            return f"(({bits} >> 52) & 0x7FFu)"
+        return f"({bits} >> 63)"
 
     def _mem_call(self, name: str, args) -> str:
         """`read32(h)` / `write32(h, v)` -> the memory seam.
@@ -3121,7 +3215,7 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
             init = _default_init(s.annotation, self.enums) or "{0}"
             return [f"{pad}{ct} {name} = {init};"] + tail
         if _dt_name(s.annotation) in (_DT_INT, _DT_BOOL, _DT_ENUM,
-                                      _DT_CHANDLE):
+                                      _DT_CHANDLE, _DT_FLOAT):
             # PSS gives a declared variable a value (0, false, an enum's
             # first item); C leaves an automatic one indeterminate.
             init = _default_init(s.annotation, self.enums) or "0"

@@ -18,6 +18,7 @@ from zuspec.be.sv.ir.sv import (
 
 from .context import LoweringContext
 from .lower_constraints import lower_constraint_func
+from .lower_coverage import add_covergroups
 
 
 def _resolve_super(ctx: LoweringContext, ref_name: str) -> str:
@@ -98,12 +99,15 @@ def lower_struct(ctx: LoweringContext, dtype: ir.DataTypeStruct) -> SVClass:
         if exprs is not None:
             constraints.append(SVConstraintBlock(name=func.name, exprs=exprs))
 
-    return SVClass(
+    cls = SVClass(
         name=sv_name,
         extends_name=extends,
         fields=fields,
         constraints=constraints,
     )
+    # Covergroups, sampled each time the struct is randomized
+    add_covergroups(ctx, cls, dtype, "post_randomize")
+    return cls
 
 
 def lower_resource(ctx: LoweringContext, dtype: ir.DataTypeStruct) -> SVClass:

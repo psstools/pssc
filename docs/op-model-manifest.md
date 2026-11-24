@@ -70,6 +70,9 @@ most of the reason to have one.
 | `constants` | [constant] | the named PSS constants the generated code spells by name (op-model-c's macros); `[]` for a target that spells none |
 | `components` | [component] | the walked tree, **children before parents** |
 | `files` | [file] | what was produced, **in emission order** |
+| `pools` | [pool] | every pool in the root's component tree (see [Pools](#pools-bindings-and-inference-candidates)) |
+| `bindings` | [binding] | which pool each action's flow-object reference and resource claim binds to, per instance |
+| `icl` | [candidates] | per pool, the actions that can output into it and input from it |
 
 ### `settings`
 
@@ -180,6 +183,43 @@ One name a reader will look for and not find: `addr_handle_t` reports as
 `chandle`, because it is `typedef chandle addr_handle_t` and the typedef name
 does not reach the IR. Reporting the typedef would mean this file inventing a
 name the model no longer carries.
+
+---
+
+## Pools, bindings and inference candidates
+
+The pool-binding table (LRM 12.3) and the inference candidate tables (LRM
+Annex E) of the `--root` component's tree, as the compiler computes them, so a
+test planner or coverage tool reads them rather than re-deriving the binding
+rules. All three are `[]` for a tree without actions or pools. A pool is named
+by its dotted `path` from the root: `s0.p` is pool `p` of instance `s0`, `p` a
+pool of the root itself; `bindings` and `icl` use that path.
+
+`pools`, in instance then declaration order:
+
+| Field | Meaning |
+| --- | --- |
+| `path` | the pool's dotted path from the root |
+| `instance` | the declaring component instance's path (`""` for the root; `arr[1]` for an array element) |
+| `name` | the pool's name |
+| `type` | the flow-object or resource type it holds, qualified |
+| `kind` | `buffer`, `stream`, `state` or `resource` |
+| `size` | the declared size (`pool[4]`), or `null` if none was given |
+
+`bindings`, one per (instance, action type, reference) for every non-abstract
+action type an instance's component type (or one of its bases) declares:
+
+| Field | Meaning |
+| --- | --- |
+| `instance`, `action`, `field` | where the reference is: instance path, qualified action type, field name |
+| `kind` | `input`, `output`, `lock` or `share` |
+| `pool` | the bound pool's `path`, or `null` when no bind reaches the reference |
+
+`icl`, one entry `{pool, producers, consumers}` per flow-object pool some
+reference binds to. Each candidate is `{instance, action, field, explicit}`;
+`explicit` is true when the action type is traversed in some activity, and
+explicit candidates come first, which is the order inference tries them in.
+Resource claims are not inference candidates and appear only in `bindings`.
 
 ---
 

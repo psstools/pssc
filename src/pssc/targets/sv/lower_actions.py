@@ -20,7 +20,7 @@ from zuspec.be.sv.ir.sv import (
 from .context import LoweringContext
 from .lower_constraints import lower_constraint_func
 from .lower_stmts import lower_stmt, lower_stmts
-from .lower_coverage import lower_action_covergroups, lower_covergroup_sample_call
+from .lower_coverage import add_covergroups
 
 
 def _resolve_super(ctx: LoweringContext, ref_name: str, comp_name: Optional[str] = None) -> str:
@@ -215,7 +215,11 @@ def lower_action(
         if f.kind in (FieldKind.Lock, FieldKind.Share):
             resource_fields.append(_resource_instance_id_field(f.name))
             # Determine pool capacity so we can constrain instance_id to [0:cap-1]
-            cap = _find_pool_capacity(ctx, f.datatype, comp_type_name)
+            bound = ctx.bound_pool(comp_type_name, dtype.name or "", f)
+            if bound is not None and bound.size and bound.size > 0:
+                cap = bound.size
+            else:
+                cap = _find_pool_capacity(ctx, f.datatype, comp_type_name)
             resource_id_constraints.append((f"{f.name}_instance_id", cap))
 
     # Constraints
@@ -232,10 +236,6 @@ def lower_action(
             name=f"_c_{_id_field}_bounds",
             exprs=[f"{_id_field} inside {{[0:{_cap - 1}]}}"],
         ))
-
-    # Coverage: generate covergroup declaration if the action has covergroups
-    cg_lines = lower_action_covergroups(ctx, dtype.name or sv_name, dtype)
-    has_covergroup = bool(cg_lines)
 
     # Build known field name set for constraint validation
     _known_fields = {f.name for f in dtype.fields}
@@ -285,9 +285,6 @@ def lower_action(
                         func_lines.append(f"{fname}.constraint_mode(0);")
             if not func_lines:
                 func_lines = ["// no-op"]
-            # Sample covergroup in post_solve
-            if func.name == "post_solve" and has_covergroup:
-                func_lines.extend(lower_covergroup_sample_call(dtype.name or sv_name))
             functions.append(SVFunctionDecl(
                 name=func.name,
                 return_type="void",
@@ -352,7 +349,7 @@ def lower_action(
         except Exception:
             pass  # graceful degradation; leave body() as inherited no-op
 
-    return SVClass(
+    cls = SVClass(
         name=sv_name,
         extends_name=extends,
         fields=fields,
@@ -360,3 +357,6 @@ def lower_action(
         functions=functions,
         tasks=tasks,
     )
+    # Covergroups, sampled in post_solve() (after the action is solved)
+    add_covergroups(ctx, cls, dtype, "post_solve")
+    return cls

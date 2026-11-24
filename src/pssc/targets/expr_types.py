@@ -41,7 +41,7 @@ from .progseq_model import _dt_name, struct_fields
 
 @dc.dataclass(frozen=True)
 class PssType:
-    kind: str                     # "int" | "bool" | "enum" | "string" | "struct" | "array" | "comp"
+    kind: str                     # "int" | "bool" | "enum" | "string" | "struct" | "array" | "comp" | "float"
     width: int = 32
     signed: bool = True
     items: Optional[Tuple[Tuple[str, int], ...]] = None   # enum (name, value)
@@ -60,6 +60,7 @@ BOOL = PssType("bool", 1, False)
 STRING = PssType("string", 0, False)
 INT = PssType("int", 32, True)
 U64 = PssType("int", 64, False)
+FLOAT64 = PssType("float", 64, True)
 
 _COMPARE = {"Eq", "NotEq", "Lt", "LtE", "Gt", "GtE", "And", "Or"}
 #: Relational and equality operators: `bool`, over operands of a common type.
@@ -78,6 +79,15 @@ _BUILTIN_RESULT = {
     "read8": PssType("int", 8, False), "read16": PssType("int", 16, False),
     "read32": PssType("int", 32, False), "read64": U64,
     "addr_value": U64,
+    # The float library (21.5): binary64 in and out; the bit functions give
+    # the IEEE 754 fields of a binary64.
+    **{n: FLOAT64 for n in (
+        "log", "log10", "exp", "sqrt", "pow", "round", "floor", "ceil",
+        "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "hypot",
+        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "to_float")},
+    "float_mantissa": PssType("int", 52, False),
+    "float_exponent": PssType("int", 11, False),
+    "float_sign": PssType("int", 1, False),
 }
 
 
@@ -87,6 +97,8 @@ def literal_type(v, width: int = 0, signed=None) -> Optional[PssType]:
         return BOOL
     if isinstance(v, str):
         return STRING
+    if isinstance(v, float):
+        return FLOAT64                      # a float literal (4.6.2)
     if not isinstance(v, int):
         return None
     from zuspec.ir.core.expr import ExprConstant, int_literal_type
@@ -99,6 +111,23 @@ def literal_type(v, width: int = 0, signed=None) -> Optional[PssType]:
 def merge(a: PssType, b: PssType) -> PssType:
     a, b = a.as_int(), b.as_int()
     return PssType("int", max(a.width, b.width), a.signed and b.signed)
+
+
+def is_float(t: Optional[PssType]) -> bool:
+    """Is *t* float32 or float64 (7.3)?"""
+    return t is not None and t.kind == "float"
+
+
+def float_merge(a: Optional[PssType], b: Optional[PssType]) -> Optional[PssType]:
+    """The type of a binary operator with a float operand (8.7.1): the wider
+    float; an integer operand is converted to it. None if neither is a float
+    or the other is not a number."""
+    if not (is_float(a) or is_float(b)):
+        return None
+    if not all(is_float(t) or is_integral(t) for t in (a, b)):
+        return None
+    bits = max(t.width for t in (a, b) if is_float(t))
+    return PssType("float", bits, True)
 
 
 def is_integral(t: Optional[PssType]) -> bool:
@@ -213,6 +242,8 @@ class ExprTypes:
                 return BOOL
             bits = getattr(dt, "bits", None) or 32
             return PssType("int", int(bits), bool(getattr(dt, "signed", False)))
+        if cn == "DataTypeFloat":
+            return PssType("float", int(getattr(dt, "bits", 64) or 64), True)
         if cn == "DataTypeEnum":
             items = tuple((k, int(v)) for k, v in
                           (getattr(dt, "items", {}) or {}).items())
@@ -320,6 +351,8 @@ class ExprTypes:
         if e.op.name == "Not":
             return BOOL
         t = self.type_of(e.operand)
+        if is_float(t) and e.op.name in ("USub", "UAdd"):
+            return t
         return t.as_int() if is_integral(t) else None
 
     def _ExprBin(self, e):
@@ -327,9 +360,14 @@ class ExprTypes:
         if op in _COMPARE:
             return BOOL
         lt = self.type_of(e.lhs)
-        if op in LEFT_TYPED:
+        if op in LEFT_TYPED and op != "Exp":
             return lt.as_int() if is_integral(lt) else None
         rt = self.type_of(e.rhs)
+        ft = float_merge(lt, rt)
+        if ft is not None:
+            return ft                       # `x ** 2.0` is a float (8.5.1)
+        if op in LEFT_TYPED:
+            return lt.as_int() if is_integral(lt) else None
         if not (is_integral(lt) and is_integral(rt)):
             return None
         return merge(lt, rt)

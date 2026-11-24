@@ -218,6 +218,11 @@ Generated action::
    to 16.  If a specific capacity is required, subclass the component and
    override the pool constructor argument.
 
+When a component has more than one pool of the same resource type, the claim
+uses the pool its ``bind`` statements select, by the same binding rules as
+``pssc test`` and ``--emit-manifest``; with no ``bind``, it uses the component's pool of the
+claimed type.
+
 Lock/unlock lifecycle
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -431,9 +436,9 @@ The following VCS behaviours influenced the generated code style:
 Known Gaps
 ----------
 
-* ``join_first`` / ``join_none`` / ``join_select`` parallel modifiers require a
-  pssparser grammar extension; the IR representation exists but parsing is not
-  yet implemented.
+* ``join_first`` / ``join_none`` / ``join_select`` / ``join_branch`` parallel
+  modifiers are parsed, but this SV backend does not lower them yet.
+  ``join_select`` and ``join_branch`` run on bc (:doc:`activities-bc`).
 * Resource pool declared capacity (``pool [N]``) is absorbed by the PSS linker
   before the IR translator sees it; the backend defaults to 16.
 * ``assume`` in exec blocks is emitted as a comment.

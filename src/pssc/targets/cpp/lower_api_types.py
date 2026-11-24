@@ -95,6 +95,9 @@ def cpp_member_type(dtype) -> str:
         return c_struct_name(dtype)
     if cn == "DataTypeChandle":
         return "pssc::addr_t"
+    if cn == "DataTypeFloat":
+        from .lower_progseq import cpp_type
+        return cpp_type(dtype)
     if cn == "DataTypeArray":
         # `std::array`, a value: copied with its struct (8.1; E7).
         from .lower_progseq import cpp_type

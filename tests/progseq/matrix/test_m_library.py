@@ -6,15 +6,11 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, ERROR, FATAL, on, ONE, Refused
-from ._matrix import pyvm_xfail, BC_NULL, BC_REG_ARRAY
+from ._matrix import pyvm_xfail, BC_REG_ARRAY
 
 M1 = ("M1: %p of a chandle is refused, 'this model has no ... chandle "
       "values', though it has one")
-W51 = ("W51: sizeof_s<T>::nbytes/nbits is not folded: rendered as "
-       "`sizeof_s.nbytes`")
 W52 = "W52: nullhandle is not lowered: an undefined name"
-E29 = ("E29: sized_addr_handle_s in a struct: unlocated 'unsupported SV "
-       "struct member type DataTypeChandle'")
 E36 = ("E36: a mem_access_desc_s argument with no executor: c an unlocated "
        "arity error, cpp/sv 'unsupported expr ExprList' on {}")
 E37 = "E37: %n of an int: unlocated ValueError on sv"
@@ -101,6 +97,27 @@ component pss_top {""" + ONE + """
   }
 }""", ["write 32 0x1004 0x1"],
         covers=("DT-CHND", "DT-CHND.1", "EX-LIT.10", "ST-VAR.5")),
+
+    # A chandle is a struct member like any other (7.7, 8.8): copied with
+    # the struct, compared, and used as an address (F6.7).
+    "a chandle in a struct member": Case("""
+struct box_s { chandle h; bit[8] t; }
+component pss_top {
+  ga_c a;
+  box_s b;
+  solve function void initialize(addr_handle_t base) {
+    a.set_handle(base);
+    b.h = base;
+    b.t = 2;
+  }
+  target function void run() {
+    box_s c = b;
+    box_s z;
+    if (z.h == null) { a.STS.write_val(1); }
+    if (c.h == b.h && c.h != null) { write8(make_handle_from_handle(c.h, c.t), 0x5A); }
+  }
+}""", ["write 32 0x1004 0x1", "write 8 0x1002 0x5a"],
+        covers=("DT-CHND", "DT-CHND.1", "DT-STRUCT", "EX-EQ.8")),
 
     # `format` is a solve function too (21.1.2): the text `print` would give.
     # C and C++ have no string (R3). SV passed the format to $sformatf
@@ -269,6 +286,35 @@ component pss_top {
         covers=("LIB-MEM", "LIB-EXEC", "FN-VIRT", "IP-53", "EXEC-KIND.13",
                 "LIB-EXEC.3", "LIB-MEM.7", "LIB-MEM.1")),
 
+    # executor() (21.7.2.5, the Ex 333 idiom): null in a model with no
+    # executor, on every target.
+    "executor() with no executor": Case("""
+import executor_pkg::*;
+component pss_top {""" + ONE + """
+  target function void run() {
+    if (executor() != null) { a.STS.write_val(1); } else { a.STS.write_val(2); }
+  }
+}""", ["write 32 0x1004 0x2"],
+        covers=("LIB-EXEC.1", "LIB-EXEC.2")),
+
+    # ... and the executor `set_executor` assigned once there is one. Only
+    # op-model-py tracks executors; C and C++ do not lower init blocks yet,
+    # and SV refuses `set_executor`.
+    "executor() with set_executor": Case("""
+import executor_pkg::*;
+component tap_c : executor_c<> { }
+component pss_top {""" + ONE + """
+  tap_c tap;
+  exec init_down { set_executor(tap); }
+  target function void run() {
+    if (executor() != null) { a.STS.write_val(1); } else { a.STS.write_val(2); }
+  }
+}""", ["write 32 0x1004 0x1"],
+        refused={"c": Refused([r"`exec init_down` is not lowered"]),
+                 "cpp": Refused([r"`exec init_down` is not lowered"]),
+                 "sv": Refused([r"set_executor"])},
+        covers=("LIB-EXEC.1", "LIB-EXEC.2", "LIB-EXEC.3")),
+
     # --- P5.3: chandles and address handles (7.7, 21.13.3-5) -------------------
     # `addr_handle_t` and `file_handle_t` are typedefs of chandle (21.2,
     # 21.13.3), so each assigns to and from a chandle. A default chandle is
@@ -352,7 +398,7 @@ component pss_top {
     d.p.hndl = make_handle_from_handle(h, 0x20);
     message(LOW, "%x", addr_value(d.p.hndl));
   }
-}""", ["1020"], xfail={"sv": E29}, covers=("DT-ADDR.7", "DT-ADDR.4")),
+}""", ["1020"], covers=("DT-ADDR.7", "DT-ADDR.4")),
 
     # `sizeof_s<T>` (21.13.2): bytes rounded up, `int[4]` a 4-bit integer,
     # a packed struct its fields' bits.
@@ -369,7 +415,7 @@ component pss_top {""" + ONE + """
     int tb = sizeof_s<t_s>::nbits;
     message(LOW, "%d %d %d %d %d %d %d", i, b, w, r, t, n, tb);
   }
-}""", ["4 1 5 40 5 1 34"], xfail=on(ALL, W51), covers=("DT-PACK.6",)),
+}""", ["4 1 5 40 5 1 34"], covers=("DT-PACK.6",)),
 
     # --- P5.3: message formats (21.1.1) -------------------------------------------
     # Flags, width and precision. `%.0d` of 0 prints nothing; `#` prefixes
@@ -427,9 +473,6 @@ component pss_top {
         xfail=on(("c", "cpp", "sv"), E36), covers=("LIB-MEM.6",)),
 }
 
-pyvm_xfail(CASES, BC_NULL,
-           'a chandle compared with null',
-           'chandle typedefs compared with null, 0 and each other')
 pyvm_xfail(CASES, 'pyvm: addr_value of a chained handle offset is wrong (0x1014, want 0x100c)',
            'addr_value of a chain of handles')
 pyvm_xfail(CASES, 'pyvm: memory primitives of some width give a wrong trace (undiagnosed)',

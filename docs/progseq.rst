@@ -464,6 +464,13 @@ Limitations (this phase)
 - **C/C++ value layouts assume little-endian** bitfield allocation (gcc/clang,
   x86/ARM, LP64/LLP64), documented in each generated header's banner. Use C
   ``--reg-style accessors`` for a layout-independent fallback.
+- **The float library needs libm.** A body that calls a PSS float function
+  (``sqrt``, ``pow``, ``round``, ... -- LRM 21.5.2) or raises a float to a power
+  (``**``) becomes a call to ``<math.h>``/``<cmath>``, so the generated C
+  ``#include``\ s ``<math.h>`` and a C or C++ build must link ``-lm``. Python
+  and SV need nothing: the Python target uses ``math``, SV its own ``$sqrt``,
+  ``$pow`` and so on (IEEE 1800 20.8). Every target gives C's results,
+  including ``round`` halving away from zero.
 - **C++ ``--dispatch template``** (zero-overhead, duck-typed bus) is planned; the
   default ``virtual`` dispatch is shipped.
 - **Registers are internal.** A component's register groups back its operations;

@@ -31,6 +31,7 @@ from zuspec.ir.core.expr import int_literal_type
 from ..constant_names import clashing, plain_name, qualified_name
 from ..enum_names import prefixed_item
 from .keywords import SV_KEYWORDS
+from .string_literal import sv_string
 
 
 def _split(qname: str):
@@ -242,7 +243,7 @@ def _sv_value(c) -> str:
     if isinstance(v, bool):
         return "1'b1" if v else "1'b0"
     if isinstance(v, str):
-        return '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
+        return sv_string(v)
     w, signed = _int_type(c)
     if signed and w == 32:
         return str(v)           # an `int`

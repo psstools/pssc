@@ -160,6 +160,32 @@ class TestFunctionCalls:
         )
         assert lower_expr(ctx, e) == "(cond -> body)"
 
+    def test_soft_in_a_with(self, ctx):
+        e = ir.ExprCall(
+            func=ir.ExprRefUnresolved(name='soft'),
+            args=[ir.ExprRefLocal(name="x")],
+        )
+        assert lower_expr(ctx, e) == "soft x"
+
+    def test_dist_in_a_with(self, ctx):
+        c = lambda v: ir.ExprConstant(value=v)
+        rng = lambda lo, hi=None: ir.ExprRange(lower=c(lo), upper=hi and c(hi))
+        e = ir.ExprCall(
+            func=ir.ExprRefUnresolved(name='dist'),
+            args=[ir.ExprRefLocal(name="x"),
+                  ir.ExprCall(func=ir.ExprRefUnresolved(name=':='),
+                              args=[rng(0, 3), c(1)]),
+                  ir.ExprCall(func=ir.ExprRefUnresolved(name=':/'),
+                              args=[rng(7), c(20)]),
+                  rng(9)],
+        )
+        assert lower_expr(ctx, e) == "x dist {[0:3] := 1, 7 :/ 20, 9}"
+
+    def test_unique_in_a_with(self, ctx):
+        e = ir.ExprCall(func=ir.ExprRefUnresolved(name='unique'),
+                        args=[ir.ExprRefLocal(name="a"), ir.ExprRefLocal(name="b")])
+        assert lower_expr(ctx, e) == "unique {a, b}"
+
     def test_await(self, ctx):
         e = ir.ExprAwait(value=ir.ExprCall(func=ir.ExprRefLocal(name="read"), args=[]))
         assert lower_expr(ctx, e) == "read()"

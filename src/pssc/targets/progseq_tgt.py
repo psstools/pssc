@@ -49,6 +49,9 @@ class ProgSeqTarget(OpModelTarget):
     # `super.f(...)`, and a field declared again hides its base's (LRM 17.1).
     native_inheritance = True
 
+    #: float32/float64 are SV `shortreal`/`real` (F6.6).
+    floats = True
+
     # Package-scope functions are package tasks and functions: `target` and
     # unqualified ones tasks, `solve` ones SV functions (`sv.lower_progseq
     # .is_task`).

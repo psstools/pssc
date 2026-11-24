@@ -77,9 +77,11 @@ def test_a_percent_that_starts_no_specifier_is_refused():
         pf.parse_format("50%, off")
 
 
-def test_floating_point_formats_are_refused():
-    with pytest.raises(ValueError, match="%f is not supported"):
-        pf.parse_format("%f")
+def test_floating_point_formats_parse():
+    specs = pf.parse_format("%f %.3e %g")
+    assert [s[5] for s in specs] == ["f", "e", "g"]
+    assert specs[1][4] == 3
+    assert pf._pss_fmt("%.2f", (1.5, ("f",))) == "1.50"
 
 
 def test_the_inlined_source_needs_nothing_but_the_standard_library():

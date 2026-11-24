@@ -15,6 +15,9 @@ from pssc.targets.sv.lower_activities import (
     _lower_replicate,
 )
 from pssc.targets.sv.lower_coverage import lower_action_covergroups
+from zuspec.ir.core.coverage import (
+    BinDef, BinKind, CovergroupDef, CovergroupOptions, CoverpointDef,
+)
 from pssc.targets.sv.lower_stmts import lower_stmt
 
 
@@ -246,15 +249,32 @@ class TestCoverageLowering:
                          rand_kind="rand"),
             ],
             functions=[],
-            covergroups=[object()],  # non-empty -> trigger covergroup emission
+            covergroups=[CovergroupDef(
+                name="cs", instance_name="cs", parent="write_a",
+                coverpoints=[CoverpointDef(
+                    name="cp_addr",
+                    target=ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr="addr"),
+                    iff=ir.ExprConstant(value=1),
+                    bins=[BinDef(name="lo", values=[ir.ExprRange(
+                              lower=ir.ExprConstant(value=0),
+                              upper=ir.ExprConstant(value=15))]),
+                          BinDef(name="top", kind=BinKind.ILLEGAL,
+                                 values=[ir.ExprRange(
+                                     lower=ir.ExprConstant(value=16), upper=None)])],
+                    at_least=2)],
+                options=CovergroupOptions(per_instance=True))],
         )
         lines = lower_action_covergroups(ctx, "write_a", act)
-        text = "\n".join(lines)
-        assert "covergroup" in text
-        assert "cp_addr" in text
-        assert "coverpoint addr" in text
-        assert "endgroup" in text
-        assert "cg_inst" in text
+        assert lines == [
+            "covergroup cs;",
+            "    option.per_instance = 1;",
+            "    cp_addr: coverpoint addr iff (1) {",
+            "      option.at_least = 2;",
+            "      bins lo = {[0:15]};",
+            "      illegal_bins top = {[16:$]};",
+            "    }",
+            "  endgroup",
+        ]
 
     def test_stmt_cover_lower(self, ctx):
         stmt = ir.StmtCover(

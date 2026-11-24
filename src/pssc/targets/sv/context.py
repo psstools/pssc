@@ -72,6 +72,46 @@ class LoweringContext:
 
     _task_funcs: Optional[Dict[str, Optional[str]]] = dc.field(default=None)
 
+    # ir-core PoolTable per component type, rooted at that type (bound_pool).
+    _pool_tables: Dict[str, Any] = dc.field(default_factory=dict)
+
+    def bound_pool(self, comp_type_name: Optional[str], action_name: str,
+                   field: Any) -> Optional[Any]:
+        """The pool of the action's own component that *field* (a flow
+        reference or resource claim) of *action_name* is bound to, by the
+        shared LRM 12.3 table (ir-core ``xf/pss_lower/pools.py``
+        ``PoolTable``, rooted at the component type, so only that
+        component's own binds count: the SV code reaches ``comp.<pool>``).
+        None when no bind of that component reaches it or the table can't
+        be built; callers then keep their element-type match."""
+        if self.ir_ctx is None or not comp_type_name:
+            return None
+        types = self.ir_ctx.type_map
+        comp = types.get(comp_type_name)
+        if comp is None:
+            for k, v in types.items():
+                if k.endswith(f"::{comp_type_name}"):
+                    comp = v
+                    break
+        if not isinstance(comp, ir.DataTypeComponent):
+            return None
+        root = max((n for n, t in types.items() if t is comp), key=len)
+        if root not in self._pool_tables:
+            from zuspec.ir.core.xf.pss_lower.comp_tree import CompLayouts
+            from zuspec.ir.core.xf.pss_lower.pools import PoolTable
+            try:
+                self._pool_tables[root] = PoolTable(CompLayouts(types), root)
+            except Exception:
+                self._pool_tables[root] = None
+        table = self._pool_tables[root]
+        if table is None:
+            return None
+        try:
+            p = table.pool_of(0, action_name, field)
+        except Exception:
+            return None
+        return p if p is not None and p.inst == 0 else None
+
     def new_tmp(self) -> str:
         self._tmp_count += 1
         return f"__zsp_t{self._tmp_count}"

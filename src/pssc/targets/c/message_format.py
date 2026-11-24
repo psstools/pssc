@@ -105,6 +105,11 @@ def lower_format(name: str, fmt: str, vals, types, render, spell,
             out.append(_str_spec(flags, fwidth, prec))
             args.append(f'(({x}) ? "true" : "false")' if t.kind == "bool"
                         else spell.enum_field(x, t.items))
+        elif conv in "efgEG":
+            # printf reads a float field as PSS does; a float32 is promoted.
+            out.append("%" + flags + (str(fwidth) if fwidth is not None else "")
+                       + (f".{prec}" if prec is not None else "") + conv)
+            args.append(f"(double)({x})")
         else:
             # A bool converts to 1 or 0 (7.12 b) and an enum is a 32-bit
             # value, as `_pss_fmt` reads them.

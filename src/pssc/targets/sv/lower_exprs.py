@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import zuspec.ir.core as ir
+from .string_literal import sv_string
 
 if TYPE_CHECKING:
     from .context import LoweringContext
@@ -158,6 +159,31 @@ def lower_expr(ctx: LoweringContext, expr: ir.Expr) -> str:
             cond = lower_expr(ctx, expr.args[0])
             body = lower_expr(ctx, expr.args[1])
             return f"({cond} -> {body})"
+        # `soft e` from a `with` block: ExprCall(soft, [e]); SV's
+        # `randomize() with { soft e; }` says the same.
+        if (isinstance(expr.func, ir.ExprRefUnresolved)
+                and expr.func.name == 'soft'
+                and len(expr.args) == 1):
+            return f"soft {lower_expr(ctx, expr.args[0])}"
+        # `dist x in [r := w, ...]` from a `with` block: ExprCall(dist,
+        # [x, item...]), an item a range or ExprCall(':='/':/', [range, w]).
+        if (isinstance(expr.func, ir.ExprRefUnresolved)
+                and expr.func.name == 'dist'
+                and len(expr.args) >= 2):
+            items = []
+            for it in expr.args[1:]:
+                if (isinstance(it, ir.ExprCall)
+                        and isinstance(it.func, ir.ExprRefUnresolved)
+                        and it.func.name in (':=', ':/') and len(it.args) == 2):
+                    items.append(f"{lower_expr(ctx, it.args[0])} {it.func.name} "
+                                 f"{lower_expr(ctx, it.args[1])}")
+                else:
+                    items.append(lower_expr(ctx, it))
+            return f"{lower_expr(ctx, expr.args[0])} dist {{{', '.join(items)}}}"
+        # `unique {a, b}` from a `with` block: ExprCall(unique, [a, b]).
+        if (isinstance(expr.func, ir.ExprRefUnresolved)
+                and expr.func.name == 'unique' and len(expr.args) >= 2):
+            return f"unique {{{', '.join(lower_expr(ctx, a) for a in expr.args)}}}"
         # Package-scope import functions (target/solve) are realised by the
         # testbench-supplied import_api_if and reached via the component's
         # import handle: doit(a) -> comp.import_if.doit(a).
@@ -240,5 +266,5 @@ def _format_constant(expr: ir.ExprConstant) -> str:
             return str(v)
         return str(v)
     if isinstance(v, str):
-        return f'"{v}"'
+        return sv_string(v)
     return str(v)

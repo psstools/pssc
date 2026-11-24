@@ -693,6 +693,11 @@ class OpModelTarget(Target):
     #: `driver.compile` reads it.
     keep_detached_comments: bool = False
 
+    #: Whether this target renders float32/float64 (F6.6): `driver.compile`
+    #: passes it to `translate(floats=...)`. A target that leaves it False
+    #: refuses each float use with a located error.
+    floats: bool = False
+
     #: Whether this backend renders `OpModel.entries` (`--export-action`). A
     #: backend that does not refuses a model with entries rather than
     #: generating an API without them.
@@ -722,7 +727,8 @@ class OpModelTarget(Target):
 
     #: Types this backend does not render, by IR class name, with the reason
     #: a refusal gives (`unsupported_types`). Collections are refused on
-    #: every op-model target for now (ruling R4, 2026-10-16); a subclass
+    #: every op-model target for now (ruling R4, 2026-10-16), and so are
+    #: `ref` types (bc runs them); a subclass
     #: adds what it lacks (C and C++: `string`, R3).
     unsupported_types: Dict[str, str] = {
         "DataTypeList": "collections are not supported on op-model targets "
@@ -731,6 +737,8 @@ class OpModelTarget(Target):
                        "yet; ruling R4",
         "DataTypeSet": "collections are not supported on op-model targets "
                        "yet; ruling R4",
+        "DataTypeEntityRef": "component references run on bc only "
+                             "(F6.8); op-model targets do not render them",
     }
 
     #: Whether this backend delegates memory primitives -- and the register

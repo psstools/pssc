@@ -162,8 +162,9 @@ def test_supported():
 
 def test_unsupported_here_names_the_prerequisite():
     """Math is registered, not omitted: the diagnostic must say it is a real
-    core-library function blocked on float64, not 'unknown call'."""
-    r = classify("sqrt", context=Ctx.TARGET, target="op-model-sv")
+    core-library function blocked on float64, not 'unknown call'. The
+    op-model targets lower it (F6.6e); sv-native does not."""
+    r = classify("sqrt", context=Ctx.TARGET, target="sv-native")
     assert r.outcome is Outcome.UNSUPPORTED_HERE
     assert "float64" in r.message and "21.5.2" in r.message
 

@@ -230,6 +230,19 @@ component pss_top {''' + ONE + r'''
 }''', ["a\tb\\c\"d'e?fAg|", 't "q" x'],
         covers=("DT-STR.11", "DT-STR.12", "EX-LIT")),
 
+    # A format that is a string variable (24.1.3 `string format_str`): with
+    # no arguments it has no specifiers (24.1.1), so its text is the line.
+    "a string variable as the message format": Case('''
+component pss_top {''' + ONE + '''
+  target function void run() {
+    string s = """t "q"
+x""";
+    message(LOW, s);
+  }
+}''', ['t "q"\nx'],
+        refused=on(("c", "cpp"), Refused([r": a string", r"ruling R3"])),
+        covers=("DT-STR.12", "EX-LIT")),
+
     # An escape not in Table 4 is an error (4.7).
     "an unknown escape": Case(r'''
 component pss_top {''' + ONE + r'''

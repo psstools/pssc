@@ -14,6 +14,7 @@ A value is rendered at its DECLARED type, carried beside it as a small tuple:
     ("b",)                     a bool
     ("s",)                     a string
     ("e", ((name, value), ...)) an enum
+    ("f",)                     a float32/float64
 
 * `%d` prints the value as signed at its width. Rule c) says an unsigned value
   "is converted to signed type before being formatted"; this takes it at the
@@ -22,9 +23,9 @@ A value is rendered at its DECLARED type, carried beside it as a small tuple:
 * `%n` prints a bool as `true`/`false` and an enum as its item name; an
   integer conversion prints a bool as 1 or 0 (7.12 b).
 * `%s` prints a string.
+* `%f %e %E %g %G` print a float as C's printf does.
 
-Floating-point formats and `%p` are refused: the operation-model family has no
-floats or chandles.
+`%p` is refused: the operation-model family has no chandle values to print.
 """
 
 # ---- inline: begin
@@ -54,9 +55,9 @@ def _pss_parse(fmt):
                 raise ValueError("malformed '%%%%' at offset %d" % j)
             i = m.end()
             continue
-        if conv in "efgEGp":
-            raise ValueError("%%%s is not supported: this model has no "
-                             "floating-point or chandle values" % conv)
+        if conv == "p":
+            raise ValueError("%p is not supported: this model has no "
+                             "chandle values to print")
         prec = m.group("prec")
         out.append((j, m.end(), m.group("flags"),
                     int(m.group("width")) if m.group("width") else None,
@@ -96,6 +97,13 @@ def _pss_int(spec, value, width):
     return _pss_pad(fwidth, flags, sign + body)
 
 
+def _pss_float(spec, value):
+    # Python's %-formatting of a float is C's printf.
+    _, _, flags, fwidth, prec, conv = spec
+    return ("%" + flags + (str(fwidth) if fwidth else "")
+            + ("." + str(prec) if prec is not None else "") + conv) % value
+
+
 def _pss_text(spec, text):
     _, _, flags, fwidth, prec, _ = spec
     if prec is not None:
@@ -119,6 +127,8 @@ def _pss_fmt(fmt, *args):
                 out.append(_pss_text(spec, name[0] if name else str(value)))
         elif conv == "s":
             out.append(_pss_text(spec, value))
+        elif conv in "efgEG":
+            out.append(_pss_float(spec, value))
         elif ty[0] == "i":
             out.append(_pss_int(spec, value, ty[1]))
         elif ty[0] == "b":
@@ -159,7 +169,7 @@ def check_args(name: str, fmt: str, vals, type_of):
                 f"{where}: cannot determine its PSS type, which %{conv} needs "
                 f"to print it")
         ok = {"n": ("bool", "enum"), "s": ("string",)}.get(
-            conv, ("int", "bool", "enum"))
+            conv, ("float",) if conv in "efgEG" else ("int", "bool", "enum"))
         if t.kind not in ok:
             raise ValueError(
                 f"{where}: %{conv} cannot format a {t.kind} (LRM 21.1.1 c)")

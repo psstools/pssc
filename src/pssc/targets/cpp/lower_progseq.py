@@ -50,11 +50,11 @@ from ..c.lower_progseq import (
     Prefixes, regular_nodes, post_order, c_string_literal, _array_size,
     _builtin_name, _str_const, func_kind_name, parse_prefix_map,
     c_select_read, c_select_write, select_type, CIntSemantics, _c_carrier,
-    handle_from_handle, checked_index,
+    handle_from_handle, checked_index, C_FLOAT_MATH, C_FLOAT_BITS,
     _c_unbracket, _has_call, by_handle_params, _prefixed, with_defaults,
 )
 from ..expr_types import (CONTEXT_BINARY, CONTEXT_UNARY, LEFT_TYPED,
-                          INT, PssType, RELATIONAL, is_integral)
+                          INT, PssType, RELATIONAL, is_float, is_integral)
 from ..c.lower_reg_model import c_struct_name, _prim_bits, _strip_pkg
 
 _DT_STRUCT = "DataTypeStruct"
@@ -62,6 +62,7 @@ _DT_INT = "DataTypeInt"
 _DT_BOOL = "DataTypeBool"
 _DT_ENUM = "DataTypeEnum"
 _DT_CHANDLE = "DataTypeChandle"
+_DT_FLOAT = "DataTypeFloat"
 _DT_ARRAY = "DataTypeArray"
 
 _CPP_KEYWORDS = frozenset({
@@ -98,7 +99,8 @@ _MEM_PRIMS = frozenset({"read8", "read16", "read32", "read64",
 #: `targets/call_legality.py`: every name claimed there must be rendered here.
 CPP_BUILTINS = frozenset({
     "message", "print", "error", "fatal", "make_handle_from_handle", "addr_value",
-}) | _MEM_PRIMS
+    "executor",
+}) | _MEM_PRIMS | C_FLOAT_MATH | C_FLOAT_BITS
 
 
 #: Names the generated code takes in a scope a model's names share: the
@@ -162,6 +164,8 @@ def cpp_type(dtype) -> str:
     if cn == _DT_ENUM:
         from .lower_api_types import cpp_enum_name
         return cpp_enum_name(dtype)
+    if cn == _DT_FLOAT:
+        return "float" if int(getattr(dtype, "bits", 64)) == 32 else "double"
     if cn == _DT_CHANDLE:
         # `typedef chandle addr_handle_t` -- the typedef name is not in the IR,
         # and the address handle is the only chandle this API can reach.
@@ -324,6 +328,9 @@ _UNOP = {
 class _BodyEmitter(CIntSemantics):
     #: The seam's integer power (`pssc_env.hpp`).
     POW_FN = "pssc::ipow"
+
+    def scalar_type(self, dtype) -> str:
+        return cpp_type(dtype)
 
     #: The node kinds `expr` and `_stmt_lines` render: what the gate's
     #: pre-screen (`body_kinds`) asks, since this emitter dispatches by a
@@ -810,6 +817,9 @@ class _BodyEmitter(CIntSemantics):
             return handle_from_handle(self, args)
         if name == "addr_value":
             return self.expr(args[0])
+        if name == "executor":
+            # No executors here (`executors.check` refuses the call otherwise).
+            return self.expr(ir.ExprNull())
         if name in _MEM_PRIMS:
             parts = [self.expr(a) for a in args]
             if name.startswith("write") and len(args) == 2:
@@ -820,6 +830,8 @@ class _BodyEmitter(CIntSemantics):
             return f"this->{_IMP}.{name}({', '.join(parts)})"
         if name in ("message", "print"):
             return self._message_call(name, args)
+        if name in C_FLOAT_MATH or name in C_FLOAT_BITS:
+            return self._float_lib_call(name, args)
         if name in ("error", "fatal"):
             rest = args[1:] if name == "fatal" else args
             text = self._message_call("print", _prefixed(name, rest))
@@ -829,6 +841,30 @@ class _BodyEmitter(CIntSemantics):
             return f"({text}, pssc::fatal({self.expr(args[0])}))"
         raise ValueError(f"built-in '{name}' is claimed by the C++ target but "
                          f"has no rendering; see targets/cpp/lower_progseq.py")
+
+    def _float_lib_call(self, name: str, args) -> str:
+        """The float library (21.5): `sqrt(x)` is <cmath>'s `std::sqrt` on a
+        double, whose `std::round` also halves away from zero; the bit
+        functions copy the binary64 pattern with `std::memcpy` (<cstring>),
+        the defined way to pun in C++. The generator includes both headers
+        when a body uses them (cpp_progseq_gen.py `_LIBM_USE`)."""
+        texts = [f"static_cast<double>({self.expr(a)})" for a in args]
+        if name in C_FLOAT_MATH:
+            return f"std::{name}({', '.join(texts)})"
+        if name == "to_float":
+            m, e, sg = [f"static_cast<std::uint64_t>({self.expr(a)})"
+                        for a in args]
+            return ("[](std::uint64_t u) { double d; "
+                    "std::memcpy(&d, &u, sizeof d); return d; }("
+                    f"({m} & 0xFFFFFFFFFFFFFull) | (({e} & 0x7FFu) << 52) | "
+                    f"(({sg} & 1u) << 63))")
+        bits = ("[](double d) { std::uint64_t u; "
+                f"std::memcpy(&u, &d, sizeof u); return u; }}({texts[0]})")
+        if name == "float_mantissa":
+            return f"({bits} & 0xFFFFFFFFFFFFFull)"
+        if name == "float_exponent":
+            return f"(({bits} >> 52) & 0x7FFu)"
+        return f"({bits} >> 63)"
 
     def _message_call(self, name: str, args) -> str:
         if self.message_style == "none":
@@ -1032,6 +1068,8 @@ class _BodyEmitter(CIntSemantics):
                 return str(v)
             if isinstance(v, str):
                 return c_string_literal(v)
+            if isinstance(v, float):
+                return repr(v)      # a double literal that round-trips
             raise ValueError(f"unsupported constant of type {type(v).__name__}")
         if cn == "ExprRefLocal":
             # A local is renamed as a parameter is: `int char;` does not compile.
@@ -1063,6 +1101,12 @@ class _BodyEmitter(CIntSemantics):
                 t = self.types.type_of(e)
                 if is_integral(t) and t.kind != "enum":
                     return self._int_root(e, t.as_int()).text
+                if e.op.name == "Exp" and is_float(t):
+                    # 8.5.1: a float power is the library's pow().
+                    text = (f"std::pow(static_cast<double>({self.expr(e.lhs)}), "
+                            f"static_cast<double>({self.expr(e.rhs)}))")
+                    return (f"static_cast<float>({text})" if t.width == 32
+                            else text)
             op = _BINOP.get(e.op.name)
             if op is None:
                 raise ValueError(f"unsupported binop {e.op.name}")
@@ -1087,6 +1131,10 @@ class _BodyEmitter(CIntSemantics):
             # `static_cast`, not a C cast: the model's casts here are between
             # arithmetic types and an enum, all of which static_cast covers, and
             # a C cast would silently also permit the ones it does not.
+            if is_float(self.types.type_of(e.value)):
+                # Truncated toward zero, then to the target's width (8.7.2).
+                return (f"static_cast<{cpp_type(e.target_type)}>("
+                        f"{self.convert_to(e.value, self.types.of_datatype(e.target_type))})")
             return f"static_cast<{cpp_type(e.target_type)}>({self.expr(e.value)})"
         if cn == "ExprCall":
             if _dt_name(e.func) == "ExprAttribute" and \
@@ -1765,7 +1813,8 @@ def _field_defaults(comp, emitter, pad: str) -> List[str]:
         if is_literal(iv):
             out.append(f"{pad}this->{mangle(f.name)} = "
                        f"{emitter._literal(iv, f.datatype)};")
-        elif iv is not None and _dt_name(f.datatype) == _DT_ENUM:
+        elif iv is not None and (_dt_name(f.datatype) == _DT_ENUM
+                                 or _dt_name(iv) == "ExprStructLiteral"):
             # An item reaches the IR as its value; C++ names it.
             out.append(f"{pad}this->{mangle(f.name)} = "
                        f"{emitter._coerce(iv, f.datatype)};")

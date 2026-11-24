@@ -65,6 +65,8 @@ def py_annotation(dtype) -> str:
         return "int"
     if cn == _DT_CHANDLE:
         return "int"
+    if cn == "DataTypeFloat":
+        return "float"
     if cn == _DT_STRUCT:
         from .lower_reg_model import value_class_name
 

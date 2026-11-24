@@ -94,9 +94,10 @@ def _get_resource_claims(
     from zuspec.ir.core.fields import FieldKind
 
     dtype = None
+    action_qname = action_type_name
     for qname, dt in ctx.ir_ctx.type_map.items():
         if qname == action_type_name or qname.endswith(f"::{action_type_name}"):
-            dtype = dt
+            dtype, action_qname = dt, qname
             break
     if dtype is None:
         return []
@@ -109,7 +110,11 @@ def _get_resource_claims(
         # whose element type matches this field's type.
         elem_type_name = getattr(field.datatype, 'ref_name', None) or getattr(field.datatype, 'name', None)
         pool_field_name = f"{field.name}_pool"  # fallback
-        if elem_type_name and ctx.ir_ctx:
+        bound = ctx.bound_pool(ctx.ir_ctx.parent_comp_names.get(action_qname),
+                               action_qname, field)
+        if bound is not None:
+            pool_field_name = bound.name
+        elif elem_type_name and ctx.ir_ctx:
             parent_comp_name = ctx.ir_ctx.parent_comp_names.get(action_type_name)
             if parent_comp_name is None:
                 # Try suffix match
@@ -635,7 +640,8 @@ def _lower_foreach(
 ) -> List[str]:
     """Lower ActivityForeach to ``foreach (collection[iter]) begin ... end``."""
     collection = lower_expr(ctx, fe.collection)
-    lines = [f"foreach ({collection}[{fe.iterator}]) begin"]
+    # The body reads an iterator as `collection[index_var]` (ast2ir).
+    lines = [f"foreach ({collection}[{fe.index_var or fe.iterator}]) begin"]
     for s in fe.body:
         for l in _lower_activity_stmt(ctx, s, comp_expr, fctx):
             lines.append(f"  {l}")

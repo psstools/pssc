@@ -224,6 +224,75 @@ def _groups(comp, model) -> List[Dict[str, Any]]:
     return out
 
 
+def _qname(types, dt) -> str:
+    """The longest name *dt* is registered under (``pkg::c::A`` over ``c::A``)."""
+    names = [n for n, t in types.items() if t is dt]
+    return max(names, key=len) if names else (getattr(dt, "name", "") or "")
+
+
+def _flow(model) -> Dict[str, List[Dict[str, Any]]]:
+    """`pools`, `bindings` and `icl`: the static pool-binding and inference
+    candidate tables of the root's component tree (ir-core
+    `xf/pss_lower/pools.py` `PoolTable`, `icl.py` `IclTable`), so a test
+    planner or coverage tool reads them rather than re-deriving LRM 12.3.
+
+    A pool is named by its dotted path from the root (`s0.p` for pool `p` of
+    instance `s0`; `p` for the root's own); `bindings` and `icl` refer to
+    pools by that path. `bindings` lists every flow-object reference and
+    resource claim of every action each instance can run, with `pool` null
+    where no bind reaches it. An `icl` candidate is `explicit` when its
+    action type is traversed in some activity (LRM Annex E tries those
+    first, and they come first)."""
+    from zuspec.ir.core.fields import FieldKind
+    from zuspec.ir.core.xf.pss_lower.comp_tree import CompLayouts
+    from zuspec.ir.core.xf.pss_lower.icl import IclTable
+    from zuspec.ir.core.xf.pss_lower.pools import PoolTable
+
+    types = getattr(getattr(model, "ctx", None), "type_map", None) or {}
+    root = _qname(types, model.root) if model.root is not None else ""
+    if root not in types:
+        return {"pools": [], "bindings": [], "icl": []}
+    table = PoolTable(CompLayouts(types), root)
+    icl = IclTable(table)
+
+    def path(inst: int) -> str:
+        return table.insts[inst][1]
+
+    def pool_path(p) -> str:
+        return ".".join(x for x in (path(p.inst), p.name) if x)
+
+    kinds = {FieldKind.Input: "input", FieldKind.Output: "output",
+             FieldKind.Lock: "lock", FieldKind.Share: "share"}
+    pools, bindings = [], []
+    for inst in sorted(table.insts):
+        for p in table.pools(inst):
+            dt = table.pool_type(p)
+            fk = getattr(dt, "flow_kind", None)
+            pools.append({"path": pool_path(p), "instance": path(inst),
+                          "name": p.name,
+                          "type": _qname(types, dt) if dt is not None else "",
+                          "kind": fk.name.lower() if fk is not None else "",
+                          "size": p.size})
+        for a in icl.actions_of(inst):
+            for f in icl.ref_fields(a):
+                p = table.pool_of(inst, a, f)
+                bindings.append({"instance": path(inst), "action": a,
+                                 "field": f.name, "kind": kinds[f.kind],
+                                 "pool": pool_path(p) if p is not None else None})
+
+    def cands(entries) -> List[Dict[str, Any]]:
+        return [{"instance": path(e.inst), "action": e.action,
+                 "field": e.field, "explicit": e.explicit} for e in entries]
+
+    # the declaration order of the pools section, not first-reference order
+    order = {pl["path"]: i for i, pl in enumerate(pools)}
+    flow = sorted(icl.pools(), key=lambda p: order.get(pool_path(p), 0))
+    return {"pools": pools, "bindings": bindings,
+            "icl": [{"pool": pool_path(p),
+                     "producers": cands(icl.producers(p)),
+                     "consumers": cands(icl.consumers(p))} for p in flow]}
+
+
 def build(model, *, target: str, settings: Optional[Dict[str, Any]] = None,
           files: Sequence = (), runtime_files: Sequence[str] = (),
           include_files: Sequence[str] = (),
@@ -272,6 +341,8 @@ def build(model, *, target: str, settings: Optional[Dict[str, Any]] = None,
         "enums": _enums(model, enum_symbol, extern),
         "constants": [dict(c) for c in constants],
         "components": [_component(n, model) for n in model.components],
+        # pools, bindings, icl (design: activity-flow-resource-bc-design §4)
+        **_flow(model),
         "files": [dict({"name": Path(p).name,
                         "role": ("runtime" if Path(p).name in set(runtime_files)
                                  else "generated")},
