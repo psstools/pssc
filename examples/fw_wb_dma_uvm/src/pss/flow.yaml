@@ -131,11 +131,16 @@ fragment:
   # `tests/progseq/test_op_model_order.py`), so turning it on would fail every
   # build for a defect the `src` task above already works around. Turn it on
   # the day that xfail xpasses.
+  #
+  # pssc-debug: run by THIS repo's pssc (src/pss/pssvm_gen.py `Check`, `pssc
+  # parse`); the packages' pssc.Check rejects `do X with { ... this.comp ... }`.
   - name: check
-    uses: pssc.Check
+    shell: pytask
+    run: pssvm_gen.Check
     needs: [reg-model-pss, src]
-    with:
-      order_check: false
+    consumes:
+    - filetype: pssSource
+    passthrough: all
 
   # ---- The SystemVerilog programming API ----------------------------------------
   # `wb_dma_c_pkg.sv` (the export API + factory) plus the bundled
@@ -159,13 +164,23 @@ fragment:
       enum_items: { type: str, value: verbatim }
       dpi: { type: bool, value: true }
 
+  # pssc-debug (F7.6d): the bench's data memory as an address space with one
+  # region per RAM (../pss-env/wb_dma_mem_map.pss). Environment PSS, not device
+  # model: only the pyvm image compiles it; the op-model targets refuse it.
+  - name: mem-map
+    uses: std.FileSet
+    with:
+      base: ../pss-env
+      type: pssSource
+      include: [wb_dma_mem_map.pss, wb_dma_claimed_xfer.pss, wb_dma_infer_xfer.pss]
+
   # pssc-debug: the pyvm image of the same model (`pssc build --api --image`),
   # for the `+pss_impl=vm` cells (`dfm run uvm.tests-vm`). Its output is the
   # SimRunArgs `+pss_impl=vm +pss_img=<rundir>/wb_dma_c.zbc`.
   - root: op-model-vm-img
     shell: pytask
     run: pssvm_gen.PssvmImage
-    needs: [reg-model-pss, src]
+    needs: [reg-model-pss, src, mem-map]
     with:
       root: { type: str, value: wb_dma_c }
 

@@ -1,0 +1,25 @@
+import pssunit_pkg::*;
+import wb_dma_types_pkg::*;
+
+// Lane S3, PSS-mock column: a mock of the DMA in PSS. Enabling a channel
+// (a 1 written to its CSR ch_en) completes the copy at the next scheduling
+// point: the mock sets that channel's CSR done. The standalone profile spins
+// on `yield`: that does not advance time (a schedule_after delay would never
+// mature) and there is no interrupt handler (so the mock raises none).
+component wb_dma_mock_c : pssunit_pkg::mock_c {
+    @pssunit_pkg::on_write {.reg = "wb_dma_ch_regs_c.csr", .field = "ch_en"}
+    target function void armed(pssunit_pkg::access_s a) {
+        pssunit_pkg::poke_field_at(a.index, "wb_dma_ch_regs_c.csr", "done", 1);
+    }
+}
+
+// The lane S3 fixture with the mock behind the DMA's registers.
+component wb_dma_s3_mock_fx_c : fixture_c {
+    wb_dma_c      dma;
+    wb_dma_mock_c mock;
+
+    @pssunit_pkg::setup
+    function void bind_dma() {
+        dma.initialize(base("dma"));
+    }
+}

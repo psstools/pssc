@@ -1,0 +1,100 @@
+import pssunit_pkg::*;
+import std_pkg::*;
+import wb_dma_cfg_pkg::*;
+import wb_dma_types_pkg::*;
+
+// pssc-debug (M9b1c): par_xfer whose source fills are inferred.
+//
+// Each transfer consumes a filled source buffer, and nothing in the scenario
+// produces one: the tool adds a ``fill_src_a`` per transfer (PSS inference),
+// and the simulation trace, debugger and attribution name each fill as
+// "inferred for" its transfer. Addresses follow the memory map
+// (wb_dma_mem_map.pss): RAM m0 at 0x10000, m1 at 0x18000. pyvm only: the C
+// engine infers nothing until M14.
+
+// A source region holding ``words`` words, filled before a copy reads it.
+buffer wb_dma_src_data_b {
+    rand bit[32]    addr;
+    rand bit[16]    words;
+    rand bit[16]    seed;
+}
+
+extend component wb_dma_ch_c {
+
+  compile if (wb_dma_cfg_pkg::HAS_SOLVER) {
+
+    pool wb_dma_src_data_b      src_data_p;
+    bind src_data_p *;
+
+    // Fills a source region through the back door (``mem_poke``), one word
+    // per poke: word i is (seed << 16) | i.
+    //
+    // :exec body: pokes [addr, addr + 4*words)
+    action fill_src_a {
+        output wb_dma_src_data_b    src;
+
+        exec body {
+            repeat (i : src.words) {
+                mem_poke(src.addr + 4*i, (src.seed << 16) | i, 4);
+            }
+        }
+    }
+
+    // One linear software copy from a filled source region.
+    //
+    // :exec body: runs the transfer
+    action infer_xfer_a {
+        input wb_dma_src_data_b     src;
+        rand wb_dma_ch_cfg_s        cfg;
+
+        constraint {
+            cfg.tot_sz > 0;
+            cfg.tot_sz <= 64;
+            cfg.src == src.addr;
+            cfg.tot_sz == src.words;
+        }
+
+        exec body {
+            wb_dma_status_e status;
+
+            status = comp.transfer_single(cfg);
+            if (status == WB_DMA_ERROR) {
+                message(LOW, "wb_dma: infer_xfer completed with ERROR");
+            }
+        }
+    }
+  }
+}
+
+extend component wb_dma_c {
+
+  compile if (wb_dma_cfg_pkg::HAS_SOLVER) {
+
+    // par_xfer_a with inferred source fills: channel 0 copies RAM m0 -> m1
+    // and channel 1 m1 -> m0, each in its own windows. Nothing here names
+    // ``fill_src_a``; the tool infers one for each transfer.
+    //
+    // :exec body: none; routes the interrupts, then the two transfers
+    action par_xfer_infer_a {
+        activity {
+            do configure_interrupt_routing_a;
+            parallel {
+                do wb_dma_ch_c::infer_xfer_a with {
+                    comp == this.comp.ch[0];
+                    cfg.src_if == WB_DMA_IF0;
+                    cfg.dst_if == WB_DMA_IF1;
+                    cfg.src >= 0x10000; cfg.src < 0x10f00; cfg.src % 4 == 0;
+                    cfg.dst >= 0x1c000; cfg.dst < 0x1cf00; cfg.dst % 4 == 0;
+                };
+                do wb_dma_ch_c::infer_xfer_a with {
+                    comp == this.comp.ch[1];
+                    cfg.src_if == WB_DMA_IF1;
+                    cfg.dst_if == WB_DMA_IF0;
+                    cfg.src >= 0x19000; cfg.src < 0x19f00; cfg.src % 4 == 0;
+                    cfg.dst >= 0x15000; cfg.dst < 0x15f00; cfg.dst % 4 == 0;
+                };
+            }
+        }
+    }
+  }
+}

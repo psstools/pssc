@@ -43,6 +43,23 @@ extend component wb_dma_ch_c {
 
         constraint default expect_error == false;
 
+        // Which channel configurations the runs reached: both interfaces each
+        // way, both modes, address increments, and transfer sizes by range.
+        covergroup {
+            cp_src_if:  coverpoint cfg.src_if;
+            cp_dst_if:  coverpoint cfg.dst_if;
+            cp_mode:    coverpoint cfg.mode;
+            cp_inc_src: coverpoint cfg.inc_src;
+            cp_inc_dst: coverpoint cfg.inc_dst;
+            cp_tot_sz:  coverpoint cfg.tot_sz {
+                bins one   = [1];
+                bins small = [2..15];
+                bins mid   = [16..255];
+                bins large = [256..4095];
+            }
+            x_if: cross cp_src_if, cp_dst_if;
+        } cfg_cg;
+
         exec body {
             wb_dma_status_e status;
 

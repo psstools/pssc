@@ -10,6 +10,9 @@ class wb_dma_ram_mem extends wb_dma_mem;
     virtual function logic [31:0] peek(logic [31:0] addr);
         return ram.peek(addr);
     endfunction
+    virtual function void poke(logic [31:0] addr, logic [31:0] data);
+        ram.poke(addr, data);
+    endfunction
     // Injected bus error lives in the RAM (the DUT masters into it directly), not
     // the inherited wb_dma_mem responder.
     virtual function void inject_err(logic [31:0] addr);

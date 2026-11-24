@@ -17,9 +17,50 @@ class wb_dma_mem extends fw_component;
     // engines abort at the same beat. Byte address, word-aligned.
     bit               err_en = 1'b0;
     logic [31:0]      err_addr;
+    // Timing fuzz (pssc-debug M8d4b): +wb_dma_fuzz=<seed>:<lo>:<hi> (decimal ns)
+    // adds a seeded wait of [lo, hi] ns to every access. xorshift64 as in be-bc
+    // pssvm_tb_pkg (+pssvm_fuzz); each memory mixes its creation index into the
+    // seed, so the DUT and reference memories draw different delays.
+    static int unsigned fuzz_n = 0;
+    bit                 fuzz = 1'b0;
+    longint unsigned    fuzz_lo, fuzz_hi, fuzz_state;
     `FW_WB_PROTO_IMP(32, 32, wb_dma_mem, m);
 
-    function new(string name, fw_component parent); super.new(name, parent); endfunction
+    function new(string name, fw_component parent);
+        string s;
+        super.new(name, parent);
+        if ($value$plusargs("wb_dma_fuzz=%s", s)) set_fuzz(s, fuzz_n++);
+    endfunction
+
+    function void set_fuzz(string arg, int unsigned idx);
+        int c[$];
+        for (int i = 0; i < arg.len(); i++) if (arg[i] == ":") c.push_back(i);
+        if (c.size() != 2) begin
+            $display("WB-DMA-ERROR: +wb_dma_fuzz: bad '%s' (want seed:lo:hi)", arg);
+            return;
+        end
+        fuzz_state = arg.substr(0, c[0] - 1).atoi();
+        fuzz_lo    = arg.substr(c[0] + 1, c[1] - 1).atoi();
+        fuzz_hi    = arg.substr(c[1] + 1, arg.len() - 1).atoi();
+        if (fuzz_hi < fuzz_lo) fuzz_hi = fuzz_lo;
+        fuzz_state += 64'h9e3779b97f4a7c15 * (idx + 1);    // splitmix64 seed mix
+        fuzz_state = (fuzz_state ^ (fuzz_state >> 30)) * 64'hbf58476d1ce4e5b9;
+        fuzz_state = (fuzz_state ^ (fuzz_state >> 27)) * 64'h94d049bb133111eb;
+        fuzz_state ^= fuzz_state >> 31;
+        if (fuzz_state == 0) fuzz_state = 1;
+        fuzz = 1'b1;
+        $display("WB-DMA-FUZZ: mem %0d seed=%s wait %0d..%0d ns", idx,
+                 arg.substr(0, c[0] - 1), fuzz_lo, fuzz_hi);
+    endfunction
+
+    // Extra ns for the next access: 0, or the next fuzz draw.
+    function longint unsigned fuzz_next();
+        if (!fuzz) return 0;
+        fuzz_state ^= fuzz_state << 13;
+        fuzz_state ^= fuzz_state >> 7;
+        fuzz_state ^= fuzz_state << 17;
+        return fuzz_lo + fuzz_state % (fuzz_hi - fuzz_lo + 1);
+    endfunction
     function void build(); m = new(this); endfunction
 
     // Arm/replace the injected error address (backdoor). virtual so the RAM-backed
@@ -31,8 +72,9 @@ class wb_dma_mem extends fw_component;
                           output logic [31:0] dat_r, output bit        err);
         // Data-availability delay: batched via the quantum keeper on TLM, a real
         // #delay on the signal paths (where the bus is cycle-accurate).
-        if (qk != null) qk.account((7 + delay) * 1ns);
-        else            #((7 + delay) * 1ns);
+        longint unsigned w = 7 + delay + fuzz_next();
+        if (qk != null) qk.account(w * 1ns);
+        else            #(w * 1ns);
         if (err_en && adr == err_addr) begin        // injected bus error
             dat_r = 32'h0;
             err   = 1'b1;
@@ -53,5 +95,10 @@ class wb_dma_mem extends fw_component;
     endfunction
     virtual function logic [31:0] peek(logic [31:0] addr);
         return mem.exists(addr) ? mem[addr] : 32'hxxxx_xxxx;
+    endfunction
+    // Backdoor: set the word at byte `addr` (word-aligned). pssc-debug (F7.6d2):
+    // serves PSS's mem_poke (wb_dma_par_xfer_plat).
+    virtual function void poke(logic [31:0] addr, logic [31:0] data);
+        mem[addr] = data;
     endfunction
 endclass

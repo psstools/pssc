@@ -1,0 +1,13 @@
+import pssunit_pkg::*;
+import wb_dma_types_pkg::*;
+
+// Lane S3, PSS-mock column: the same scenario, with no script; the mock
+// (wb_dma_mock_c) completes each channel's copy.
+extend component wb_dma_s3_mock_fx_c {
+    @pssunit_pkg::tag {.name = "fake"}
+    action par_xfer_mock_a : test_a {
+        activity {
+            do wb_dma_c::par_xfer_a;
+        }
+    }
+}

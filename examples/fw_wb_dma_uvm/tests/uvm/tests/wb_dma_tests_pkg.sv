@@ -26,6 +26,9 @@ package wb_dma_tests_pkg;
     `include "wb_dma_hol_seq.svh"
     `include "wb_dma_perf_seq.svh"
     `include "wb_dma_pause_arm_seq.svh"
+    `include "wb_dma_par_xfer_seq.svh"
+    `include "wb_dma_par_xfer_err_seq.svh"
+    `include "wb_dma_par_xfer_corrupt_seq.svh"
 
     // base test + scenario tests. The name-check visitor precedes the base
     // test, which installs it.
@@ -39,4 +42,7 @@ package wb_dma_tests_pkg;
     `include "wb_dma_hw_hs_test.svh"
     `include "wb_dma_hol_test.svh"
     `include "wb_dma_perf_test.svh"
+    `include "wb_dma_par_xfer_test.svh"
+    `include "wb_dma_par_xfer_err_test.svh"
+    `include "wb_dma_par_xfer_corrupt_test.svh"
 endpackage

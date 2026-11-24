@@ -1,0 +1,38 @@
+import addr_reg_pkg::*;
+
+// pssc-debug (F7.6d): the bench's data memory, as the environment declares it.
+//
+// The UVM bench hangs one 32 KiB wb_ram_slv on each DMA master port, and a
+// transfer picks the port per side with ``cfg.src_if``/``cfg.dst_if``
+// (CSR.SRC_SEL/DST_SEL), not by address. So each RAM is a region carrying the
+// port as its trait, and a claim selects its RAM with
+// ``trait.port == cfg.src_if``. The regions sit at DISTINCT addresses -- m0 at
+// 0x10000, m1 at 0x18000 -- because the RAMs decode only the low 15 address
+// bits: 0x18000 + x is word x of m1, and a flat memory (fake, mock, the Python
+// model) keeps the two apart with no port logic at all. Both sit above the
+// register block (base 0), so a write32 to a descriptor is never a CSR write.
+//
+// This is not part of the device model under ``src/pss``: the op-model targets
+// refuse it there ("address spaces are built by the environment, not by the
+// device model"), so only the pyvm image (``op-model-vm-img``) compiles it.
+
+// The master port a region is reached through: 0 = m0, 1 = m1.
+struct wb_dma_mem_trait_s : addr_trait_s {
+    rand bit port;
+}
+
+extend component wb_dma_c {
+
+    // Both data RAMs. Claims made by the channels' actions find it by walking
+    // up from ``ch[n]``.
+    transparent_addr_space_c<wb_dma_mem_trait_s> mem;
+
+    exec init_down {
+        transparent_addr_region_s<wb_dma_mem_trait_s> m0;
+        transparent_addr_region_s<wb_dma_mem_trait_s> m1;
+        m0.addr = 0x10000; m0.size = 0x8000; m0.tag = "m0"; m0.trait.port = 0;
+        m1.addr = 0x18000; m1.size = 0x8000; m1.tag = "m1"; m1.trait.port = 1;
+        (void)mem.add_region(m0);
+        (void)mem.add_region(m1);
+    }
+}

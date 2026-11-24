@@ -1,0 +1,235 @@
+// ---- two-channel parallel copy, driven by a PSS scenario -------------------
+//
+// pssc-debug (F2.9c): runs the PSS action entry `wb_dma_c::par_xfer_a`
+// (src/pss/wb_dma_c/actions/par_xfer_a.pss) in the engine behind
+// `+pss_impl=vm|native`. The engine picks each channel's cfg (addresses,
+// size, interfaces); this sequence only preloads the source windows and
+// remembers what the engine programmed, so the test can check both copies.
+//
+// The call runs on its own pssvm_ctxt over the bench's adapter. The env's
+// interrupt pump wakes the model's context, not this one, so a thread here
+// re-runs this call after every interrupt change.
+
+// The model's platform, recording the last value written to each address.
+class wb_dma_par_xfer_plat extends wb_dma_c_pkg::wb_dma_c_vm_plat #(wb_dma_c_pkg::wb_dma_c_imp_if);
+    bit [31:0] last_w[longint unsigned];
+
+    function new(wb_dma_c_pkg::wb_dma_c_imp_if imp); super.new(imp); endfunction
+
+    // pssc-debug (F7.6e3): the data RAMs sit at 0x10000 and up (the memory
+    // map, src/pss-env/wb_dma_mem_map.pss), above the register block, so a
+    // write32/read32 there is a memory access, not a CSR one. The bench has
+    // no host master on the RAMs, so it goes through the back door, like
+    // mem_poke, in zero time. `ram_order` keeps the words in write order.
+    bit [31:0]       ram_w[longint unsigned];
+    longint unsigned ram_order[$];
+
+    virtual task write32(longint unsigned addr, bit [31:0] data);
+        if (addr >= 'h10000) begin
+            ram_w[addr] = data;
+            ram_order.push_back(addr);
+            for (int b = 0; b < 4; b++)
+                foreach (mems[sel(addr + b)][k])
+                    poke_byte(mems[sel(addr + b)][k], addr + b, data >> (8*b));
+            return;
+        end
+        last_w[addr] = data;
+        super.write32(addr, data);
+    endtask
+
+    virtual task read32(longint unsigned addr, output bit [31:0] data);
+        if (addr >= 'h10000) begin
+            for (int b = 0; b < 4; b++) data[8*b +: 8] = peek_byte(addr + b);
+            return;
+        end
+        super.read32(addr, data);
+    endtask
+
+    function bit [31:0] last(longint unsigned addr);
+        return last_w.exists(addr) ? last_w[addr] : 32'h0;
+    endfunction
+
+    // pssc-debug (F7.6d2): pssunit_pkg's back door, mem_poke(addr, data, size)
+    // and mem_peek(addr, size) (size in bytes: 1, 2, 4 or 8), on the bench's
+    // data RAMs. The memory map (src/pss-env/wb_dma_mem_map.pss) puts RAM m0
+    // at 0x10000 and m1 at 0x18000, so address bit 15 picks the RAM; each RAM keeps
+    // the full address (the RTL RAM decodes its low bits). A poke goes to the
+    // DUT's memory and the reference's (`mems[sel]`), like the seq's preload;
+    // a peek reads the DUT's.
+    wb_dma_mem mems[2][$];
+    int        n_poke;      // mem_poke calls served
+
+    virtual task call_import(pssvm_pkg::pssvm_req req, output longint unsigned ret);
+        string n = req.name;
+        ret = 0;
+        if (n == "mem_poke" && req.args.size() == 3) begin
+            n_poke++;
+            for (int b = 0; b < int'(req.args[2]); b++) begin
+                longint unsigned a = req.args[0] + b;
+                foreach (mems[sel(a)][k])
+                    poke_byte(mems[sel(a)][k], a, req.args[1] >> (8*b));
+            end
+        end else if (n == "mem_peek" && req.args.size() == 2) begin
+            for (int b = 0; b < int'(req.args[1]); b++)
+                ret |= longint'(peek_byte(req.args[0] + b)) << (8*b);
+        end else
+            super.call_import(req, ret);
+    endtask
+
+    // The RAM an address is in: bit 15 (m0 0x10000.., m1 0x18000..).
+    local function bit sel(longint unsigned a); return a[15]; endfunction
+
+    local function void poke_byte(wb_dma_mem m, longint unsigned a, bit [7:0] d);
+        logic [31:0] w = m.peek(a & ~64'h3);
+        if ($isunknown(w)) w = 0;
+        w[8*(a & 3) +: 8] = d;
+        m.poke(a & ~64'h3, w);
+    endfunction
+
+    local function bit [7:0] peek_byte(longint unsigned a);
+        logic [31:0] w;
+        if (mems[sel(a)].size() == 0) return 0;
+        w = mems[sel(a)][0].peek(a & ~64'h3);
+        return $isunknown(w) ? 8'h0 : w[8*(a & 3) +: 8];
+    endfunction
+endclass
+
+class wb_dma_par_xfer_seq extends wb_dma_base_seq;
+    `uvm_object_utils(wb_dma_par_xfer_seq)
+    string     entry = "wb_dma_c::par_xfer_a";
+    bit        ok;
+    int        n_errors;
+
+    // What the engine programmed on channels 0 and 1 (after body()).
+    bit        src_sel[2];
+    bit        dst_sel[2];
+    bit [31:0] src[2];
+    bit [31:0] dst[2];
+    int        tot[2];
+
+    function new(string name = "wb_dma_par_xfer_seq"); super.new(name); endfunction
+
+    // The platform the engine's call runs on (a subclass may inject faults).
+    virtual function wb_dma_par_xfer_plat new_plat();
+        wb_dma_par_xfer_plat p = new(pss);
+        return p;
+    endfunction
+
+    task body();
+        pssvm_pkg::pssvm_engine eng = pssvm_pkg::pssvm_default_engine();
+        wb_dma_par_xfer_plat    plat;
+        pssvm_pkg::pssvm_ctxt   c;
+        longint unsigned        args[$];
+        longint unsigned        ret;
+
+        if (eng == null)
+            `uvm_fatal("PARXFER", "no PSS engine: run with +pss_impl=vm|native +pss_img=<image>")
+        model.irqc.reset();
+        // +PARXFER_CLAIMED: the claimed variant (src/pss-env), whose buffers
+        // the engine places and whose sources it fills itself (mem_poke).
+        // +PARXFER_DESC: claimed copies on channels 0 and 1 beside a claimed
+        // descriptor list (written, not run: the RTL has no ED).
+        // +PARXFER_INFER: the source fills are inferred (src/pss-env), one
+        // per transfer, and poke their sources like the claimed variant.
+        if ($test$plusargs("PARXFER_CLAIMED"))
+            entry = "wb_dma_c::par_xfer_claimed_a";
+        else if ($test$plusargs("PARXFER_DESC"))
+            entry = "wb_dma_c::desc_claimed_a";
+        else if ($test$plusargs("PARXFER_INFER"))
+            entry = "wb_dma_c::par_xfer_infer_a";
+        else begin
+            // The scenario's source windows (0x0000.. and 0x1000.., < 0x0f00 +
+            // 64 words each), in both memories: src_if is the engine's choice.
+            preload(0, 32'h0000_0000, 'h2000 / 4, 16'hC0DE);
+            preload(1, 32'h0000_0000, 'h2000 / 4, 16'hBEEF);
+        end
+
+        plat = new_plat();
+        ensure_ref();
+        for (int sel = 0; sel < 2; sel++) begin
+            plat.mems[sel].push_back(model.mem(sel));
+            if (ref_model != null) plat.mems[sel].push_back(ref_model.mem(sel));
+        end
+        c = new(eng, plat);
+        fork : kick
+            forever begin
+                model.wait_int_change();
+                #1;                 // after the env pump's notify_irq()
+                -> c.notified;
+            end
+        join_none
+        c.call(entry, "", args, ret, ok);
+        disable kick;
+        n_errors = c.n_errors;
+        if (!ok)
+            `uvm_error("PARXFER", $sformatf("%s failed: %s", entry, c.last_error))
+
+        begin
+            wb_dma_c_pkg::wb_dma_regs_c probe = new(pss, 0);
+            for (int i = 0; i < 2; i++) begin
+                bit [31:0] csr = plat.last(probe.bank[i].csr.addr());
+                src_sel[i] = csr[2];
+                dst_sel[i] = csr[1];
+                src[i]     = plat.last(probe.bank[i].adr0.addr());
+                dst[i]     = plat.last(probe.bank[i].adr1.addr());
+                tot[i]     = plat.last(probe.bank[i].sz.addr()) & 'hfff;
+                `uvm_info("PARXFER", $sformatf(
+                    "ch%0d: %0d words if%0d:0x%08h -> if%0d:0x%08h",
+                    i, tot[i], src_sel[i], src[i], dst_sel[i], dst[i]), UVM_LOW)
+            end
+        end
+        // The claimed variant fills each source word with one mem_poke; an
+        // unfilled source would copy as unknown words and still compare equal.
+        if (entry != "wb_dma_c::par_xfer_a" && plat.n_poke != tot[0] + tot[1])
+            `uvm_error("PARXFER", $sformatf("%0d mem_poke call(s), expected %0d",
+                                            plat.n_poke, tot[0] + tot[1]))
+        if (entry == "wb_dma_c::desc_claimed_a") check_descs(plat);
+    endtask
+
+    // The descriptor list the engine wrote (+PARXFER_DESC): two descriptors
+    // from the first word written, linked by `next`, the last with EOL, every
+    // word in the DUT's RAM as written, and none of the list, its two pieces
+    // of source and destination, or the channels' copies overlapping another.
+    function void check_descs(wb_dma_par_xfer_plat plat);
+        longint unsigned lo[$], hi[$];
+        longint unsigned d;
+        int              n;
+        if (plat.ram_order.size() == 0) begin
+            `uvm_error("PARXFER", "no descriptor written")
+            return;
+        end
+        foreach (plat.ram_w[a]) begin
+            bit [31:0] w = model.mem(a[15]).peek(a);
+            if (w !== plat.ram_w[a])
+                `uvm_error("PARXFER", $sformatf("RAM word 0x%0h is 0x%08h, written 0x%08h",
+                                                a, w, plat.ram_w[a]))
+        end
+        d = plat.ram_order[0];
+        while (d != 0 && n < 4) begin
+            bit [31:0] csr = plat.ram_w[d];
+            int        nw  = csr[11:0];
+            lo.push_back(d);                 hi.push_back(d + 16);
+            lo.push_back(plat.ram_w[d + 4]); hi.push_back(plat.ram_w[d + 4] + 4*nw);
+            lo.push_back(plat.ram_w[d + 8]); hi.push_back(plat.ram_w[d + 8] + 4*nw);
+            `uvm_info("PARXFER", $sformatf("desc 0x%0h: %0d words 0x%0h -> 0x%0h eol=%0d next=0x%0h",
+                d, nw, plat.ram_w[d + 4], plat.ram_w[d + 8], csr[20], plat.ram_w[d + 12]), UVM_LOW)
+            n++;
+            if (csr[20]) break;
+            d = plat.ram_w[d + 12];
+        end
+        if (n != 2 || !plat.ram_w[d][20])
+            `uvm_error("PARXFER", $sformatf("descriptor list: %0d descriptor(s), last EOL=%0d",
+                                            n, plat.ram_w[d][20]))
+        // Each descriptor's 16 bytes are one range; each channel's copy adds two.
+        for (int i = 0; i < 2; i++) begin
+            lo.push_back(src[i]); hi.push_back(src[i] + 4*tot[i]);
+            lo.push_back(dst[i]); hi.push_back(dst[i] + 4*tot[i]);
+        end
+        // The two pieces of one buffer are adjacent, not overlapping, and the
+        // two descriptors are adjacent in one claim.
+        foreach (lo[i]) for (int j = i + 1; j < lo.size(); j++)
+            if (lo[i] < hi[j] && lo[j] < hi[i])
+                `uvm_error("PARXFER", $sformatf("overlap: [0x%0h,0x%0h) and [0x%0h,0x%0h)",
+                                                lo[i], hi[i], lo[j], hi[j]))
+    endfunction
+endclass

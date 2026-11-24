@@ -1,0 +1,22 @@
+import pssunit_pkg::*;
+import wb_dma_types_pkg::*;
+
+// Lane S3, register-fake column: the fake has no DMA behind it, so a script
+// makes each channel's first status read report DONE.
+extend component wb_dma_s3_fx_c {
+
+    action done_script_a {
+        exec body {
+            status_sequence("dma.ch[0].regs.csr", "done", 1);
+            status_sequence("dma.ch[1].regs.csr", "done", 1);
+        }
+    }
+
+    @pssunit_pkg::tag {.name = "fake"}
+    action par_xfer_fake_a : test_a {
+        activity {
+            do done_script_a;
+            do wb_dma_c::par_xfer_a;
+        }
+    }
+}

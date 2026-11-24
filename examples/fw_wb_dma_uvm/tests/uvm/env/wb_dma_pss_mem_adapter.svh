@@ -78,6 +78,18 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
                 if (impl != "vm")
                     `uvm_fatal("PSSVM", "+pss_impl=native needs the native build (uvm.tests-native)")
                 pssvm_set_default_engine(pssvm_engine_hif::create(img, "", "fake"));
+                // `+pssvm_trace=DIR`: the whole run's events (`cov` samples
+                // too) go to DIR/<UVM_TESTNAME>.ndjson, for `pssc cov
+                // from-trace` (cov_merge.sh).
+                begin
+                    string dir, name, f;
+                    if ($value$plusargs("pssvm_trace=%s", dir)) begin
+                        if (!$value$plusargs("UVM_TESTNAME=%s", name)) name = "sim";
+                        f = pssvm_default_engine().trace(dir, name);
+                        if (f == "") `uvm_error("PSSVM", {"+pssvm_trace: ", pssvm_default_engine().error(0)})
+                        else `uvm_info("PSSVM", {"PSSVM-TRACE: ", f}, UVM_LOW)
+                    end
+                end
 `endif
             end
         end

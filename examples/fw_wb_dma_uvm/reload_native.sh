@@ -24,7 +24,7 @@ REGS=$B/rundir/fw-wb-dma.reg-model-pss/wb_dma_regs_pkg.pss
 # the "fix": a copy of the model with a changed source (line numbers kept)
 cp -r "$B/src/pss" "$T/pss"
 echo "// fixed" >> "$T/pss/wb_dma_ch_c/functions/configure_channel.pss"
-(cd "$T" && PSSC_NO_DAEMON=1 "$PY" -m pssc build "$REGS" $(find pss -name '*.pss' | sort) \
+(cd "$T" && PSSC_NO_DAEMON=1 "$PY" -m pssc build "$REGS" pss/wb_dma_cfg_pkg.pss $(find pss -name '*.pss' ! -name wb_dma_cfg_pkg.pss | sort) \
     --root wb_dma_c --api --image "$T/fixed.zbc" --native) > "$T/build.log" 2>&1 \
     || fail "build (see $T/build.log)"
 

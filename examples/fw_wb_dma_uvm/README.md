@@ -62,6 +62,41 @@ test both ways and checks that both make the same accesses at the same times;
 logs go to `rundir/vm_cmp/`. `VM_CMP_TIMEOUT` (seconds, default 300) bounds
 each run. All 14 tests match.
 
+`./trace_cmp.py [--seed N] [tlm|wb|rtl ...]` runs the two-channel copy scenario
+`wb_dma_c::par_xfer_a` on the register fake, the PSS mock and a Python model
+of the DMA (`tests/pss`, `pssc test --trace`; the model is `wb_dma_model.py`,
+run alone with `pssc test @model.f . --platform py:wb_dma_model:WbDmaModel -m model`
+from `tests/pss`) and in the bench (`wb_dma_par_xfer_test`, `+pss_bus_log`),
+and checks every column makes the same accesses per channel: register order,
+status polls collapsed to one read (their count differs), and the values the
+scenario fixes (masks, address windows, the enable write). One seed draws
+different values standalone and in the bench, so values are not compared.
+Run `dfm run uvm.tests-vm --tests par_xfer` first; logs go to `rundir/trace_cmp/`.
+
+`./cov_merge.py [--seeds N] [tlm|wb|rtl ...]` collects the coverage of
+`transfer_single_a`'s covergroup `cfg_cg` (the channel configuration) on all
+four platforms and merges it into `rundir/cov_merge/wb_dma.cdb`: `pssc test
+--cov` on the fake and mock (`fake.cdb`) and on the Python model
+(`model.cdb`); in the bench, `wb_dma_par_xfer_test` once per image and seed
+with `+pssvm_trace=DIR` (pyvm images: the whole run's events, coverage
+samples too, go to `DIR/<UVM_TESTNAME>.ndjson`), binned by `pssc cov
+from-trace` (`sim.cdb`); then `pssc cov merge`. It prints cfg_cg's samples
+per database and the merged bins, and fails when one has none. Run `dfm run
+uvm.tests-vm --tests par_xfer` first.
+
+A bench error names the PSS action behind it: `wb_dma_par_xfer_err_test`
+(`dfm run uvm.tests-vm --tests par_xfer_err`) installs
+`pssvm_uvm_pkg::pssvm_report_catcher`, raises one `uvm_error` on channel 1's
+CSR write, and the engine logs which action run it blames:
+
+    PSSVM: uvm error PARXFER_ERR: action wb_dma_ch_c::transfer_single_a pss#par_xfer_a#0.#2#0 (tag,temporal); in flight: ...
+
+The test expects that error (it turns it into UVM_INFO after forwarding) and
+checks the engine counted it.
+
+The tutorial `docs/first-scenario-in-simulation.md` walks through this scenario
+on every platform.
+
 `dfm run uvm.tests-vm` runs the regression's 14 cases in pyvm (`-D images=`
 subsets it as for `tests`); `dfm run tests` stays on the generated model. The
 image comes from task `pss.op-model-vm-img` (`src/pss/pssvm_gen.py`

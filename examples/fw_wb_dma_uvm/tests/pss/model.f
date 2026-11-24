@@ -1,0 +1,36 @@
+# Lane S3 standalone: the bench's model (src/pss), the register package from the
+# op_model snapshot (the bench generates its own from src/rdl), and the tests here.
+target_cfg.pss
+../../../op_model/pss/wb_dma_regs_pkg.pss
+../../src/pss/wb_dma_cfg_pkg.pss
+../../src/pss/wb_dma_types_pkg.pss
+../../src/pss/wb_dma_ch_c.pss
+../../src/pss/wb_dma_ch_c/functions/blocking_ops.pss
+../../src/pss/wb_dma_ch_c/functions/check_completion.pss
+../../src/pss/wb_dma_ch_c/functions/configure_channel.pss
+../../src/pss/wb_dma_ch_c/functions/probe_status.pss
+../../src/pss/wb_dma_ch_c/functions/set_auto_restart.pss
+../../src/pss/wb_dma_ch_c/functions/set_software_pointer.pss
+../../src/pss/wb_dma_ch_c/functions/stop_channel_start.pss
+../../src/pss/wb_dma_ch_c/functions/transfer_list_start.pss
+../../src/pss/wb_dma_ch_c/functions/transfer_single_start.pss
+../../src/pss/wb_dma_ch_c/functions/wait_hint.pss
+../../src/pss/wb_dma_ch_c/actions/blocking_ops_a.pss
+../../src/pss/wb_dma_ch_c/actions/set_auto_restart_a.pss
+../../src/pss/wb_dma_ch_c/actions/set_software_pointer_a.pss
+../../src/pss/wb_dma_c.pss
+../../src/pss/wb_dma_c/functions/configure_interrupt_routing.pss
+../../src/pss/wb_dma_c/functions/notify_irq.pss
+../../src/pss/wb_dma_c/functions/pause_engine.pss
+../../src/pss/wb_dma_c/functions/read_descriptor_residual.pss
+../../src/pss/wb_dma_c/functions/write_descriptor.pss
+../../src/pss/wb_dma_c/actions/configure_interrupt_routing_a.pss
+../../src/pss/wb_dma_c/actions/par_xfer_a.pss
+../../src/pss-env/wb_dma_mem_map.pss
+../../src/pss-env/wb_dma_claimed_xfer.pss
+wb_dma_s3_fx_c.pss
+par_xfer_fake_a.pss
+wb_dma_mock_c.pss
+par_xfer_mock_a.pss
+par_xfer_model_a.pss
+par_xfer_claimed_a.pss

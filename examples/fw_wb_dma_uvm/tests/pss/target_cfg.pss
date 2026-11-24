@@ -1,0 +1,7 @@
+// Standalone profile for lane S3: a solver for the scenario's rand fields, and
+// no interrupt to wait on, so wait_hint() spins (src/pss/wb_dma_cfg_pkg.pss).
+package target_cfg_pkg {
+    static const int  TARGET_CFG_VERSION  = 2;
+    static const bool HAVE_EVENT_WAIT     = false;
+    static const bool HAVE_RUNTIME_SOLVER = true;
+}

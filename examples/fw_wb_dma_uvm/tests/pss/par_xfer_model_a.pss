@@ -1,0 +1,14 @@
+import pssunit_pkg::*;
+import wb_dma_types_pkg::*;
+
+// Lane S3, Python-model column: the same scenario, with no script; the model
+// (wb_dma_model.py, --platform py:wb_dma_model:WbDmaModel -m model) runs each
+// copy. Tag "fake": the tests for --platform fake.
+extend component wb_dma_s3_fx_c {
+    @pssunit_pkg::tag {.name = "model"}
+    action par_xfer_model_a : test_a {
+        activity {
+            do wb_dma_c::par_xfer_a;
+        }
+    }
+}

@@ -1,0 +1,33 @@
+import pssunit_pkg::*;
+import wb_dma_types_pkg::*;
+
+// pssc-debug (M7 gate): the two-channel copy with buffers claimed from the
+// bench's memory map (../../src/pss-env), on the fake, mock and model columns.
+// The model's back door (wb_dma_model.py ``mem_poke``) is also its sanitizer:
+// it fails a run whose buffers overlap one an earlier copy wrote.
+extend component wb_dma_s3_fx_c {
+
+    @pssunit_pkg::tag {.name = "fake"}
+    action par_xfer_claimed_fake_a : test_a {
+        activity {
+            do done_script_a;
+            do wb_dma_c::par_xfer_claimed_a;
+        }
+    }
+
+    @pssunit_pkg::tag {.name = "model"}
+    action par_xfer_claimed_model_a : test_a {
+        activity {
+            do wb_dma_c::par_xfer_claimed_a;
+        }
+    }
+}
+
+extend component wb_dma_s3_mock_fx_c {
+    @pssunit_pkg::tag {.name = "fake"}
+    action par_xfer_claimed_mock_a : test_a {
+        activity {
+            do wb_dma_c::par_xfer_claimed_a;
+        }
+    }
+}

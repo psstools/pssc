@@ -1,0 +1,178 @@
+import addr_reg_pkg::*;
+import pssunit_pkg::*;
+import std_pkg::*;
+import wb_dma_cfg_pkg::*;
+import wb_dma_types_pkg::*;
+
+// pssc-debug (F7.6e): transfers whose buffers are claimed from the bench's
+// memory map (wb_dma_mem_map.pss) instead of hand-placed windows.
+//
+// Environment PSS like the map itself: claims need the address space, which
+// only the pyvm image has, and the C engine refuses claims until M14 -- so the
+// native image keeps the hand-placed ``wb_dma_c::par_xfer_a``.
+
+extend component wb_dma_ch_c {
+
+  compile if (wb_dma_cfg_pkg::HAS_SOLVER) {
+
+    // One linear software copy between two claimed buffers.
+    //
+    // Each buffer is a claim in the RAM its side of the transfer reaches
+    // (``trait.port`` == ``cfg.src_if``/``cfg.dst_if``).
+    // The allocator places claims after the solve, so the body takes the
+    // addresses from the claims, fills the source through the back door
+    // (``mem_poke``) and then runs the transfer.
+    //
+    // :exec body: places cfg on the claims, preloads the source, transfers
+    action claimed_xfer_a {
+        rand wb_dma_ch_cfg_s                                cfg;
+        rand transparent_addr_claim_s<wb_dma_mem_trait_s>   src_buf;
+        rand transparent_addr_claim_s<wb_dma_mem_trait_s>   dst_buf;
+        rand bit[16]                                        seed;
+
+        // Each claim is exactly the copy: ``cfg.tot_sz`` words.
+        constraint {
+            cfg.tot_sz <= 64;
+            src_buf.size == cfg.tot_sz * 4;
+            dst_buf.size == cfg.tot_sz * 4;
+            src_buf.alignment == 4;
+            dst_buf.alignment == 4;
+            (cfg.src_if == WB_DMA_IF0) -> (src_buf.trait.port == 0);
+            (cfg.src_if == WB_DMA_IF1) -> (src_buf.trait.port == 1);
+            (cfg.dst_if == WB_DMA_IF0) -> (dst_buf.trait.port == 0);
+            (cfg.dst_if == WB_DMA_IF1) -> (dst_buf.trait.port == 1);
+        }
+
+        exec body {
+            wb_dma_status_e status;
+
+            cfg.src = addr_value(make_handle_from_claim(src_buf));
+            cfg.dst = addr_value(make_handle_from_claim(dst_buf));
+            repeat (i : cfg.tot_sz) {
+                mem_poke(cfg.src + 4*i, (seed << 16) | i, 4);
+            }
+            status = comp.transfer_single(cfg);
+            if (status == WB_DMA_ERROR) {
+                message(LOW, "wb_dma: claimed_xfer completed with ERROR");
+            }
+        }
+    }
+  }
+}
+
+extend component wb_dma_c {
+
+  compile if (wb_dma_cfg_pkg::HAS_SOLVER) {
+
+    // par_xfer_a with claimed buffers: two channels copy at once, and the
+    // claims' lifetimes keep the parallel branches' buffers apart. Channel 0
+    // copies RAM m0 -> m1 and channel 1 m1 -> m0, so both RAMs hold claims.
+    //
+    // :exec body: none; routes the interrupts, then the two transfers
+    action par_xfer_claimed_a {
+        activity {
+            do configure_interrupt_routing_a;
+            parallel {
+                do wb_dma_ch_c::claimed_xfer_a with {
+                    comp == this.comp.ch[0];
+                    cfg.tot_sz <= 64;
+                    cfg.src_if == WB_DMA_IF0;
+                    cfg.dst_if == WB_DMA_IF1;
+                };
+                do wb_dma_ch_c::claimed_xfer_a with {
+                    comp == this.comp.ch[1];
+                    cfg.tot_sz <= 64;
+                    cfg.src_if == WB_DMA_IF1;
+                    cfg.dst_if == WB_DMA_IF0;
+                };
+            }
+        }
+    }
+  }
+}
+
+extend component wb_dma_c {
+
+  compile if (wb_dma_cfg_pkg::HAS_SOLVER) {
+
+    // pssc-debug (F7.6e3): a two-descriptor list, its descriptors and buffers
+    // all claimed. The descriptors sit in RAM m0 (the RTL fetches descriptors
+    // from interface 0); the list copies src_buf (m0) to dst_buf (m1) in two
+    // pieces of n0 and n1 words. The bench's RTL is built without external
+    // descriptors (chN_conf ED = 0) and the reference model fetches none, so
+    // the list is only written, through ``write_descriptor()``'s write32s,
+    // and the bench reads it back (wb_dma_par_xfer_seq ``check_descs``).
+    action claimed_desc_list_a {
+        rand transparent_addr_claim_s<wb_dma_mem_trait_s>   descs;
+        rand transparent_addr_claim_s<wb_dma_mem_trait_s>   src_buf;
+        rand transparent_addr_claim_s<wb_dma_mem_trait_s>   dst_buf;
+        rand bit[16]                                        n0;
+        rand bit[16]                                        n1;
+
+        constraint {
+            n0 > 0; n0 <= 32;
+            n1 > 0; n1 <= 32;
+            descs.size == 2 * WB_DMA_DESC_BYTES;
+            descs.alignment == 16;
+            descs.trait.port == 0;
+            src_buf.size == (n0 + n1) * 4;
+            src_buf.alignment == 4;
+            src_buf.trait.port == 0;
+            dst_buf.size == (n0 + n1) * 4;
+            dst_buf.alignment == 4;
+            dst_buf.trait.port == 1;
+        }
+
+        exec body {
+            addr_handle_t   head;
+            addr_handle_t   second;
+            addr_handle_t   none;
+            wb_dma_desc_s   d;
+            bit[32]         src;
+            bit[32]         dst;
+
+            src  = (bit[32])addr_value(make_handle_from_claim(src_buf));
+            dst  = (bit[32])addr_value(make_handle_from_claim(dst_buf));
+            head = make_handle_from_claim(descs);
+
+            d.csr.tot_sz  = (bit[12])n0;
+            d.csr.src_sel = 0;
+            d.csr.dst_sel = 1;
+            d.csr.inc_src = 1;
+            d.csr.inc_dst = 1;
+            d.csr.eol     = 0;
+            d.adr0        = src;
+            d.adr1        = dst;
+            second = comp.write_descriptor(head, none, d);
+
+            d.csr.tot_sz  = (bit[12])n1;
+            d.csr.eol     = 1;
+            d.adr0        = src + 4 * (bit[32])n0;
+            d.adr1        = dst + 4 * (bit[32])n0;
+            (void)comp.write_descriptor(second, head, d);
+        }
+    }
+
+    // Claimed copies on channels 0 (m0 -> m1) and 1 (m1 -> m0) beside a
+    // claimed descriptor list: all three run in parallel, so none of their
+    // seven claims may overlap.
+    action desc_claimed_a {
+        activity {
+            do configure_interrupt_routing_a;
+            parallel {
+                do wb_dma_ch_c::claimed_xfer_a with {
+                    comp == this.comp.ch[0];
+                    cfg.src_if == WB_DMA_IF0;
+                    cfg.dst_if == WB_DMA_IF1;
+                };
+                do wb_dma_ch_c::claimed_xfer_a with {
+                    comp == this.comp.ch[1];
+                    cfg.src_if == WB_DMA_IF1;
+                    cfg.dst_if == WB_DMA_IF0;
+                };
+                do claimed_desc_list_a;
+            }
+        }
+    }
+  }
+}

@@ -13,7 +13,9 @@ Output, in compile order: `pssvm_pkg.sv` (copied from pssc; pure SV unless
 With `dpi` on (the default), the image can also start the VM: pyhdl-if's
 `pyhdl_if.sv` and DPI library (from the `hdl_if` of the Python running
 dv-flow) come first, and the shim's `pssvm_hif_api_pkg.sv` /
-`pssvm_hif_pkg.sv` follow `pssvm_pkg.sv`. `PSSVM_DPI` stays undefined: it
+`pssvm_hif_pkg.sv` follow `pssvm_pkg.sv`. `pssvm_uvm_pkg.sv` (the report
+catcher that forwards uvm_error to the engine) comes after those: the env
+compiles UVM first. `PSSVM_DPI` stays undefined: it
 selects the native C engine, which the pyhdl-if one does not need (and whose
 open-array import Verilator 5.052 cannot compile).
 
@@ -75,7 +77,8 @@ async def OpModelSvVm(ctxt, input):
     for f in srcs:
         with open(f, "rb") as fp:
             h.update(fp.read())
-    pssvm_sv = os.path.join(root, "src/pssc/share/sv/pssvm/pssvm_pkg.sv")
+    pssvm_sv = os.path.join(
+        root, "packages/zuspec-be-bc/src/zuspec/be/bc/share/sv/pssvm_pkg.sv")
     with open(pssvm_sv, "rb") as fp:
         h.update(fp.read())
 
@@ -84,6 +87,7 @@ async def OpModelSvVm(ctxt, input):
     h.update(b"dpi" if dpi else b"")
     h.update(b"native" if native else b"")
     hif = ["pssvm_hif_api_pkg.sv", "pssvm_hif_pkg.sv"] if dpi else []
+    hif.append("pssvm_uvm_pkg.sv")
     for f in hif:
         with open(os.path.join(os.path.dirname(pssvm_sv), f), "rb") as fp:
             h.update(fp.read())
@@ -179,3 +183,34 @@ async def PssvmImage(ctxt, input):
         return TaskDataResult(status=1, changed=True)
     return TaskDataResult(status=0, changed=True, output=out,
                           memento={"sig": sig})
+
+
+async def Check(ctxt, input):
+    """The bench's "does it still link" gate, run by THIS repo's pssc
+    (`pssc parse`) in place of the fw-wb-dma packages' `pssc.Check`, whose
+    older front end rejects syntax the model now uses (`do X with { ...
+    this.comp ... }`). Emits nothing; the task passes its inputs through."""
+    from dv_flow.mgr import TaskDataResult
+    root = os.environ.get("PSSC_ROOT")
+    py = os.environ.get("PSSC_PYTHON")
+    if not root or not py:
+        print("pssvm_gen: PSSC_ROOT/PSSC_PYTHON unset (source env.sh)")
+        return TaskDataResult(status=1, changed=True)
+    rundir = input.rundir
+    os.makedirs(rundir, exist_ok=True)
+    srcs = _sources(input)
+    if not srcs:
+        print("pssvm_gen.Check: no pssSource inputs")
+        return TaskDataResult(status=1, changed=True)
+    env = dict(os.environ, PSSC_NO_DAEMON="1",
+               PYTHONPATH=os.path.join(root, "src"))
+    log = os.path.join(rundir, "pssc_parse.log")
+    with open(log, "w") as logf:
+        proc = await asyncio.create_subprocess_exec(
+            py, "-m", "pssc", "parse", "-q", *srcs, cwd=rundir, env=env,
+            stdout=logf, stderr=asyncio.subprocess.STDOUT)
+        rc = await proc.wait()
+    if rc != 0:
+        print("pssvm_gen: pssc parse failed; see %s" % log)
+        return TaskDataResult(status=1, changed=True)
+    return TaskDataResult(status=0, changed=True)

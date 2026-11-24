@@ -76,6 +76,25 @@ class wb_dma_comparator extends uvm_scoreboard;
         sink_ref = new(this, 1'b1);
     endfunction
 
+    // pssc-debug (M8d4b): under +wb_dma_fuzz the reference's memory waits
+    // differ from the DUT's, so a test that ends on the DUT's completions may
+    // end before the reference finishes. Hold the run phase until the reference
+    // has seen as many done/err interrupts as the DUT (or 1 ms more).
+    function void phase_ready_to_end(uvm_phase phase);
+        if (phase.get_name() != "run" || !m_enable || ref_model == null) return;
+        if (ref_caught_up()) return;
+        phase.raise_objection(this, "reference model catching up");
+        fork begin
+            for (int i = 0; i < 100000 && !ref_caught_up(); i++) #10ns;
+            phase.drop_objection(this, "reference model caught up");
+        end join_none
+    endfunction
+
+    local function bit ref_caught_up();
+        return ref_model.irqc.n_done + ref_model.irqc.n_err >=
+               dut_model.irqc.n_done + dut_model.irqc.n_err;
+    endfunction
+
     local function string key(wb_dma_xact x);
         return m_key_channel ? $sformatf("%0d.%0d.%0d", x.channel, x.port, x.we)
                              : $sformatf("%0d.%0d", x.port, x.we);

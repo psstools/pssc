@@ -232,6 +232,25 @@ fragment:
         - { name: arb,     testname: wb_dma_arb_test,     plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
         - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
         - { name: err,     testname: wb_dma_err_test,     plusargs: [CMP_BY_CHANNEL] }
+        # pssc-debug (F2.9c): the PSS scenario wb_dma_c::par_xfer_a; needs the engine
+        - { name: par_xfer, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
+        # pssc-debug (M8d4b): par_xfer under seeded memory wait states
+        # (+wb_dma_fuzz=<seed>:<lo>:<hi> ns, wb_dma_mem.svh); same checks must pass
+        - { name: par_xfer_fz1, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, "wb_dma_fuzz=1:0:40"] }
+        - { name: par_xfer_fz2, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, "wb_dma_fuzz=2:0:40"] }
+        - { name: par_xfer_fz3, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, "wb_dma_fuzz=3:0:40"] }
+        # pssc-debug (F2.10c): a uvm_error raised inside the action names it (PSSVM: line)
+        - { name: par_xfer_err, testname: wb_dma_par_xfer_err_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
+        # pssc-debug (F7.6e): par_xfer with buffers claimed from the memory map
+        # (wb_dma_c::par_xfer_claimed_a, src/pss-env); pyvm only (C refuses claims)
+        - { name: par_xfer_claim, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_CLAIMED] }
+        - { name: desc_claim,     testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_DESC] }
+        # pssc-debug (M9b1c): the transfers' source fills are inferred
+        # (wb_dma_c::par_xfer_infer_a, src/pss-env); pyvm only (C infers nothing)
+        - { name: par_xfer_infer, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_INFER] }
+        # pssc-debug (F7.7b): a corrupted claimed destination is blamed on the copy
+        # whose claim held it (PSSVM-EXPECT line, checked by pssvm_case.py)
+        - { name: par_xfer_corrupt, testname: wb_dma_par_xfer_corrupt_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_CLAIMED] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}-vm"
       uses: hdlsim.vlt.SimUVMCase

@@ -1,0 +1,38 @@
+import wb_dma_cfg_pkg::*;
+import wb_dma_types_pkg::*;
+
+extend component wb_dma_c {
+
+  compile if (wb_dma_cfg_pkg::HAS_SOLVER) {
+
+    // Two channels copy at once: the WB DMA scenario of lane S3.
+    //
+    // Each channel gets a random linear software copy of 1..64 words inside
+    // its own window of the bench's 32 KiB memories -- sources at
+    // 0x0000 + 0x1000*n, destinations at 0x4000 + 0x1000*n -- so the two
+    // transfers never overlap and RTL, the mocks and the fakes see the same
+    // bus accesses whatever the seed.
+    //
+    // :exec body: none; the activity routes the interrupts, then runs the
+    //             two transfers in parallel
+    action par_xfer_a {
+        activity {
+            do configure_interrupt_routing_a;
+            parallel {
+                do wb_dma_ch_c::transfer_single_a with {
+                    comp == this.comp.ch[0];
+                    cfg.tot_sz <= 64;
+                    cfg.src >= 0x0000; cfg.src < 0x0f00; cfg.src % 4 == 0;
+                    cfg.dst >= 0x4000; cfg.dst < 0x4f00; cfg.dst % 4 == 0;
+                };
+                do wb_dma_ch_c::transfer_single_a with {
+                    comp == this.comp.ch[1];
+                    cfg.tot_sz <= 64;
+                    cfg.src >= 0x1000; cfg.src < 0x1f00; cfg.src % 4 == 0;
+                    cfg.dst >= 0x5000; cfg.dst < 0x5f00; cfg.dst % 4 == 0;
+                };
+            }
+        }
+    }
+  }
+}
