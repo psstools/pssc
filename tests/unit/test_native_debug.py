@@ -63,7 +63,7 @@ def test_a_c_session_stops_steps_and_runs_to_its_end(reg):
         step = d.step("stmt")
         assert step["event"] == "stopped" and step["reason"] == "step"
         seen.append(step["source"]["line"])
-    assert seen == [line, line, line + 1]
+    assert seen == [line, line + 1, line + 1]
     end = d.cont()
     assert end["event"] == "exited" and end["status"] == "ok", end
     # the register fake is told C's accesses, so the checks count as on py

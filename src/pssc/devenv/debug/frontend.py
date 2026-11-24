@@ -30,6 +30,15 @@ from .watches import WatchSet, learn_bases
 FILTERED = ("breakpoint", "watch")
 
 
+def thread_name(t: dict) -> str:
+    """A thread's display name: its coroutine, and for an inferred action
+    run the action it was inferred for (M9b1a, ``inferred_for``)."""
+    name = t.get("name") or f"thread {t['id']}"
+    if t.get("inferred_for"):
+        name += f" (inferred for {t['inferred_for']})"
+    return name
+
+
 class DebugError(Exception):
     pass
 

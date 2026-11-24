@@ -93,10 +93,18 @@ def test_build_writes_a_debug_image(suite, capsys):
     img = meta[build_cmd.IMAGE]
     assert img["root"] == "s_f" and img["schema"] == build_cmd.SCHEMA
     assert "access-rule" in img["allows"]["s_f::t_rd"]
-    regs = meta[build_cmd.REGISTERS]
-    (reg,) = regs["registers"].values()
+    # the register map is the REGMAP section; checks and hooks are META
+    # JSON, rebuilt by ``read``, and not in the pyvm pickle (F1.8)
+    (reg,) = model.registers.values()
     assert reg["width"] == 32
+    regs = meta[build_cmd.REGISTERS]
+    assert "registers" not in regs
     assert any(c["kind"] == "check_eq" for c in regs["checks"].values())
+    (site,) = [c for c in model.checks.values() if c.kind == "check_eq"]
+    assert site.operands and site.operands[0].text
+    assert model.hooks == []
+    pickled = build_cmd._side_channels(model)
+    assert not {"checks", "hooks", "registers", "components"} & set(pickled)
 
 
 def test_build_is_reproducible_and_no_sources_drops_them(suite, capsys):
@@ -230,3 +238,20 @@ def test_pssc_test_image_refuses_what_needs_sources(mixed_image, capsys, argv):
 
 def test_pssc_test_image_missing_file(tmp_path, capsys):
     assert _test("--image", str(tmp_path / "none.zbc")) == 2
+
+
+def test_checks_and_hooks_round_trip_through_meta():
+    """F1.8: the ``pssc.registers`` document rebuilds what the lowering set."""
+    from pssc.testing.check_rewrite import CheckSite, CheckTable, Operand
+    from pssc.testing.hooks import Hook
+
+    checks = CheckTable({3: CheckSite(3, "check_eq", "a.pss", 4, 5, "check_eq(x, 1)",
+                                      op="==", operands=[Operand("x", 9)],
+                                      strings=["r", "f"])})
+    hooks = [Hook("write", "m", "m_c::on_w", reg="ctl", rids=frozenset({2, 1}),
+                  field="en", src="a.pss:1:1", entry="m_c::on_w"),
+             Hook("event", "m", "m_c::on_e", name="go")]
+    doc = json.loads(build_cmd._dump({"hooks": hooks, "checks": checks}))
+    got_checks, got_hooks = build_cmd._checks_hooks(doc)
+    assert got_checks == checks and isinstance(got_checks, CheckTable)
+    assert got_hooks == hooks

@@ -223,7 +223,7 @@ def _cmd_dbg(args: argparse.Namespace) -> int:
     if c == "threads":
         ts = d.threads()
         return _out(args, {"session": live.id, "threads": ts},
-                    lambda doc: [f"{t['id']}  {t.get('name', '')}" for t in ts])
+                    lambda doc: [f"{t['id']}  {_thread_name(t)}" for t in ts])
     if c == "locals":
         scopes = [{"name": s["name"], "variables": _expand(d, s["ref"])}
                   for s in d.scopes(args.frame)
@@ -286,6 +286,11 @@ def _stop(args, live, rec: Dict[str, Any]) -> int:
         if live.error is not None:
             doc["error"] = str(live.error)
     return _out(args, doc, lambda doc: _text_stop(doc, live))
+
+
+def _thread_name(t) -> str:
+    from .debug.frontend import thread_name
+    return thread_name(t)
 
 
 def _out(args, doc, text) -> int:

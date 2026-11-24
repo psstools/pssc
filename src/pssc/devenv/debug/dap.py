@@ -17,7 +17,7 @@ import os
 import threading
 from typing import Any, BinaryIO, Callable, Dict, List, Optional
 
-from .frontend import DebugError
+from .frontend import DebugError, thread_name
 from .watches import resolve
 from .sessions import REGISTRY, Live, Registry
 
@@ -456,7 +456,7 @@ class Connection:
     def on_threads(self, args):
         live = self._live()
         try:
-            self._threads = [{"id": t["id"], "name": t.get("name") or f"thread {t['id']}"}
+            self._threads = [{"id": t["id"], "name": thread_name(t)}
                              for t in live.debug.threads()]
         except DebugError:
             pass                            # running or ended: the last ones seen

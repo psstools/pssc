@@ -79,8 +79,7 @@ def test_reverse_continue_goes_to_the_last_user_stop_before_here(live):
     assert ra["source"]["line"] == a
     rb = d.cont()
     assert rb["source"]["line"] == b
-    d.step("into")
-    d.step("into")
+    d.step("into")      # the check's temporary; its capture is next
     rec = d.reverse()
     assert rec["reason"] == "breakpoint" and rec["breakpoints"] == [bps[1]["id"]]
     assert (rec["source"]["line"], rec["tick"]) == (b, rb["tick"])

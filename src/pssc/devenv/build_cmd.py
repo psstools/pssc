@@ -11,8 +11,8 @@ the bytecode to list and run the tests rides in the image's ``META`` section
   ``pssc test --collect-only --json`` prints it);
 - ``pssc.image``: the root, its set-up / tear-down / interrupt-handler
   symbols and the ``@pssunit_pkg::allow`` table;
-- ``pssc.registers``: the register map and field semantics (reg-id ->
-  register), the mock hooks and the check sites;
+- ``pssc.registers``: the mock hooks and the check sites, which :func:`read`
+  rebuilds (the register map itself is the image's REGMAP section);
 - ``pssc.pyvm``: what pyvm needs to run the image that has no be-bc
   encoding yet (solve problems, activation and component tables, the
   per-coroutine debug tables, the register objects) and the test items,
@@ -45,7 +45,11 @@ REGISTERS = "pssc.registers"
 PYVM = "pssc.pyvm"
 PYVM_SCHEMA = "pssc.pyvm/1"
 #: ``ZbcModel`` side channels the image's sections already carry
-_SERIALIZED = ("entries", "sources", "meta")
+#: (ENTRY, SRC, META, LAYOUT, REGMAP, IMPORT, IDENT)
+_SERIALIZED = ("entries", "sources", "meta", "obj_layouts", "components",
+               "registers", "import_names", "api_hash", "generation")
+#: side channels the ``pssc.registers`` document carries
+_IN_META = ("checks", "hooks")
 
 
 class BuildError(Exception):
@@ -121,8 +125,6 @@ def build(coll, root: Optional[str] = None, generation: int = 0,
             "allows": getattr(model, "allows", {}) or {},
         }),
         REGISTERS: _dump({
-            "registers": {str(k): v for k, v in
-                          (getattr(model, "registers", None) or {}).items()},
             "hooks": list(getattr(model, "hooks", None) or []),
             "checks": {str(k): v for k, v in
                        (getattr(model, "checks", None) or {}).items()},
@@ -213,7 +215,8 @@ def _side_channels(model) -> Dict[str, Any]:
     names = {f.name for f in dc.fields(model)}
     out = {f.name: getattr(model, f.name) for f in dc.fields(model)
            if not f.compare and f.name not in _SERIALIZED}
-    out.update({k: v for k, v in vars(model).items() if k not in names})
+    out.update({k: v for k, v in vars(model).items()
+                if k not in names and k not in _IN_META})
     out["coros"] = [{f.name: getattr(c, f.name) for f in dc.fields(c)
                      if not f.compare} for c in model.coros]
     return out
@@ -259,7 +262,24 @@ def read(path: str):
     meta = {k: json.loads(v) for k, v in model.meta.items() if k != NATIVE}
     if PYVM in meta:
         meta[PYVM] = _restore(model, meta[PYVM])
+    if REGISTERS in meta:
+        model.checks, model.hooks = _checks_hooks(meta[REGISTERS])
     return model, meta
+
+
+def _checks_hooks(doc: Dict[str, Any]):
+    """``(checks, hooks)`` of a ``pssc.registers`` document, as
+    ``bc_session.lower`` set them: a ``CheckTable`` and ``Hook`` list."""
+    from pssc.testing.check_rewrite import CheckSite, CheckTable, Operand
+    from pssc.testing.hooks import Hook
+
+    checks = CheckTable()
+    for k, c in (doc.get("checks") or {}).items():
+        c = dict(c, operands=[Operand(**o) for o in c.get("operands") or []])
+        checks[int(k)] = CheckSite(**c)
+    hooks = [Hook(**dict(h, rids=frozenset(h.get("rids") or ())))
+             for h in doc.get("hooks") or []]
+    return checks, hooks
 
 
 def load(path: str):

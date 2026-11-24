@@ -204,3 +204,108 @@ def test_channels_from_chan_events(tmp_path):
     [ch] = v._chans()
     assert ch["name"] == "ch" and ch["value"] == "1 queued, last put 7"
     assert _by_name(v.variables(ch["ref"]))["queued"]["int"] == 1
+
+
+HEAP = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+component h_f : fixture_c {
+    list<int> cl;
+    string cn;
+    int ci;
+    action h_a {
+        list<int> al;
+        exec body {
+            al.push_back(9);
+            message(LOW, "act");
+        }
+    }
+    @pssunit_pkg::test
+    function void t_heap() {
+        list<int> l;
+        map<int, string> m;
+        set<int> s;
+        list<list<int>> ll;
+        map<string, int> e;
+        string t;
+        l.push_back(3); l.push_back(4);
+        m[1] = "one"; m[2] = "two";
+        s.insert(7);
+        ll.push_back(l);
+        t = "hi";
+        cl.push_back(5); cl.push_back(6);
+        cn = "comp";
+        ci = -3;
+        message(LOW, "done");
+    }
+}
+"""
+
+
+def test_locals_show_list_map_set_and_string_contents(tmp_path):
+    from zuspec.be.bc.interp.debug import Stub
+
+    p = tmp_path / "h.pss"
+    p.write_text(HEAP)
+    ctx = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "h_f", functions=["*"], debug=True)
+    entry = m.entries["h_f::t_heap"]
+    pc = m.coros[entry.coro].stmts[-1][0]         # the message statement
+    s = pv.Session(m, platform=pv.RegisterFake())
+    top = s.construct()
+    stub = Stub(s.vm, run=lambda: s.call(top, "t_heap"))
+    assert stub.request({"cmd": "attach", "args": {"version": 1}})["ok"]
+    assert stub.request({"cmd": "set_pc_breaks", "args": {"breaks": [
+        {"id": 1, "coro": entry.coro, "pc": pc}]}})["ok"]
+    assert stub.request({"cmd": "continue"})["ok"]
+    ev = stub.next_event()
+    assert ev["body"]["reason"] == "breakpoint", ev
+    v = Variables(stub)
+    locs = _by_name(v.variables(_scope(v, ev["body"]["frame"], "Locals")))
+    assert {n: x["value"] for n, x in locs.items()} == {
+        "l": "list[2]", "m": "map[2]", "s": "set[1]", "ll": "list[1]",
+        "e": "map[0]", "t": '"hi"'}
+    assert locs["e"]["ref"] == 0 and locs["t"]["ref"] == 0
+    assert [(x["name"], x["int"]) for x in v.variables(locs["l"]["ref"])] == [
+        ("[0]", 3), ("[1]", 4)]
+    assert [(x["name"], x["value"]) for x in v.variables(locs["m"]["ref"])] == [
+        ("[1]", '"one"'), ("[2]", '"two"')]
+    assert [x["int"] for x in v.variables(locs["s"]["ref"])] == [7]
+    [inner] = v.variables(locs["ll"]["ref"])
+    assert inner["value"] == "list[2]"
+    assert [x["int"] for x in v.variables(inner["ref"])] == [3, 4]
+    rep = stub.request({"cmd": "read_heap", "args": {"handle": 999}})
+    assert rep["error"]["code"] == "bad_handle"
+    # component fields of collection/string type (read_comp sends their kinds)
+    comp = _by_name(v.variables(_scope(v, ev["body"]["frame"], "Component")))
+    assert comp["cl"]["value"] == "list[2]" and comp["cn"]["value"] == '"comp"'
+    assert [x["int"] for x in v.variables(comp["cl"]["ref"])] == [5, 6]
+    assert comp["ci"]["int"] == -3                # signed, from its slot type
+    stub.request({"cmd": "terminate"})
+
+
+def test_action_fields_show_list_contents(tmp_path):
+    from zuspec.be.bc.interp.debug import Stub
+
+    p = tmp_path / "h.pss"
+    p.write_text(HEAP)
+    ctx = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "h_f", functions=["*"], debug=True)
+    coro = m.entries["h_a"].coro
+    pc = m.coros[coro].stmts[-1][0]               # the message statement
+    s = pv.Session(m, platform=pv.RegisterFake())
+    s._new_vm()
+    stub = Stub(s.vm, s.vm.root_frame(coro, seed=0))
+    assert stub.request({"cmd": "attach", "args": {"version": 1}})["ok"]
+    assert stub.request({"cmd": "set_pc_breaks", "args": {"breaks": [
+        {"id": 1, "coro": coro, "pc": pc}]}})["ok"]
+    assert stub.request({"cmd": "continue"})["ok"]
+    ev = stub.next_event()
+    assert ev["body"]["reason"] == "breakpoint", ev
+    v = Variables(stub)
+    attrs = _by_name(v.variables(_scope(v, ev["body"]["frame"], "Action")))
+    assert attrs["al"]["value"] == "list[1]"
+    assert [x["int"] for x in v.variables(attrs["al"]["ref"])] == [9]
+    stub.request({"cmd": "terminate"})

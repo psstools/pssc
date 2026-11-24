@@ -4,13 +4,15 @@ A frame of a stopped stub has these scopes, each a list of variables:
 
 - **Locals**: the PSS locals in scope at the frame's pc (``read_frame``); a
   struct's leaves (``cfg.src``) are grouped under the struct (``cfg``). A
-  frame without debug locals shows its arguments (``arg0``...).
+  frame without debug locals shows its arguments (``arg0``...). A string
+  shows its quoted text; a list, map or set ``list[n]`` with its elements
+  as children (``[0]``, a map's ``[key]``), read with ``read_heap``.
 - **Action**: the attributes of the action the frame runs, when it runs one.
   The stub protocol has no request for them yet (``read_frame`` gives none),
   so they are read from the in-process pyvm frame's object; a stub whose
   ``read_frame`` reply carries ``attrs`` (``[Var]``) is used first.
-- **Component**: the scalar fields of the frame's component (``read_comp``),
-  named relative to it.
+- **Component**: the fields of the frame's component (``read_comp``),
+  named relative to it; a list/map/set/string field shows its contents.
 - **Registers**: every register instance under the frame's component, its
   value read through the **back door** (``backdoor_read``: no bus access, no
   watch, no read side effect) and decoded by field (``model.registers``). A
@@ -28,10 +30,13 @@ has an integer value. References last until :meth:`Variables.invalidate`
 
 from __future__ import annotations
 
+import json
 from typing import Callable, Dict, List, Mapping, Optional
 
 #: how many bus accesses the Bus scope shows by default
 BUS_N = 16
+#: local kinds whose value is a heap handle (or a string value)
+_HEAP_KINDS = ("string", "list", "map", "set", "empty")
 
 
 class ChannelLog:
@@ -72,7 +77,16 @@ def _var(name: str, v: Optional[int], ref: int = 0, hex_: bool = False) -> dict:
     return d
 
 
+def _key_text(x: dict) -> str:
+    """A map item's key as shown in its name: a string's quoted text."""
+    if x.get("key_kind") == "string":
+        return json.dumps(x["key_text"])
+    return str(x["key_value"])
+
+
 def _signed(v: int, width: int, signed: bool) -> int:
+    if signed and width:
+        v &= (1 << width) - 1           # a slot may hold it sign-extended to 64
     if signed and width and v >> (width - 1) & 1:
         return v - (1 << width)
     return v
@@ -168,8 +182,38 @@ class Variables:
         return out
 
     def _leaf(self, v: dict, name: Optional[str] = None) -> dict:
+        kind = v.get("kind")
+        if kind in _HEAP_KINDS:
+            try:
+                return self._heap_var(name or v["name"], v["value"], kind)
+            except RuntimeError:
+                pass                        # a stub with no heap: the handle
         return _var(name or v["name"], _signed(v["value"], v.get("width", 0),
                                                v.get("signed", False)))
+
+    def _heap_var(self, name: str, h: int, kind: str) -> dict:
+        """A string (its quoted text) or a list/map/set (``list[n]``; its
+        elements as children, read with the stub's ``read_heap``)."""
+        if kind == "string":
+            text = self._req("read_heap", handle=h, kind="string")["text"]
+            return {"name": name, "value": json.dumps(text), "ref": 0}
+        body = self._req("read_heap", handle=h)
+        items = body["items"]
+        shown = body["kind"] if h else kind
+        d = {"name": name, "ref": 0,
+             "value": "empty" if shown == "empty" else f"{shown}[{len(items)}]"}
+        if items:
+            d["ref"] = self._ref((lambda xs, k: lambda: [
+                self._cell(f"[{_key_text(x) if k == 'map' else i}]", x)
+                for i, x in enumerate(xs)])(items, body["kind"]))
+        return d
+
+    def _cell(self, name: str, x: dict) -> dict:
+        if x["kind"] == "string":
+            return {"name": name, "value": json.dumps(x["text"]), "ref": 0}
+        if x["kind"] == "int":
+            return _var(name, x["value"])
+        return self._heap_var(name, x["value"], x["kind"])
 
     def _locals(self, body: dict) -> List[dict]:
         locs = body.get("locals") or []
@@ -207,9 +251,33 @@ class Variables:
         if not names or obj is getattr(f, "cobj", None):
             return []
         base = getattr(f, "base", 0)
-        return [{"name": n, "value": obj.values[base + i], "width": 64,
-                 "signed": False}
-                for i, n in enumerate(names[base:]) if base + i < len(obj.values)]
+        types = self._obj_types(names)
+        out = []
+        for i, n in enumerate(names[base:]):
+            if base + i >= len(obj.values):
+                break
+            # an activation table's own slots: unnamed, or the component
+            # instance a node chose (``comp`` is a keyword, never a field)
+            if not n or n == "comp" or n.endswith(".comp"):
+                continue
+            t = types[base + i] if base + i < len(types) else {}
+            out.append({"name": n, "value": obj.values[base + i],
+                        "width": t.get("width") or 64, "signed": bool(t.get("signed")),
+                        "kind": t.get("kind") or "int"})
+        return out
+
+    def _obj_types(self, names: List[str]) -> List[dict]:
+        """The type descriptors of an action object's slots: the ENTRY
+        whose object layout (``obj``: (name, descriptor) in slot order) the
+        object's slot names start with; [] when none does."""
+        entries = getattr(getattr(getattr(self.stub, "vm", None), "model", None),
+                          "entries", None) or {}
+        for e in entries.values():
+            obj = getattr(e, "obj", None) or []
+            if obj and len(obj) <= len(names) and all(
+                    n == names[i] for i, (n, _) in enumerate(obj)):
+                return [d for _, d in obj]
+        return []
 
     def _comp(self, comp: int) -> List[dict]:
         body = self._req("read_comp", comp=comp)

@@ -137,37 +137,46 @@ Paths: be-bc = `packages/zuspec-be-bc/src/zuspec/be/bc`, rt =
   `exec_snippet`. One implementation for both engines, in process and in a
   simulation. A C snippet runner only if a snippet must run inside the
   engine.
+  **Ruled 2026-11-20: yes, as written.**
 - **D2 -- `CStub`'s future.** Make `NativeStub` a thin client of `CStub`
   (one C implementation, the sim's), after P2.
+  **Ruled 2026-11-20: yes, as written.**
 - **D3 -- `exec_snippet` in the protocol.** Optional capability; the
   adapter falls back (D1).
+  **Ruled 2026-11-20: yes, as written.**
 - **D4 -- data watches.** One command, `set_data_watch`, over storage
   spaces: `mem` (address), `comp` (component object slot), `obj` (an
   activation's action-object slot), `frame` (a frame's local or argument
   slot, ending with the frame). `set_access_watch` becomes its `mem` case.
+  **Ruled 2026-11-20: yes, as written.**
 - **D5 -- event stops.** One command, `set_event_breaks: [{id, kind,
   match}]`; `set_stop_on` stays as the filterless form.
+  **Ruled 2026-11-20: yes, as written.**
 - **D6 -- where the adapter lives.** be-bc, as `zuspec.be.bc.dap`, with a
   console entry point (`zuspec-bc-dap`, or `python -m zuspec.be.bc.dap`),
   stdio and `--port` transports. The engines stay stubs; rt-eng registers
   the C engine with the adapter (`"engine": "c"`) through an entry point,
   so be-bc does not import rt-eng.
+  **Ruled 2026-11-20: yes, be-bc `zuspec.be.bc.dap`.**
 - **D7 -- launch and attach configuration.** `launch`: `image` (a `.zbc`),
   `entry` (an export or root function), `engine` (`py`/`c`), `platform`
   (memory; `py:MOD:CLASS` as `pssc test` takes it), `seed`,
   `stopOnEntry`. `attach`: a stub socket (`host`/`port` or a path; a
   simulation's server mode publishes one). A language plugin may add keys
   (pssc: `sources`, `test`).
+  **Ruled 2026-11-20: yes, as written.**
 - **D8 -- the generic expression language.** Names (locals, arguments,
   `this` fields), member access, constant and variable indexing, integer
   and boolean literals, arithmetic, comparison, logic, casts to an image
   type -- resolved from the image's debug tables. Enough for hover, watch
   expressions and conditions in any client without a language plugin.
+  **Ruled 2026-11-20: yes, as written.**
 - **D9 -- the VS Code side.** A small generic `zuspec-bc` debug type
   (`package.json` `debuggers` contribution plus a `launch.json` snippet)
   that runs the adapter; the PSS extension (`vscode-pss-support`) adds the
   `pss` type on the same adapter with pssc's plugin. Where it lives is an
   open question (its own extension, or part of a Zuspec extension).
+  **Ruled 2026-11-20: the generic `zuspec-bc` debug type lives in vscode-pss-support.**
 
 ## Phases
 
@@ -333,7 +342,7 @@ Paths: be-bc = `packages/zuspec-be-bc/src/zuspec/be/bc`, rt =
 
 - [x] Inventory (2026-11-20); generality (stop on/watch anything) and
       DAP-in-the-backend requirements added (2026-11-20)
-- [ ] D1-D9 decided
+- [x] D1-D9 decided (owner, 2026-11-20)
 - [ ] P0.1-P0.3
 - [ ] P1 a-b
 - [ ] P2 a-f
