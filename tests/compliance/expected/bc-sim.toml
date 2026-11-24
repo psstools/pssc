@@ -1,0 +1,128 @@
+# pssc bytecode backend in a simulator (lane S1: be-bc's pssvm_tb under
+# Verilator, C engine over DPI-C): expected non-PASS verdicts beyond those in
+# bc.toml. Strict, as bc.toml: a listed test that starts passing, or fails
+# with another verdict, fails the suite until its entry is changed.
+#
+#   [expected."<test id>"]
+#   verdict = "FAIL" | "UNSUPPORTED"
+#   reason  = "why, with the owning defect"
+#   seeds   = [1, 3]   # optional: only these seeds are expected to fail
+
+[expected]
+
+[expected."types.string.methods.001"]
+verdict = "FAIL"
+reason = "run-time strings use the HEAP opcode, which the C engine refuses up front until M14 (be-bc docs/spec/heap.md s.9)"
+
+[expected."types.list.methods.001"]
+verdict = "FAIL"
+reason = "lists use the HEAP opcode, which the C engine refuses up front until M14 (be-bc docs/spec/heap.md s.9)"
+
+[expected."types.map_set.methods.001"]
+verdict = "FAIL"
+reason = "maps and sets use the HEAP opcode, which the C engine refuses up front until M14 (be-bc docs/spec/heap.md s.9)"
+
+[expected."constraint.list_rand.001"]
+verdict = "FAIL"
+reason = "random lists use the HEAP opcode, which the C engine refuses up front until M14 (be-bc docs/spec/heap.md s.9)"
+
+[expected."mem.claim.region.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.handle.from_claim.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.handle.contig.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.addr_abs.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.get_tag.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.handle.escape.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.claim.disjoint.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.sizeof_s.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."mem.packed_rw.001"]
+verdict = "FAIL"
+reason = "address claims need the run's claim ledger (live/permanent claims, contiguous placement), which the C engine refuses up front until M14 (zbc_engine.c act_claims_addrs); in the simulator they run on pyvm (tests/unit/test_sim_tb.py test_sim_claims_match_standalone_pyvm, F7.6c)"
+
+[expected."act.join_select.001"]
+verdict = "FAIL"
+reason = "join_select is a subset JOIN, which the C engine refuses up front until M14 (zbc_engine.c, ZBC_F_SUBSET); the Python engine runs it (lane bc)"
+
+[expected."act.join_branch.001"]
+verdict = "FAIL"
+reason = "join_branch is a subset JOIN, which the C engine refuses up front until M14 (zbc_engine.c, ZBC_F_SUBSET); the Python engine runs it (lane bc)"
+
+[expected."flow.buffer.infer.data.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve is unsat; pyvm infers it (M9a3b)"
+
+[expected."flow.inherited.claims.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve is unsat; pyvm infers it (M9b2a)"
+
+[expected."flow.buffer.infer.chain.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve is unsat; pyvm infers the chain (M9a4)"
+
+[expected."flow.state.infer_writer.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred state writer until M14 (zbc_interp.c act_in_force: INFER never in force), so the reader's solve is unsat; pyvm infers it (M9a5b)"
+
+[expected."flow.stream.infer.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred stream partner until M14 (zbc_interp.c act_in_force: INFER never in force), so the sender's output has no consumer; pyvm infers it (M9a6b)"
+
+[expected."flow.atomic.no_infer_inside.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve is unsat; pyvm infers it before the atomic block (M9a7a)"
+
+[expected."resource.prevents_inference.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so read's solve is unsat; pyvm infers w_free, the producer whose lock its parallel branch can get (M9a7b)"
+
+[expected."flow.pool.two_pools.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve is unsat; pyvm infers it (M9a3b)"
+
+[expected."act.uid.001"]
+verdict = "FAIL"
+reason = "the C engine does not number uid slots (image actinit unknown == 2) until M14, so every action prints uid=0; pyvm numbers them at activation and on each re-traversal (M9a4b3)"
+
+[expected."flow.par.infer.enum.001"]
+verdict = "FAIL"
+reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so read's solve is unsat; pyvm infers w1 or w2 (M9a8b)"
+
+[expected."flow.select.infer.enum.001"]
+verdict = "FAIL"
+reason = "the seeds that select read need an inferred producer, which the C engine does not run until M14 (zbc_interp.c act_in_force); pyvm infers w1 or w2 (M9a8b)"
+seeds = [1, 3, 5, 7]
+
+[expected."resource.select.lock.enum.001"]
+verdict = "FAIL"
+reason = "the C engine fails to solve it (unsat at the parallel; cause not diagnosed, likely the lock footprint pyvm had before M9a8c; pyvm: optional lockers are not probed and footprints narrow when a select chooses, be-bc activation.py select_chosen); C alignment in M14"
+
+[expected."flow.state.par_rw.001"]
+verdict = "FAIL"
+reason = "the C engine has no state wait yet (pyvm: activation state_wait, M9a9d): a reader runs inside a parallel state writer (13.3.1); M14"
+
+[expected."flow.state.par_rw.002"]
+verdict = "FAIL"
+reason = "the C engine has no state wait yet (pyvm: activation state_wait, M9a9d): a writer runs inside a parallel state reader (13.3.1); M14"

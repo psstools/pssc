@@ -205,52 +205,8 @@ class Ctx:
 _WIDTHS = (8, 16, 32, 64)
 
 
-class Platform:
-    """A platform to start from: sparse little-endian memory behind the
-    ``read``/``write`` methods, ``message`` lines kept in ``messages``.
-    Add the model's user imports as methods; override an access to give an
-    address behaviour.
-
-    ``log`` has every access: ``("read"|"write", width, addr, data)``, the
-    shape of ``pssc_rt.MemoryBus.log``."""
-
-    def __init__(self):
-        self.mem: Dict[int, int] = {}
-        self.log: List[tuple] = []
-        self.messages: List[str] = []
-
-    def _read(self, width: int, addr: int) -> int:
-        v = 0
-        for i in range(width // 8):
-            v |= self.mem.get((addr + i) & ((1 << 64) - 1), 0) << (8 * i)
-        self.log.append(("read", width, addr, v))
-        return v
-
-    def peek(self, addr: int, n: int) -> int:
-        """``n`` bytes at ``addr`` through the back door: no log entry, no
-        side effect (the debug stub's ``backdoor_read``)."""
-        v = 0
-        for i in range(n):
-            v |= self.mem.get((addr + i) & ((1 << 64) - 1), 0) << (8 * i)
-        return v
-
-    def _write(self, width: int, addr: int, data: int) -> None:
-        data &= (1 << width) - 1
-        for i in range(width // 8):
-            self.mem[(addr + i) & ((1 << 64) - 1)] = (data >> (8 * i)) & 0xFF
-        self.log.append(("write", width, addr, data))
-
-    def read8(self, addr: int) -> int: return self._read(8, addr)
-    def read16(self, addr: int) -> int: return self._read(16, addr)
-    def read32(self, addr: int) -> int: return self._read(32, addr)
-    def read64(self, addr: int) -> int: return self._read(64, addr)
-    def write8(self, addr: int, data: int) -> None: self._write(8, addr, data)
-    def write16(self, addr: int, data: int) -> None: self._write(16, addr, data)
-    def write32(self, addr: int, data: int) -> None: self._write(32, addr, data)
-    def write64(self, addr: int, data: int) -> None: self._write(64, addr, data)
-
-    def message(self, text: str) -> None:
-        self.messages.append(text)
+# The platform to start from lives in be-bc (full-PSS plan F1.10).
+from zuspec.be.bc.platform.base import Platform  # noqa: E402,F401
 
 
 class _Memory:
@@ -287,9 +243,11 @@ class _Memory:
 
 
 #: pssunit_pkg imports the runner keeps even when the platform has a method of
-#: that name (``RegisterFake.check_reg`` is the back door, not the ledger's)
+#: that name (``RegisterFake.check_reg`` is the back door, not the ledger's;
+#: ``mem_poke``/``mem_peek`` sizes are bytes there, bits on the fake)
 _PKG_FIRST = frozenset(("check_reg", "check_field", "check_written",
-                        "check_not_accessed", "raise_irq"))
+                        "check_not_accessed", "raise_irq",
+                        "mem_poke", "mem_peek"))
 
 
 class _Imports:
@@ -300,6 +258,12 @@ class _Imports:
         self.platform, self.session = platform, session
         self.names = {sig.get("fn_id"): n for n, sig in
                       (getattr(model, "imports", None) or {}).items()}
+        # a string argument arrives as its model-string index; the user's
+        # function gets the text (host-abi.md "String arguments")
+        self.string_at = {sig.get("fn_id"): {i for i in sig.get("string_at") or []
+                                             if isinstance(i, int)}
+                          for sig in (getattr(model, "imports", None) or {}).values()}
+        self.strings = list(getattr(model, "strings", None) or [])
         self.calls: List[Tuple[str, List[int]]] = []
 
     def _impl(self, fn_id: int):
@@ -311,6 +275,10 @@ class _Imports:
 
     def call(self, fn_id: int, args: Sequence[int]) -> Optional[int]:
         name = self.names.get(fn_id, f"import#{fn_id}")
+        at = self.string_at.get(fn_id)
+        if at:
+            args = [self.strings[a] if i in at and 0 <= a < len(self.strings) else a
+                    for i, a in enumerate(args)]
         impl = self._impl(fn_id)
         if impl is not None:
             self.calls.append((name, list(args)))
@@ -323,7 +291,7 @@ class _Imports:
         if pkg is not None and (m is None or base in _PKG_FIRST):
             # pssunit_pkg's own imports: the runner's (``imports.IMPORTS``),
             # on this test's ``RunState``; a platform may still take the
-            # capture calls (``check_operand``/``check_capture``) itself
+            # capture call (``check_capture``) itself
             self.calls.append((name, list(args)))
             return pkg(self.session.run_state, *args)
         if m is None:
@@ -679,8 +647,21 @@ class Session(bc_session.Session):
         p = self.platform
         return _imports.RunState(
             checks=getattr(self.model, "checks", None) or {},
-            double=p if isinstance(p, RegisterFake) else None,
-            irq=self.ctx.raise_irq, schedule=self.ctx.schedule_after)
+            double=p if isinstance(p, RegisterFake)
+            or callable(getattr(type(p), "base", None)) else None,
+            irq=self.ctx.raise_irq, schedule=self.ctx.schedule_after,
+            covergroups=self._covergroups)
+
+    def _covergroups(self) -> Dict:
+        """The run's covergroup samples so far, binned (``check_covered``)."""
+        vm = self.vm
+        covgs = getattr(getattr(vm, "model", None), "covgs", None) or []
+        samples = getattr(vm, "cov_samples", None)
+        if samples is None:
+            raise _imports.NoDouble("pssunit_pkg::check_covered needs covergroup "
+                                    "samples, and this engine has none")
+        from zuspec.be.bc.cov.covergroup import bin_samples
+        return bin_samples(covgs, samples)
 
     def _new_vm(self) -> None:
         self.run_state = self._run_state()
@@ -949,7 +930,8 @@ def load(files: Sequence[str], root: str, platform=None, seed: int = 0,
     from .. import driver
 
     ctx = driver.translate([str(x) for x in
-                            _sources.all_sources([str(f) for f in files])])
+                            _sources.all_sources([str(f) for f in files])],
+                           floats=True, pre_body=True)
     if ctx.errors:
         raise ValueError("\n".join(str(e) for e in ctx.errors))
     return from_ctx(ctx, root, platform=platform, seed=seed,

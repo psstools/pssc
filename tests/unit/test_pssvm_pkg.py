@@ -38,7 +38,8 @@ def _env():
 def test_sv_pssvm_path(capsys):
     assert cli.main(["sv-pssvm-path"]) == 0
     d = Path(capsys.readouterr().out.strip())
-    assert d.name == "pssvm" and d.is_dir()
+    assert d.name == "sv" and d.is_dir()
+    assert d.parent.name == "share" and "pssc" not in d.parts
     assert cli.main(["sv-pssvm-path", "--file"]) == 0
     f = Path(capsys.readouterr().out.strip())
     assert f == d / "pssvm_pkg.sv" and f.is_file()
@@ -55,7 +56,8 @@ def test_lint(defines):
 
 
 # A scripted engine: each call replays a list of (status, req fields) and
-# records what `complete` got.
+# records what `complete` got. A REQS step issues one request (api 0: a
+# memory access, else an import); the call then waits for its completion.
 TB = r"""
 `timescale 1ns/1ns
 module tb;
@@ -64,21 +66,24 @@ module tb;
   class step_t;
     pssvm_status_e st;
     bit w; longint unsigned addr; int size; longint unsigned data;
-    string name; pssvm_wait_on_e on; longint unsigned delay;
+    string name; pssvm_wait_on_e on; longint unsigned delay; int api;
   endclass
 
   class script_engine extends pssvm_engine;
     step_t steps[$];
     int pos;
+    int taken;
     longint unsigned got[$];
     longint unsigned notified_v;
     function void add(pssvm_status_e st, bit w = 0, longint unsigned addr = 0,
                       int size = 4, longint unsigned data = 0, string name = "",
-                      pssvm_wait_on_e on = PSSVM_WAIT_TIME, longint unsigned delay = 0);
+                      pssvm_wait_on_e on = PSSVM_WAIT_TIME, longint unsigned delay = 0,
+                      int api = 0);
       step_t s = new;
       s.st = st; s.w = w; s.addr = addr; s.size = size; s.data = data;
-      s.name = name; s.on = on; s.delay = delay;
+      s.name = name; s.on = on; s.delay = delay; s.api = api;
       steps.push_back(s);
+      if (st == PSSVM_REQS) add(PSSVM_WAIT, .on(PSSVM_WAIT_REQS));
     endfunction
     virtual function int call_start(string entry, string comp_path, longint unsigned args[$]);
       if (entry == "bad") return 0;
@@ -87,16 +92,23 @@ module tb;
     endfunction
     virtual function pssvm_status_e run(int h);
       pos++;
+      taken = 0;
       return steps[pos].st;
     endfunction
-    virtual function void request(int h, pssvm_req req);
-      step_t s = steps[pos];
-      req.status = s.st; req.write = s.w; req.addr = s.addr; req.size = s.size;
+    virtual function int take(int h);
+      if (steps[pos].st != PSSVM_REQS || taken) return -1;
+      taken = 1;
+      return pos;
+    endfunction
+    virtual function void request(int h, int rid, pssvm_req req);
+      step_t s = steps[rid < 0 ? pos : rid];
+      req.req_id = rid; req.api = s.api; req.executor = -1;
+      req.write = s.w; req.addr = s.addr; req.size = s.size;
       req.data = s.data; req.name = s.name; req.on = s.on; req.delay = s.delay;
       req.args.delete(); req.args.push_back(7);
       req.blocking = 1;
     endfunction
-    virtual function int complete(int h, longint unsigned data);
+    virtual function int complete(int h, int rid, longint unsigned data);
       got.push_back(data);
       return 0;
     endfunction
@@ -131,9 +143,9 @@ module tb;
     longint unsigned ret;
     bit ok;
     longint unsigned none[$];
-    eng.add(PSSVM_ACCESS, 1, 'h100, 4, 'hcafe);
-    eng.add(PSSVM_ACCESS, 0, 'h100, 4);
-    eng.add(PSSVM_IMPORT, .name("tb_fn"));
+    eng.add(PSSVM_REQS, 1, 'h100, 4, 'hcafe);
+    eng.add(PSSVM_REQS, 0, 'h100, 4);
+    eng.add(PSSVM_REQS, .name("tb_fn"), .api(1));
     eng.add(PSSVM_WAIT, .on(PSSVM_WAIT_TIME), .delay(100));
     eng.add(PSSVM_WAIT, .on(PSSVM_WAIT_EVENT));
     eng.add(PSSVM_DONE);

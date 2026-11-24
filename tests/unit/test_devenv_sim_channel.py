@@ -286,7 +286,9 @@ def _sim(capsys, pssd, *argv):
     import json
     capsys.readouterr()
     sim_cmd.main(list(argv) + ["--json"], path=pssd.path)
-    return json.loads(capsys.readouterr().out)
+    out = capsys.readouterr().out
+    # The in-process sim prints its message() lines too; skip them.
+    return json.loads(out[0 if out.startswith("{") else out.index("\n{") + 1:])
 
 
 def _fake_tb(pssd, name, results):

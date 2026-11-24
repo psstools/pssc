@@ -75,14 +75,15 @@ def _call(eng, entry, mem):
             eng.call_end(h)
             return ret, seen
         assert st == 1, (st, eng.error(h))
-        addr = eng.req_u64(h, "addr") & ((1 << 64) - 1)
-        if eng.req_int(h, "kind"):
-            mem[addr] = eng.req_u64(h, "data")
-            seen.append(("w", addr))
-            eng.complete(h, 0)
-        else:
-            seen.append(("r", addr))
-            eng.complete(h, mem.get(addr, 0))
+        while (rid := eng.take(h)) >= 0:
+            addr = eng.req_u64(h, rid, "addr") & ((1 << 64) - 1)
+            if eng.req_int(h, rid, "kind"):
+                mem[addr] = eng.req_u64(h, rid, "data")
+                seen.append(("w", addr))
+                eng.complete(h, rid, 0)
+            else:
+                seen.append(("r", addr))
+                eng.complete(h, rid, mem.get(addr, 0))
 
 
 def test_engine_runs_test(image):
@@ -120,6 +121,51 @@ def test_engine_errors(image):
     assert eng.run(h) == -1
     assert json.loads(eng.error(h))["message"]
     assert shim.Engine().load(str(image.parent / "missing.zbc"), "", "") == -1
+
+
+def test_engine_bench_report(image):
+    """F2.7b: a bench report (``pssvm_report``) goes to the VM, which
+    attributes it to the action in flight (none during a function test);
+    an error or fatal counts in ``bench_failed``."""
+    eng = shim.Engine()
+    assert eng.load(str(image), "", "fake") == 0
+    _call(eng, "wb_dma_fx_c::bind_dma", {})
+    h = eng.call_start("wb_dma_fx_c::t_csr_prio_bits", "")
+    assert h > 0 and eng.run(h) == 1, eng.error(h)
+    js = json.dumps({"severity": "error", "id": "SB", "msg": "mismatch",
+                     "keys": {"addr": "0x80"}})
+    assert eng.report(h, "uvm", 1500, js) == 0
+    assert eng.report(0, "uvm", 1600, json.dumps(
+        {"severity": "warning", "msg": "slow"})) == 0
+    assert eng.bench_failed() == 1
+    err, warn = eng.session.vm.bench_reports
+    assert (err["kind"], err["id"], err["msg"], err["time"]) == \
+        ("uvm", "SB", "mismatch", 1500)
+    assert err["keys"] == {"addr": "0x80"} and err["verdict"] == "fail"
+    assert err["stim"] is None and err["in_flight"] == [], err
+    assert warn["verdict"] == "record" and eng.bench_failed() == 1
+    # the bench names the run: that one, not the newest in flight
+    assert eng.report(0, "bench", 0, json.dumps(
+        {"severity": "fatal", "keys": {"stim": "x#4"}})) == 0
+    assert eng.session.vm.bench_reports[-1]["stim"] == "x#4"
+    assert eng.bench_failed() == 2
+    assert eng.report(h, "uvm", 0, "[1]") == -1
+    assert "not a JSON object" in json.loads(eng.error(h))["message"]
+
+
+def test_attribution_line():
+    """F2.10c: a failing bench report puts one line naming its action in
+    the simulation log."""
+    from zuspec.be.bc.share.py.pssvm_dpi_shim import attribution_line
+    r = {"kind": "uvm", "severity": "error", "id": "SB", "stim": "t#0.#2#0",
+         "suspects": [{"stim": "t#0.#2#0", "evidence": ["tag", "temporal"]}],
+         "in_flight": [{"stim": "t#0", "type": "t_a"},
+                       {"stim": "t#0.#2#0", "type": "ch_c::xfer_a"}]}
+    assert attribution_line(r) == (
+        "PSSVM: uvm error SB: action ch_c::xfer_a pss#t#0.#2#0 (tag,temporal);"
+        " in flight: pss#t#0 t_a pss#t#0.#2#0 ch_c::xfer_a")
+    assert attribution_line(dict(r, stim=None, in_flight=[])) == \
+        "PSSVM: uvm error SB: no PSS action in flight"
 
 
 def test_sv_pssvm_path_py(capsys):
@@ -325,7 +371,7 @@ def test_verilator_dpi_native(tmp_path, image):
     # the imports bind_dma and the test make, with their arguments (the fn
     # id is the import's index, which moves when pssunit_pkg gains imports)
     assert re.search(r"IMPORT double_handle fn=\d+ nargs=1", out), out
-    assert re.search(r"IMPORT check_operand fn=\d+ nargs=1", out), out
+    assert re.search(r"IMPORT check_capture fn=\d+ nargs=5", out), out
     assert "FRESH rc=0" in out, out
 
 
@@ -469,6 +515,24 @@ def test_engine_fresh_rebuilds_the_tree(tmp_path):
     assert eng.run(h) == 0
     eng.call_end(h)
     assert eng.checks_failed() == 0
+
+
+def test_engine_maps_executor_ids_to_paths(tmp_path):
+    """F5.4a2: a request's ``executor`` is an index into the image's
+    executors; ``exec_path``/``exec_id`` (SV ``pssvm_engine``) map it."""
+    from .integration.test_bc_exec_ids import _SRC
+    init = "set_executor(core);"
+    eng = shim.Engine()
+    assert eng.exec_id("d0.core") == -1 and eng.exec_path(0) == ""   # no image
+    src = (_SRC % (init, init)).replace(
+        "component pss_top {", "import pssunit_pkg::*;\n"
+        "component pss_top : fixture_c {\n"
+        "    @pssunit_pkg::test\n    function void t() { }")
+    img = _image(tmp_path, "execs", src, "pss_top")
+    assert eng.load(str(img), "", "") == 0, eng.error(0)
+    assert [eng.exec_path(i) for i in range(3)] == ["d0.core", "d1.core", ""]
+    assert [eng.exec_id(p) for p in ("d0.core", "d1.core", "no.such")] == [0, 1, -1]
+    assert eng.exec_path(-1) == ""
 
 
 # ---- P4.9d2: server mode on the C engine (no Python in the simulator) -------
@@ -770,3 +834,66 @@ def test_verilator_dbg_start_dpi_native(pssd, tmp_path, capsys):
     assert p.returncode == 0, out
     assert "PSSVM-DBG: held start @0" in out, out
     assert "PSSVM-SUMMARY: 0 passed, 1 failed" in out, out
+
+
+# ---- F6.3b2b2: an SV platform returns strings from imports (pyvm) ----------
+
+STR_PSS = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+struct named_t { string name; bit[8] id; }
+import function string host_name(int x);
+import function named_t host_named(int x);
+component c_tb : fixture_c {
+    @pssunit_pkg::test
+    function void t_str() {
+        string s = host_name(3);
+        bool ok = s == "dev3";          // TODO: check(s == "dev3") fails to lower
+        check(ok, "scalar");
+        check_eq(s.size(), 4, "size");
+        named_t n = host_named(2);
+        ok = n.name == "n2";
+        check(ok, "field");
+        check_eq(n.id, 7, "id");
+    }
+}
+"""
+
+# call_import answers a string in `req.ret_s[leaf]`; a struct's other
+# fields go in `req.rets` as usual (named_t: leaf 0 name, leaf 1 id).
+STR_TB = RUNNER_TB.replace("  endclass\n", """    virtual task call_import(pssvm_req req, output longint unsigned ret);
+      ret = 0;
+      if (req.name == "host_name") req.ret_s[0] = $sformatf("dev%0d", req.args[0]);
+      else if (req.name == "host_named") begin
+        req.ret_s[0] = $sformatf("n%0d", req.args[0]);
+        req.rets.push_back(0);
+        req.rets.push_back(7);
+      end
+    endtask
+  endclass
+""", 1)
+
+
+def _str_image(tmp_path):
+    (tmp_path / "s.pss").write_text(STR_PSS)
+    img = tmp_path / "s.zbc"
+    r = subprocess.run([sys.executable, "-m", "pssc", "build", "s.pss", "--root", "c_tb",
+                        "--image", str(img)], cwd=tmp_path, capture_output=True,
+                       text=True, env=_env())
+    assert r.returncode == 0, r.stdout + r.stderr
+    return img
+
+
+def test_engine_string_ret_needs_a_call(tmp_path):
+    eng = shim.Engine()
+    assert eng.load(str(_str_image(tmp_path)), "", "") == 0
+    assert eng.string_ret(99, 0, 0, "x") != 0       # no such call
+
+
+@needs_sim
+def test_verilator_import_returns_string(tmp_path):
+    img = _str_image(tmp_path)
+    _build(tmp_path, STR_TB)
+    out = _sim(tmp_path, f"+img={img}")
+    assert "PSSVM-TEST: PASS c_tb::t_str" in out, out
+    assert "PSSVM-SUMMARY: 1 passed, 0 failed" in out, out

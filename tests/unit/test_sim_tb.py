@@ -1,0 +1,1433 @@
+"""The generic simulation bench shipped with be-bc (F1.18b).
+
+be-bc's `share/sv/tb` (memory, register file, output channel over
+pssvm_pkg) is built under Verilator on both engines -- the C engine over
+DPI-C and pyvm over pyhdl-if -- and runs a small image end to end: memory
+and register accesses, a register reset value, a memory file and an import
+logged to the output file. The same build then runs an action root by its
+qualified name (``+pssvm_entry=pss_top::T``, F2.1) on its own object, with
+a randomized field; with ``+pss_seed`` (F2.2) the same seed gives the same
+values, the seed is recorded in the trace header, and the values match a
+standalone run with that seed. A bench scoreboard failure during an
+action fails the test and is blamed on that action (F2.7c); with two
+actions in flight, it is blamed on the one its `pss#<id>` token names (F2.8).
+A WAIT TIME lasts the image's ticks (``time_exp``) whatever the package's
+timescale (F5.7). Corpus cases with lists, maps and sets run on pyvm with
+a standalone run's messages and trace (F6.10f2); so do corpus cases with
+address claims, inside the image's regions (F7.6c). Under ``+pssvm_fuzz``
+the records stay the same and a ``parallel`` keeps each branch's and the
+activity's order, while pyvm interleaves the branches by seed (M8d4).
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from pssc import cli
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _verilator():
+    v = shutil.which("verilator")
+    if v:
+        return v
+    v = ROOT / "packages" / "verilator" / "bin" / "verilator"
+    return str(v) if v.exists() else None
+
+
+VERILATOR = _verilator()
+try:
+    import hdl_if
+except ImportError:  # pragma: no cover
+    hdl_if = None
+
+
+def _env():
+    env = dict(os.environ)
+    if VERILATOR:
+        env["PATH"] = str(Path(VERILATOR).parent) + os.pathsep + env.get("PATH", "")
+    env["PYTHONPATH"] = cli.sv_pssvm_pythonpath()
+    env["PSSC_NO_DAEMON"] = "1"
+    return env
+
+
+def _image(tmp_path, name, text, root):
+    (tmp_path / f"{name}.pss").write_text(text)
+    out = tmp_path / f"{name}.zbc"
+    r = subprocess.run(
+        [sys.executable, "-m", "pssc", "build", f"{name}.pss", "--root", root,
+         "--image", str(out)],
+        cwd=tmp_path, capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stdout + r.stderr
+    return out
+
+TB_PSS = """\
+import std_pkg::*;
+import addr_reg_pkg::*;
+import pssunit_pkg::*;
+import function void host_note(int x);
+import function void host_note3(int a, int b, int c);
+struct note_s { bit[8] a; bit[16] b; }
+import function void host_note_s(int x, note_s s);
+import function note_s host_get_s(int x);
+import function void host_note_str(string s, int x);
+import function chandle host_open(int x);
+import function void host_h(chandle h, int x);
+struct fnote_s { float64 v; bit[8] k; }
+import function void host_note_f(fnote_s s);
+struct ctl_s : packed_s<LITTLE_ENDIAN> { bit en; bit[31] rest; }
+pure component ctl_c : reg_c<ctl_s, READWRITE, 32> {}
+pure component grp_c : reg_group_c {
+    ctl_c ctl;
+    pure function bit[64] get_offset_of_instance(string name) {
+        match (name) { ["ctl"]: return 0x0; default: return -1; }
+    }
+    pure function bit[64] get_offset_of_instance_array(string name, int index) {
+        match (name) { default: return -1; }
+    }
+}
+component c_tb : fixture_c {
+    grp_c regs;
+    @pssunit_pkg::test
+    function void t_mem() {
+        write32(make_handle_from_handle(0, 0x100), 0x1234);
+        check_eq(read32(make_handle_from_handle(0, 0x100)), 0x1234, "mem");
+    }
+    @pssunit_pkg::test
+    function void t_mem_file() {
+        check_eq(read32(make_handle_from_handle(0, 0x200)), 0x44332211, "file");
+    }
+    @pssunit_pkg::test
+    function void t_reg() {
+        check_eq(read32(make_handle_from_handle(0, 0x4000)), 0xa5, "reset");
+        write32(make_handle_from_handle(0, 0x4000), 0x3c);
+        check_eq(read32(make_handle_from_handle(0, 0x4000)), 0x3c, "written");
+    }
+    @pssunit_pkg::test
+    function void t_note() {
+        note_s s; s.a = 5; s.b = 0x66;
+        note_s g;
+        host_note(7); host_note3(1, 0x22, 0x333); host_note_s(9, s);
+        g = host_get_s(4);
+        host_note_str("hi", 3);
+        chandle h = host_open(5);
+        host_h(h, 1);
+        host_h(make_handle_from_handle(0, 0x123456789), 2);
+        check_eq(g.a, 1, "struct result a");
+        check_eq(g.b, 2, "struct result b");
+    }
+    @pssunit_pkg::test
+    function void t_float() {
+        float64 r = sqrt(16.0) / 8.0;
+        fnote_s s; s.v = r; s.k = 3;
+        host_note_f(s);
+        check_eq((int)pow(2.0, 10.0), 1024, "pow");
+        check_eq((int)(r * 10.0), 5, "sqrt");
+    }
+    @pssunit_pkg::test
+    function void t_regc() {
+        regs.set_handle(make_handle_from_handle(0, 0x300));
+        regs.ctl.write_val(1);
+        check_eq(regs.ctl.read_val(), 1, "regc");
+    }
+    @pssunit_pkg::test
+    function void t_backdoor() {
+        mem_poke(0x180, 0x5566, 2);
+        check_eq(read16(make_handle_from_handle(0, 0x180)), 0x5566, "poke");
+        write32(make_handle_from_handle(0, 0x184), 0xcafe);
+        check_eq(mem_peek(0x184, 4), 0xcafe, "peek");
+        check_eq(mem_peek(0x202, 1), 0x33, "file");
+    }
+    @pssunit_pkg::test
+    function void t_file() {
+        file_handle_t h = file_open("pss_out.txt", file_option_e::TRUNCATE);
+        file_write(h, "n=%d\\n", 5);
+        file_write(h, "done");
+        file_close(h);
+        check_eq((int)file_exists("pss_out.txt"), 1, "exists");
+    }
+}
+"""
+
+TESTS = ("t_mem", "t_mem_file", "t_reg", "t_note", "t_float", "t_regc", "t_backdoor",
+         "t_file")
+
+
+def _tb_files():
+    d = cli.sv_pssvm_dir()
+    tb = d / "tb"
+    return [str(d / "pssvm_pkg.sv"), str(tb / "pssvm_tb_pkg.sv"), str(tb / "pssvm_tb.sv")]
+
+
+def _verilate(tmp_path, args, top="pssvm_tb", mdir="obj", timescale="1ns/1ns"):
+    r = subprocess.run(
+        [VERILATOR, "--binary", "--timing", "--timescale", timescale, "-Wno-fatal",
+         "-o", "simv", "--Mdir", mdir, *args, "--top-module", top],
+        cwd=tmp_path, capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stderr[-3000:]
+
+
+def _build_dpi(tmp_path, tb=None, **kw):
+    r = subprocess.run([sys.executable, "-m", "pssc", "sv-pssvm-path", "--lib"],
+                       capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stderr
+    lib = Path(r.stdout.strip())
+    files = _tb_files()
+    _verilate(tmp_path, ["+define+PSSVM_DPI", *files[:2], *(tb or files[2:]),
+                         "-LDFLAGS", str(lib), "-LDFLAGS", f"-Wl,-rpath,{lib.parent}"],
+              **kw)
+
+
+def _build_hif(tmp_path, tb=None, **kw):
+    d = cli.sv_pssvm_dir()
+    share = Path(hdl_if.share())
+    lib = Path(hdl_if.libs()[0]).parent
+    pkg, tb_pkg, tb_top = _tb_files()
+    _verilate(tmp_path, [
+        f"+incdir+{share / 'dpi'}",
+        "-LDFLAGS", f"-L{lib}", "-LDFLAGS", "-lpyhdl_if",
+        "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
+        "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
+        str(share / "dpi" / "pyhdl_if.sv"), pkg,
+        str(d / "pssvm_hif_api_pkg.sv"), str(d / "pssvm_hif_pkg.sv"), tb_pkg,
+        *(tb or [tb_top])], **kw)
+
+
+def _run(tmp_path, img, dpi, trace=None):
+    """The image's tests; ``trace``: a directory for their trace."""
+    (tmp_path / "mem.hex").write_text("// four bytes at 0x200\n@200\n11 22 33 44\n")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")          # no Python in the simulation
+    tr = [] if trace is None else \
+        ["+pssvm_opts=trace=" + str(trace / "c.trace")] if dpi else [f"+pssvm_trace={trace}"]
+    r = subprocess.run(
+        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_reg=ctl@4000=a5",
+         "+pssvm_mem=mem.hex", "+pssvm_out=out.txt", "+pssvm_str=host_note_str:0", *tr],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    for t in TESTS:
+        assert f"PSSVM-TEST: PASS c_tb::{t}" in out, out
+    assert "PSSVM-TEST: FAIL" not in out, out
+    m = re.search(r"PSSVM-TB: done failed=(\d+) accesses=(\d+)", out)
+    assert m and m.group(1) == "0", out
+    assert int(m.group(2)) >= 6, out           # 2 mem + 1 file + 3 reg accesses
+    # F7.6b: the back door (mem_poke/mem_peek) is the bench's, not an import
+    assert "import mem_p" not in out, out
+    lines = (tmp_path / "out.txt").read_text().splitlines()
+    # stdout and the output file carry the same line; the file adds the time
+    assert "PSSVM-OUT: import host_note 'h7" in out, out
+    assert any(re.fullmatch(r"\d+ import host_note 'h7", ln) for ln in lines), lines
+    # more than two arguments are staged (ARG) and all reach the bench
+    assert "PSSVM-OUT: import host_note3 'h1 'h22 'h333" in out, out
+    # F6.4b: a struct argument crosses DPI one field per argument
+    assert "PSSVM-OUT: import host_note_s 'h9 'h5 'h66" in out, out
+    # F6.4b2: the bench answers a struct result one value per field
+    # (pssvm_tb_plat: field i is i + 1; t_note checks them)
+    assert "PSSVM-OUT: import host_get_s 'h4" in out, out
+    # F6.3a: a string argument is a model-string index the bench looks up
+    assert "PSSVM-OUT: import host_note_str \"hi\" 'h3" in out, out
+    # F6.7b: a chandle crosses as its 64-bit value, both ways (pssvm_tb_plat
+    # answers a scalar result 0, the null handle host_h gets back)
+    assert "PSSVM-OUT: import host_h 'h0 'h1" in out, out
+    assert "PSSVM-OUT: import host_h 'h123456789 'h2" in out, out
+    # F6.6f: a float runs the float library in the simulation and crosses
+    # an import as its binary64 bits (0.5), like any other 64-bit field
+    assert "PSSVM-OUT: import host_note_f 'h3fe0000000000000 'h3" in out, out
+    # F6.11d: PSS file_write lands in a file in the simulation's directory
+    assert (tmp_path / "pss_out.txt").read_text() == "n=5\ndone", out
+    return out
+
+
+ACT_PSS = """\
+import std_pkg::*;
+component pss_top {
+    action A {
+        rand bit[8] v;
+        constraint v > 10 && v < 13;
+        exec body { message(NONE, "act A v=%d", v); }
+    }
+    action T { activity { do A; do A; } }
+    action W {
+        rand bit[8] w;
+        constraint w > 10 && w < 120;
+        exec body { message(NONE, "act W w=%d", w); }
+    }
+    action U { activity { do W; do W; do W; } }
+    action X {
+        rand bit[8] mode;
+        rand bit[8] val;
+        constraint { if (mode != 0) { val in [1..10]; } else { val in [100..110]; } }
+        exec body { message(NONE, "act X mode=%d val=%d", mode, val); }
+    }
+    export X(bit[8] mode);
+}
+"""
+
+
+def _act_image(tmp_path):
+    """A plain .zbc (no pssc metadata) whose entries are actions, as the
+    corpus lane writes them."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "act.pss").write_text(ACT_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "act.pss")]), "pss_top",
+                             debug=True)     # the bench register fake reads it
+    out = tmp_path / "act.zbc"
+    out.write_bytes(model.to_bytes())
+    return out
+
+
+def _run_action(tmp_path, dpi):
+    img = _act_image(tmp_path)
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run(
+        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::T",
+         "+pssvm_opts=seed=3,verbosity=2"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-ENTRY: PASS pss_top::T" in out, out
+    vs = re.findall(r"act A v=(\d+)", out)
+    assert len(vs) == 2 and all(v in ("11", "12") for v in vs), out
+
+
+def _run_seeded(tmp_path, img, dpi, seed, extra=()):
+    """``pss_top::U`` with ``+pss_seed=<seed>`` (and ``extra`` plusargs): its
+    three w values and the seed in its trace header."""
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    d = tmp_path / (f"tr{seed}" + "".join(x.strip("+").replace("=", "_") for x in extra))
+    d.mkdir(exist_ok=True)
+    tr = ["+pssvm_opts=trace=" + str(d / "c.trace")] if dpi else [f"+pssvm_trace={d}"]
+    r = subprocess.run(
+        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::U",
+         f"+pss_seed={seed}", *extra, *tr],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-ENTRY: PASS pss_top::U" in out, out
+    from zuspec.be.bc.trace import binary
+    files = [f for f in d.iterdir() if f.is_file()]
+    assert len(files) == 1, (files, out)
+    _, header, _ = binary.load(str(files[0]))
+    return re.findall(r"act W w=(\d+)", out), header.get("seed")
+
+
+def _check_seeds(tmp_path, dpi):
+    img = tmp_path / "act.zbc"
+    a, sa = _run_seeded(tmp_path, img, dpi, 5)
+    b, sb = _run_seeded(tmp_path, img, dpi, 5)
+    c, sc = _run_seeded(tmp_path, img, dpi, 6)
+    assert len(a) == 3 and a == b, (a, b)
+    assert a != c, (a, c)
+    assert (sa, sb, sc) == (5, 5, 6)
+    # out of simulation: be-bc's run with the same seed picks the same values
+    from zuspec.be.bc import run
+    lines = []
+    run.run(str(img), "pss_top::U", seed=5,
+            opts=run.RunOpts(out=lines.append, verbosity=2)).check()
+    assert [ln.split("=")[-1] for ln in lines if "act W" in ln] == a, (lines, a)
+    if dpi:
+        # +pss_seed_mode=stream (F3.9d): positional seeds, as standalone's
+        st, _ = _run_seeded(tmp_path, img, dpi, 5, ("+pss_seed_mode=stream",))
+        lines = []
+        run.run(str(img), "pss_top::U", seed=5, opts=run.RunOpts(
+            out=lines.append, verbosity=2, seed_mode="stream")).check()
+        assert [ln.split("=")[-1] for ln in lines if "act W" in ln] == st, (lines, st)
+        assert st != a, (st, a)          # keyed is the default
+    return a
+
+
+def _check_cov(tmp_path):
+    """Coverage from the simulation's trace (``_check_seeds``' ``tr5``,
+    F2.4): ``pssc cov from-trace`` writes a .cdb that ``pssc cov merge``
+    sums with a standalone run's of the same entry and seed."""
+    from pssc import cli
+    from pssc.devenv.cov_cmd import load_cdb
+    from zuspec.be.bc import run
+    from zuspec.be.bc.cov.coverage import Coverage
+    from zuspec.be.bc.cov.ucis import write_cdb
+    img = str(tmp_path / "act.zbc")
+    sim = str(tmp_path / "sim.cdb")
+    assert cli.main(["cov", "from-trace", str(tmp_path / "tr5"), "--image", img,
+                     "-o", sim]) == 0
+    cov = Coverage(run.load(img))
+    run.run(img, "pss_top::U", seed=5,
+            opts=run.RunOpts(events=cov, watch=Coverage.WATCH,
+                             out=[].append)).check()
+    alone = str(tmp_path / "alone.cdb")
+    write_cdb(cov.report(), alone)
+    both = str(tmp_path / "both.cdb")
+    assert cli.main(["cov", "merge", sim, alone, "-o", both]) == 0
+
+    def hits(path, scope):
+        return {k: p["hits"] for k, p in load_cdb(path)["statements"].items()
+                if p["scope"] == scope}
+    w = hits(sim, "W")
+    assert w and all(n == 3 for n in w.values()), w       # do W three times
+    assert hits(sim, "A") and not any(hits(sim, "A").values())  # never run
+    assert hits(both, "W") == {k: 6 for k in w}, hits(both, "W")
+    assert hits(alone, "W") == {k: 3 for k in w}
+
+
+def _check_args(tmp_path, dpi):
+    """The exported action ``pss_top::X`` with ``+pssvm_args=<mode>`` (F2.3):
+    the argument fixes ``mode``, and ``val`` is solved around it."""
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    for mode, lo, hi in ((0, 100, 110), (5, 1, 10)):
+        r = subprocess.run(
+            [str(tmp_path / "obj" / "simv"), f"+img={tmp_path / 'act.zbc'}",
+             "+pssvm_entry=pss_top::X", f"+pssvm_args={mode}", "+pss_seed=3"],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+        out = r.stdout
+        assert r.returncode == 0, out + r.stderr
+        assert "PSSVM-ENTRY: PASS pss_top::X" in out, out
+        (m, v), = re.findall(r"act X mode=(-?\d+) val=(\d+)", out)
+        assert int(m) == mode and lo <= int(v) <= hi, out
+
+
+# A bench top calling the exported action through its generated task
+# (`pssc sv-entries`, F2.3b) instead of +pssvm_entry/+pssvm_args.
+ENTRIES_TB = """\
+`timescale 1ns/1ns
+module entries_tb;
+  import pssvm_pkg::*;
+`ifndef PSSVM_DPI
+  import pssvm_hif_pkg::*;
+`endif
+  import pssvm_tb_pkg::*;
+  import act_entries_pkg::*;
+  initial begin : run
+    pssvm_engine  eng;
+    pssvm_tb_out  out;
+    pssvm_tb_plat plat;
+    pssvm_ctxt    ctxt;
+    string        img;
+    int           mode;
+    bit           ok;
+`ifdef PSSVM_DPI
+    pssvm_engine_dpi dpi;
+`endif
+    out  = new;
+    plat = new(out);
+    void'($value$plusargs("img=%s", img));
+    void'($value$plusargs("mode=%d", mode));
+`ifdef PSSVM_DPI
+    dpi = new(img, "", "");
+    eng = dpi;
+`else
+    eng = pssvm_engine_hif::create(img, "", "fake");
+`endif
+    ctxt = new(eng, plat);
+    pss_top_X(ctxt, 8'(mode), ok);
+    $display("ENTRIES-TB: %s", ok ? "PASS" : "FAIL");
+    out.close();
+    $finish;
+  end
+endmodule
+"""
+
+
+def _check_entries(tmp_path, dpi):
+    """The generated task ``pss_top_X(ctxt, mode, ok)`` runs the exported
+    action with ``mode`` fixed, as ``+pssvm_args`` does (F2.3b)."""
+    pkg = tmp_path / "act_entries_pkg.sv"
+    r = subprocess.run(
+        [sys.executable, "-m", "pssc", "sv-entries", str(tmp_path / "act.zbc"),
+         "--package", "act_entries_pkg", "-o", str(pkg)],
+        capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stderr
+    assert "task automatic pss_top_X(pssvm_ctxt ctxt, input bit [7:0] mode, " \
+           "output bit ok);" in pkg.read_text()
+    top = tmp_path / "entries_tb.sv"
+    top.write_text(ENTRIES_TB)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(pkg), str(top)],
+                                       top="entries_tb", mdir="obj_entries")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    for mode, lo, hi in ((0, 100, 110), (5, 1, 10)):
+        r = subprocess.run(
+            [str(tmp_path / "obj_entries" / "simv"), f"+img={tmp_path / 'act.zbc'}",
+             f"+mode={mode}"],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+        out = r.stdout
+        assert r.returncode == 0, out + r.stderr
+        assert "ENTRIES-TB: PASS" in out, out
+        (m, v), = re.findall(r"act X mode=(-?\d+) val=(\d+)", out)
+        assert int(m) == mode and lo <= int(v) <= hi, out
+
+def _check_hooks(tmp_path, dpi):
+    """``+pssvm_entry`` of an action in a tree with ``exec run_start`` /
+    ``run_end`` (F2.5): the bench ends the run with entry ``$run_end``, so
+    each runs once, in the action's tree. The C engine refuses the image."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "h.pss").write_text(HOOKS_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "h.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "h.zbc"
+    img.write_bytes(model.to_bytes())
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run(
+        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::A"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    if dpi:
+        assert "PSSVM-ENTRY: PASS" not in out and "run_start" not in out, out
+        return
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-ENTRY: PASS pss_top::A" in out, out
+    got = re.findall(r"run_start|act A|run_end n=\d+", out)
+    assert got == ["run_start", "act A", "run_end n=7"], out
+
+
+def _check_reg_cov(tmp_path, img, dpi):
+    """Register coverage from a traced run of the tests (F2.4b): ``t_regc``'s
+    write and read of ``regs.ctl`` count, with its ``en`` bit set."""
+    from pssc import cli
+    from pssc.devenv.cov_cmd import load_cdb
+    d = tmp_path / "trreg"
+    d.mkdir()
+    _run(tmp_path, img, dpi, trace=d)
+    out = str(tmp_path / "reg.cdb")
+    assert cli.main(["cov", "from-trace", str(d), "--image", str(img),
+                     "-o", out]) == 0
+    regs = load_cdb(out)["registers"]
+    ctl = [r for p, r in regs.items() if p.endswith("regs.ctl")]
+    assert len(ctl) == 1, regs
+    assert (ctl[0]["reads"], ctl[0]["writes"]) == (1, 1), ctl
+    assert ctl[0]["fields"]["en"]["bins"]["bit0=1"] == 2, ctl
+
+
+def _check_windows(tmp_path, img, dpi):
+    """F7.6a: with ``+pssvm_win`` the bench only accepts memory accesses
+    inside the windows (or a register's); one outside fails the test that
+    made it, and is not done."""
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run(
+        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_reg=ctl@4000=a5",
+         "+pssvm_mem=mem.hex", "+pssvm_win=100:8,1000:10"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    for t in ("t_mem", "t_reg", "t_note"):          # 0x100 in a window; 0x4000 a register
+        assert f"PSSVM-TEST: PASS c_tb::{t}" in out, out
+    for t in ("t_mem_file", "t_regc", "t_backdoor"):  # 0x200, 0x300, 0x180: outside
+        assert f"PSSVM-TEST: FAIL c_tb::{t}" in out, out
+    assert ("PSSVM-ERROR: memory back-door write of 2 bytes at 'h180 outside the "
+            "image's regions" in out), out
+    assert ("PSSVM-ERROR: memory read of 4 bytes at 'h200 outside the image's regions"
+            in out), out
+    assert "at 'h300 outside the image's regions" in out, out
+    m = re.search(r"PSSVM-TB: done failed=(\d+)", out)
+    assert m and m.group(1) == "3", out
+
+
+def _check_fuzz(tmp_path, img, dpi):
+    """M8d2: ``+pssvm_fuzz=<seed>:<lo>:<hi>`` draws each access's latency and
+    a delay before each import returns from a seeded generator: the output
+    records are the fixed-latency run's, their times differ by fuzz seed,
+    and one fuzz seed gives the same times again."""
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+
+    def run(*fuzz):
+        r = subprocess.run(
+            [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_reg=ctl@4000=a5",
+             "+pssvm_mem=mem.hex", "+pssvm_out=out.txt", "+pssvm_str=host_note_str:0", *fuzz],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "PSSVM-TEST: FAIL" not in r.stdout, r.stdout
+        lines = [ln.split(" ", 1) for ln in (tmp_path / "out.txt").read_text().splitlines()]
+        return [int(t) for t, _ in lines], [rec for _, rec in lines]
+
+    t0, rec0 = run()
+    t1, rec1 = run("+pssvm_fuzz=1:1:40")
+    t2, rec2 = run("+pssvm_fuzz=2:1:40")
+    t1b, _ = run("+pssvm_fuzz=1:1:40")
+    assert rec0 and rec1 == rec0 and rec2 == rec0
+    assert t1 != t2 and t1 != t0 and t1[-1] != t2[-1]
+    assert t1b == t1
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_tb_dpi_native(tmp_path):
+    img = _image(tmp_path, "tb", TB_PSS, "c_tb")
+    _build_dpi(tmp_path)
+    _run(tmp_path, img, dpi=True)
+    _check_fuzz(tmp_path, img, dpi=True)
+    _check_par_fuzz(tmp_path, dpi=True)
+    _check_windows(tmp_path, img, dpi=True)
+    _check_reg_cov(tmp_path, img, dpi=True)
+    _run_action(tmp_path, dpi=True)
+    _check_hooks(tmp_path, dpi=True)
+    _check_seeds(tmp_path, dpi=True)
+    _check_cov(tmp_path)
+    _check_args(tmp_path, dpi=True)
+    _check_entries(tmp_path, dpi=True)
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_tb_pyvm(tmp_path):
+    img = _image(tmp_path, "tb", TB_PSS, "c_tb")
+    _build_hif(tmp_path)
+    _run(tmp_path, img, dpi=False)
+    _check_fuzz(tmp_path, img, dpi=False)
+    _check_par_fuzz(tmp_path, dpi=False)
+    _check_windows(tmp_path, img, dpi=False)
+    _check_reg_cov(tmp_path, img, dpi=False)
+    _run_action(tmp_path, dpi=False)
+    _check_hooks(tmp_path, dpi=False)
+    _check_seeds(tmp_path, dpi=False)
+    _check_cov(tmp_path)
+    _check_args(tmp_path, dpi=False)
+    _check_entries(tmp_path, dpi=False)
+
+
+PFZ_PSS = """\
+import std_pkg::*;
+import function void host_note(int x);
+component pss_top {
+    action A {
+        rand bit[8] id;
+        exec body { host_note(id); host_note(id + 100); host_note(id + 200); }
+    }
+    action P {
+        activity {
+            do A with { id == 1; };
+            parallel { do A with { id == 2; }; do A with { id == 3; }; }
+            do A with { id == 4; };
+        }
+    }
+}
+"""
+
+
+def _check_par_fuzz(tmp_path, dpi):
+    """M8d4 (UC16): two branches of a ``parallel`` call a timed import
+    three times each; under several fuzz seeds the set of records is the
+    same, each branch's records keep their order, and the actions the
+    activity sequences stay in order around the parallel block.  On pyvm the
+    branches overlap in simulation time, so some seed interleaves them
+    differently from another; on the C engine (one request outstanding)
+    the order never changes."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "pfz.pss").write_text(PFZ_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "pfz.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "pfz.zbc"
+    img.write_bytes(model.to_bytes())
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+
+    def run(*fuzz):
+        r = subprocess.run(
+            [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::P",
+             "+pssvm_opts=seed=1", "+pssvm_out=pfz.txt", *fuzz],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "PSSVM-ENTRY: PASS pss_top::P" in r.stdout, r.stdout
+        lines = [ln.split(" ", 1) for ln in (tmp_path / "pfz.txt").read_text().splitlines()]
+        return [int(t) for t, _ in lines], [int(rec.rsplit("'h", 1)[1], 16) for _, rec in lines]
+
+    runs = [run()] + [run(f"+pssvm_fuzz={s}:1:40") for s in (1, 2, 3, 4, 5)]
+    orders = [recs for _, recs in runs]
+    want = sorted(i + k for i in (1, 2, 3, 4) for k in (0, 100, 200))
+    for recs in orders:
+        assert sorted(recs) == want, recs
+        # the activity's sequence: A(1) before the parallel block, A(4) after
+        assert recs[:3] == [1, 101, 201] and recs[-3:] == [4, 104, 204], recs
+        for i in (2, 3):                       # each branch in its own order
+            assert [r for r in recs if r % 100 == i] == [i, 100 + i, 200 + i], recs
+    ends = {times[-1] for times, _ in runs}
+    assert len(ends) == len(runs), runs        # the fuzz moved every run's end
+    if not dpi:
+        # the branches overlap: some fuzz seed interleaves them differently
+        assert len({tuple(r) for r in orders}) > 1, orders
+    return orders
+
+
+HOOKS_PSS = """\
+import std_pkg::*;
+component pss_top {
+    int n;
+    exec run_start { n = 7; message(NONE, "run_start"); }
+    exec run_end { message(NONE, "run_end n=%d", n); }
+    action A { exec body { message(NONE, "act A"); } }
+}
+"""
+
+
+def test_sim_run_hooks_once_per_run(tmp_path, capfd):
+    """A simulation is one PSS run (F2.5): on the Python engine's SV
+    host, actions share the session's tree, ``exec run_start`` runs before
+    the first only and entry ``$run_end`` runs ``exec run_end`` once."""
+    from pssc import driver
+    from pssc.share.py import pssvm_dpi_shim as shim
+    from pssc.testing import bc_session
+    from zuspec.be.bc.interp import host as H
+    (tmp_path / "h.pss").write_text(HOOKS_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "h.pss")]), "pss_top")
+    img = tmp_path / "h.zbc"
+    img.write_bytes(model.to_bytes())
+
+    def call(e, entry):
+        h = e.call_start(entry)
+        assert h and e.run(h) == H.DONE, e.error(h)
+        e.call_end(h)
+
+    e = shim.Engine()
+    assert e.load(str(img), "", "") == 0, e.error(0)
+    for _ in range(2):          # a second run after the bench's fresh()
+        capfd.readouterr()
+        call(e, "pss_top::A")
+        call(e, "pss_top::A")
+        call(e, "$run_end")
+        call(e, "$run_end")     # once per run: then a no-op
+        lines = [ln for ln in capfd.readouterr().out.splitlines()
+                 if "run_" in ln or "act A" in ln]
+        assert [ln.split("]")[-1].strip() for ln in lines] == \
+            ["run_start", "act A", "act A", "run_end n=7"], lines
+        assert e.fresh() == 0, e.error(0)
+
+
+# F2.7c: a scoreboard in the bench reports a failure while an action runs.
+BENCH_PSS = """\
+import std_pkg::*;
+import function void probe(bit[8] v);
+component pss_top {
+    action leaf_a {
+        rand bit[8] v;
+        exec body { probe(v); }
+    }
+    action top_a {
+        leaf_a l1, l2;
+        activity { l1; l2; }
+    }
+}
+"""
+
+# The bench's import handler is its scoreboard: the second probe() is a
+# mismatch it reports with `pssvm_bench_fail`, naming no action.
+BENCH_TB = """\
+`timescale 1ns/1ns
+module bench_tb;
+  import pssvm_pkg::*;
+  import pssvm_hif_pkg::*;
+  import pssvm_tb_pkg::*;
+  class sb_plat extends pssvm_tb_plat;
+    int n;
+    function new(pssvm_tb_out out); super.new(out); endfunction
+    virtual task call_import(pssvm_req req, output longint unsigned ret);
+      string keys[string];
+      ret = 0;
+      if (++n == 2) begin
+        keys["addr"] = "0x100";
+        void'(pssvm_bench_fail("sb", keys, "data mismatch"));
+      end
+    endtask
+  endclass
+  initial begin : run
+    pssvm_engine     eng;
+    pssvm_tb_out     out;
+    sb_plat          plat;
+    pssvm_ctxt       ctxt;
+    string           img, dir, f;
+    longint unsigned none[$];
+    longint unsigned ret;
+    int              bench;
+    bit              ok;
+    out  = new;
+    plat = new(out);
+    void'($value$plusargs("img=%s", img));
+    void'($value$plusargs("pssvm_trace=%s", dir));
+    eng = pssvm_engine_hif::create(img, "", "fake");
+    pssvm_set_default_engine(eng);
+    ctxt = new(eng, plat);
+    bench = eng.bench_failed();
+    f = eng.trace(dir, "top_a");
+    ctxt.call("pss_top::top_a", "", none, ret, ok);
+    void'(eng.trace(dir, ""));
+    if (eng.bench_failed() != bench) ok = 0;
+    $display("PSSVM-TEST: %s top_a bench=%0d probes=%0d trace=%s",
+             ok ? "PASS" : "FAIL", eng.bench_failed() - bench, plat.n, f);
+    out.close();
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_bench_fail_names_the_action(tmp_path):
+    """A bench failure (``pssvm_bench_fail``) during an action fails the
+    test, and the trace's ``bench`` event names the action that was
+    running, ``top_a#0.l2#0`` (F2.7c)."""
+    import json
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "b.pss").write_text(BENCH_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "b.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "b.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "bench_tb.sv"
+    top.write_text(BENCH_TB)
+    _build_hif(tmp_path, tb=[str(top)], top="bench_tb", mdir="obj_bench")
+    d = tmp_path / "tr"
+    d.mkdir()
+    r = subprocess.run(
+        [str(tmp_path / "obj_bench" / "simv"), f"+img={img}", f"+pssvm_trace={d}"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    m = re.search(r"PSSVM-TEST: FAIL top_a bench=1 probes=2 trace=(\S+)", out)
+    assert m, out + r.stderr
+    evs = [json.loads(ln) for ln in Path(m.group(1)).read_text().splitlines() if ln]
+    bench = [e for e in evs if e.get("kind") == "bench"]
+    assert len(bench) == 1, evs
+    b = bench[0]["detail"]
+    assert b["stim"] == "top_a#0.l2#0", b
+    assert [f["stim"] for f in b["in_flight"]] == ["top_a#0", "top_a#0.l2#0"], b
+    assert b["id"] == "sb" and b["msg"] == "data mismatch", b
+    assert b["keys"] == {"addr": "0x100"} and b["verdict"] == "fail", b
+
+
+# F2.8: two actions overlap (parallel); the scoreboard reports on the first
+# one's transaction while the second, newer one is also in flight, and names
+# it with a `pss#<id>` token taken from the platform's `stim_id`.
+PAR_PSS = BENCH_PSS.replace("activity { l1; l2; }", "activity { parallel { l1; l2; } }")
+
+PAR_TB = BENCH_TB.replace("""      if (++n == 2) begin
+        keys["addr"] = "0x100";
+        void'(pssvm_bench_fail("sb", keys, "data mismatch"));
+      end""", """      if (req.stim_id != stim_id) $display("PSSVM-ERROR: stim_id differs");
+      if (++n == 1) begin
+        keys["addr"] = "0x100";
+        void'(pssvm_bench_fail("sb", keys, {"data mismatch pss#", stim_id}));
+      end""")
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_bench_fail_names_the_tagged_action(tmp_path):
+    """With two actions in flight, a bench failure whose message carries a
+    ``pss#<id>`` token is blamed on that action, not the newest (F2.8)."""
+    import json
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "b.pss").write_text(PAR_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "b.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "b.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "bench_tb.sv"
+    top.write_text(PAR_TB)
+    _build_hif(tmp_path, tb=[str(top)], top="bench_tb", mdir="obj_par")
+    d = tmp_path / "tr"
+    d.mkdir()
+    r = subprocess.run(
+        [str(tmp_path / "obj_par" / "simv"), f"+img={img}", f"+pssvm_trace={d}"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-ERROR" not in out, out
+    m = re.search(r"PSSVM-TEST: FAIL top_a bench=1 probes=2 trace=(\S+)", out)
+    assert m, out + r.stderr
+    evs = [json.loads(ln) for ln in Path(m.group(1)).read_text().splitlines() if ln]
+    b = [e for e in evs if e.get("kind") == "bench"][0]["detail"]
+    flight = [f["stim"] for f in b["in_flight"]]
+    assert b["msg"] == f"data mismatch pss#{b['stim']}", b
+    assert b["stim"] in flight and b["stim"] != flight[-1], b
+    assert [s["evidence"] for s in b["suspects"]][0] == ["tag", "temporal"], b
+    print(b["stim"], flight)
+
+
+# F5.4d: two executors' accesses overlap (parallel actions), and the
+# platform's `access(req)` routes each to the agent of its executor's path.
+ROUTE_PSS = """\
+import std_pkg::*;
+import addr_reg_pkg::*;
+import executor_pkg::*;
+component core_c : executor_c<> { }
+component dev0_c {
+    core_c core;
+    addr_handle_t ram;
+    exec init_down { set_executor(core); }
+    action W {
+        exec body {
+            repeat (i: 3) { write32(make_handle_from_handle(comp.ram, 4 * i), 0x10 + i); }
+        }
+    }
+}
+component dev1_c {
+    core_c core;
+    addr_handle_t ram;
+    exec init_down { set_executor(core); }
+    action W {
+        exec body {
+            repeat (i: 3) { write32(make_handle_from_handle(comp.ram, 4 * i), 0x20 + i); }
+        }
+    }
+}
+component pss_top {
+    transparent_addr_space_c<> sys_mem;
+    dev0_c d0;
+    dev1_c d1;
+    exec init_down {
+        transparent_addr_region_s<> r;
+        r.size = 0x1000;
+        r.addr = 0x8000;
+        d0.ram = sys_mem.add_region(r);
+        d1.ram = make_handle_from_handle(d0.ram, 0x100);
+    }
+    action T { activity { parallel { do dev0_c::W; do dev1_c::W; } } }
+}
+"""
+
+# One agent per executor path; d0's agent is slower, so d1's accesses
+# overtake it unless they are serialized across executors.
+ROUTE_TB = """\
+`timescale 1ns/1ns
+module route_tb;
+  import pssvm_pkg::*;
+`ifndef PSSVM_DPI
+  import pssvm_hif_pkg::*;
+`endif
+  class agent;
+    string name;
+    int    lat;
+    function new(string name, int lat); this.name = name; this.lat = lat; endfunction
+    task write(pssvm_req req);
+      #(lat);
+      $display("PSSVM-AGENT: %s %0t %0h %0h", name, $time, req.addr, req.data);
+    endtask
+  endclass
+  class route_plat extends pssvm_platform_if;
+    pssvm_engine eng;
+    agent        agents[string];
+    virtual task access(pssvm_req req, output longint unsigned rdata);
+      string p = eng.exec_path(req.executor);
+      rdata = 0;
+      if (!agents.exists(p)) $display("PSSVM-ERROR: no agent for '%s'", p);
+      else agents[p].write(req);
+    endtask
+  endclass
+  initial begin : run
+    pssvm_engine     eng;
+    route_plat       plat;
+    pssvm_ctxt       ctxt;
+    string           img;
+    longint unsigned none[$];
+    longint unsigned ret;
+    bit              ok;
+    void'($value$plusargs("img=%s", img));
+`ifdef PSSVM_DPI
+    begin
+      pssvm_engine_dpi e;
+      e = new(img, "", "");
+      eng = e;
+    end
+`else
+    eng = pssvm_engine_hif::create(img, "", "fake");
+`endif
+    pssvm_set_default_engine(eng);
+    plat = new;
+    plat.eng = eng;
+    plat.agents["d0.core"] = new("d0", 10);
+    plat.agents["d1.core"] = new("d1", 3);
+    ctxt = new(eng, plat);
+    ctxt.call("pss_top::T", "", none, ret, ok);
+    $display("PSSVM-TEST: %s T", ok ? "PASS" : "FAIL");
+    $finish;
+  end
+endmodule
+"""
+
+
+def _route(tmp_path, dpi):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "r.pss").write_text(ROUTE_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "r.pss")]), "pss_top",
+                             debug=True)
+    assert [e["path"] for e in model.executors] == ["d0.core", "d1.core"]
+    img = tmp_path / "r.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "route_tb.sv"
+    top.write_text(ROUTE_TB)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="route_tb",
+                                        mdir="obj_route")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run([str(tmp_path / "obj_route" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-TEST: PASS T" in out and "PSSVM-ERROR" not in out, out + r.stderr
+    seen = [ln.split()[1:] for ln in out.splitlines() if ln.startswith("PSSVM-AGENT:")]
+    by = {a: [(int(addr, 16), int(d, 16)) for n, _, addr, d in seen if n == a]
+          for a in ("d0", "d1")}
+    # each agent sees only its executor's accesses, in that executor's order
+    assert by["d0"] == [(0x8000 + 4 * i, 0x10 + i) for i in range(3)], out
+    assert by["d1"] == [(0x8100 + 4 * i, 0x20 + i) for i in range(3)], out
+    return [n for n, *_ in seen]
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_routes_accesses_by_executor_pyvm(tmp_path):
+    """pyvm issues both executors' requests together: they overlap (d1's
+    faster agent finishes first) while each executor's stay in order."""
+    order = _route(tmp_path, dpi=False)
+    assert order[:3] == ["d1"] * 3, order
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_routes_accesses_by_executor_dpi_native(tmp_path):
+    """The C engine (one request outstanding) routes the same way."""
+    _route(tmp_path, dpi=True)
+
+
+# F5.5c: a bench puts a value on a host-fed channel; the action waiting in
+# get() receives it (standalone: tests/unit/integration/test_bc_host_events.py).
+CHAN_PSS = """\
+import std_pkg::*;
+import sync_pkg::*;
+component pss_top {
+    channel_c<bit[8], 2> c;
+    int got;
+    action T {
+        exec body {
+            comp.got = comp.c.get();
+            message(NONE, "got=%d", comp.got);
+        }
+    }
+}
+"""
+
+CHAN_TB = """\
+`timescale 1ns/1ns
+module chan_tb;
+  import pssvm_pkg::*;
+`ifndef PSSVM_DPI
+  import pssvm_hif_pkg::*;
+`endif
+  import pssvm_tb_pkg::*;
+  initial begin : run
+    pssvm_engine     eng;
+    pssvm_tb_out     out;
+    pssvm_tb_plat    plat;
+    pssvm_tb_obs     obs;
+    pssvm_ctxt       ctxt;
+    string           img;
+    longint unsigned none[$];
+    longint unsigned ret;
+    bit              ok;
+    int              chan;
+    void'($value$plusargs("img=%s", img));
+`ifdef PSSVM_DPI
+    begin
+      pssvm_engine_dpi e;
+      e = new(img, "", "");
+      eng = e;
+    end
+`else
+    eng = pssvm_engine_hif::create(img, "", "fake");
+`endif
+    out  = new;
+    plat = new(out);
+    ctxt = new(eng, plat);
+    obs  = new(ctxt, out);
+    chan = ctxt.engine.event_id("c");
+    $display("PSSVM-CHAN: %0d %0d", chan, ctxt.engine.event_id("nope"));
+    fork
+      ctxt.call("pss_top::T", "", none, ret, ok);
+      begin
+        #50;
+        obs.put(chan, 'h142);
+      end
+    join
+    $display("PSSVM-TEST: %s T @%0t", ok ? "PASS" : "FAIL", $time);
+    out.close();
+    $finish;
+  end
+endmodule
+"""
+
+
+def _chan(tmp_path, dpi):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "c.pss").write_text(CHAN_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "c.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "c.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "chan_tb.sv"
+    top.write_text(CHAN_TB)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="chan_tb",
+                                        mdir="obj_chan")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run([str(tmp_path / "obj_chan" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-CHAN: 0 -1" in out, out + r.stderr
+    assert "PSSVM-TEST: PASS T @50" in out and "PSSVM-ERROR" not in out, out + r.stderr
+    assert "PSSVM-OUT: obs 0 'h142 @50" in out, out
+    assert "got=66" in out, out                     # 0x142 masked to bit[8]
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_bench_put_wakes_a_get_pyvm(tmp_path):
+    _chan(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_bench_put_wakes_a_get_dpi_native(tmp_path):
+    _chan(tmp_path, dpi=True)
+
+
+# F5.6: after an action runs, the bench reads its solved fields by name, in a
+# pssvm_ctxt `done` hook (standalone: tests/unit/integration/test_bc_obj_field.py).
+FIELD_PSS = """\
+component pss_top {
+    action T {
+        rand bit[8] a;
+        rand int b;
+        constraint { a == 7; b == a + 3; }
+    }
+}
+"""
+
+FIELD_TB = """\
+`timescale 1ns/1ns
+module field_tb;
+  import pssvm_pkg::*;
+`ifndef PSSVM_DPI
+  import pssvm_hif_pkg::*;
+`endif
+  import pssvm_tb_pkg::*;
+  class field_ctxt extends pssvm_ctxt;
+    function new(pssvm_engine eng, pssvm_platform_if platform);
+      super.new(eng, platform);
+    endfunction
+    virtual function void done(int h, string entry);
+      $display("PSSVM-FIELD: %s a=%0d b=%0d nope=%0d", entry, engine.obj_field(h, "a"),
+               engine.obj_field(h, "b"), engine.obj_field(h, "nope"));
+      $display("PSSVM-FIELD-ERR: %s", engine.error(h));
+    endfunction
+  endclass
+  initial begin : run
+    pssvm_engine     eng;
+    pssvm_tb_out     out;
+    pssvm_tb_plat    plat;
+    field_ctxt       ctxt;
+    string           img;
+    longint unsigned none[$];
+    longint unsigned ret;
+    bit              ok;
+    void'($value$plusargs("img=%s", img));
+`ifdef PSSVM_DPI
+    begin
+      pssvm_engine_dpi e;
+      e = new(img, "", "");
+      eng = e;
+    end
+`else
+    eng = pssvm_engine_hif::create(img, "", "fake");
+`endif
+    out  = new;
+    plat = new(out);
+    ctxt = new(eng, plat);
+    ctxt.call("pss_top::T", "", none, ret, ok);
+    $display("PSSVM-TEST: %s T", ok ? "PASS" : "FAIL");
+    out.close();
+    $finish;
+  end
+endmodule
+"""
+
+
+def _field(tmp_path, dpi):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "f.pss").write_text(FIELD_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "f.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "f.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "field_tb.sv"
+    top.write_text(FIELD_TB)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="field_tb",
+                                        mdir="obj_field")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run([str(tmp_path / "obj_field" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "PSSVM-TEST: PASS T" in out, out + r.stderr
+    assert "PSSVM-FIELD: pss_top::T a=7 b=10 nope=0" in out, out + r.stderr
+    assert "no field 'nope'" in out, out
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_bench_reads_solved_fields_pyvm(tmp_path):
+    _field(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_bench_reads_solved_fields_dpi_native(tmp_path):
+    _field(tmp_path, dpi=True)
+
+
+# F5.7b: a WAIT TIME of N ticks lasts N * 10**time_exp s whatever the
+# timescale the package is compiled under. PSS has no time statement, so the
+# entry is hand-built IR (one ScWait) in an image with time_exp = -9 (ns).
+WAIT_TB = """\
+module wait_tb;
+  import pssvm_pkg::*;
+`ifndef PSSVM_DPI
+  import pssvm_hif_pkg::*;
+`endif
+  import pssvm_tb_pkg::*;
+  initial begin : run
+    pssvm_engine     eng;
+    pssvm_tb_out     out;
+    pssvm_tb_plat    plat;
+    pssvm_ctxt       ctxt;
+    string           img;
+    longint unsigned none[$];
+    longint unsigned ret;
+    longint unsigned t0;
+    bit              ok;
+    void'($value$plusargs("img=%s", img));
+`ifdef PSSVM_DPI
+    begin
+      pssvm_engine_dpi e;
+      e = new(img, "", "");
+      eng = e;
+    end
+`else
+    eng = pssvm_engine_hif::create(img, "", "fake");
+`endif
+    out  = new;
+    plat = new(out);
+    ctxt = new(eng, plat);
+    #3;
+    t0 = pssvm_now_fs();
+    ctxt.call("pss_top::T", "", none, ret, ok);
+    $display("PSSVM-WAIT: %s exp=%0d fs=%0d", ok ? "PASS" : "FAIL", eng.time_exp(),
+             pssvm_now_fs() - t0);
+    out.close();
+    $finish;
+  end
+endmodule
+"""
+
+WAIT_TICKS = 250
+
+
+def _wait_image(tmp_path):
+    from pssc import driver
+    from zuspec.be.bc.lower import lower_module
+    from zuspec.ir.core import expr as E
+    from zuspec.ir.core import scenario as SC
+    from zuspec.ir.core.xf.pss_lower import PSSToScenarioPass
+    (tmp_path / "w.pss").write_text("component pss_top { action T { exec body { } } }\n")
+    module = PSSToScenarioPass(root="pss_top").lower(
+        driver.translate([str(tmp_path / "w.pss")]))
+    module.coroutines["T"].body.append(SC.ScWait(time=E.ExprConstant(value=WAIT_TICKS)))
+    model = lower_module(module, debug=True, profile="debug")
+    model.time_exp = -9
+    img = tmp_path / "w.zbc"
+    img.write_bytes(model.to_bytes())
+    return img
+
+
+def _wait(tmp_path, dpi, timescale):
+    img = _wait_image(tmp_path)
+    top = tmp_path / "wait_tb.sv"
+    top.write_text(WAIT_TB)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="wait_tb",
+                                        mdir="obj_wait", timescale=timescale)
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run([str(tmp_path / "obj_wait" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert f"PSSVM-WAIT: PASS exp=-9 fs={WAIT_TICKS * 10**6}" in out, out + r.stderr
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+@pytest.mark.parametrize("timescale", ["1ns/1ps", "1us/1ns"])
+def test_sim_wait_time_is_the_images_unit_pyvm(tmp_path, timescale):
+    _wait(tmp_path, False, timescale)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+@pytest.mark.parametrize("timescale", ["1ns/1ps", "1us/1ns"])
+def test_sim_wait_time_is_the_images_unit_dpi_native(tmp_path, timescale):
+    _wait(tmp_path, True, timescale)
+
+
+# ---- F6.10f2: heap collections on pyvm in the simulator (lane S2) ----------
+
+_CORPUS = ROOT / "packages" / "pss-corpus" / "compliance"
+#: corpus cases whose lists, maps and sets live on the heap. The C engine
+#: refuses heap images (tests/compliance/expected/bc-sim.toml), so pyvm
+#: shows S2 for them. constraint/list_rand has no image record yet (a
+#: random list), so it cannot be loaded by a simulator.
+_HEAP_CASES = ["types/list_methods", "types/map_set"]
+
+
+#: corpus cases with address claims (F7.6c). The C engine refuses claim
+#: images until M14 (bc-sim.toml), so they run on pyvm in the bench, with
+#: the image's regions as the bench's memory windows (F7.6a).
+_CLAIM_CASES = ["mem/claim_region", "mem/claim_disjoint", "mem/handle_from_claim",
+                "mem/handle_contig", "mem/handle_escape", "mem/get_tag",
+                "mem/sizeof_s", "mem/packed_rw", "mem/addr_abs"]
+
+
+#: corpus cases whose runs infer actions (M9b1a). The C engine infers
+#: nothing until M14 (bc-sim.toml), so they run on pyvm in the bench.
+_INFER_CASES = ["flow/buffer_infer_data", "flow/buffer_infer_chain",
+                "flow/state_infer_writer", "flow/stream_infer",
+                "flow/atomic_no_infer_inside", "resource/prevents_inference"]
+
+
+def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
+    """Each corpus case runs on pyvm in the bench with the standalone run's
+    messages and trace records (S2): the same lowering as the bc lane, the
+    same seed, time stamps aside. Returns the simulated runs' records, by
+    case."""
+    if not (_CORPUS / cases[0]).exists():
+        pytest.skip("pss-corpus not checked out")
+    import io
+    import json
+    monkeypatch.syspath_prepend(str(ROOT / "tests" / "compliance"))
+    from adapters import pssc_bc
+    from zuspec.be.bc import run
+    from zuspec.be.bc.bench import plusargs as bench_plusargs
+    from zuspec.be.bc.interp import NativeBlobBackend
+    from zuspec.be.bc.trace import binary, steps
+    from zuspec.be.bc.trace.writer import TraceWriter
+    _build_hif(tmp_path)
+    runs = {}
+    for case in cases:
+        name = case.replace("/", "_")
+        root = json.loads((_CORPUS / case / "test.json").read_text())["run"]["root"]
+        outcome, detail, model = pssc_bc.lower([str(_CORPUS / case / "test.pss")], root, [])
+        assert outcome == "ok", (case, detail)
+        img = tmp_path / f"{name}.zbc"
+        img.write_bytes(model.to_bytes())
+        d = tmp_path / f"tr_{name}"
+        r = subprocess.run(
+            [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry",
+             "+pssvm_platform=none", "+pss_seed=1", f"+pssvm_trace={d}",
+             *bench_plusargs(model)],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
+        out = r.stdout
+        assert r.returncode == 0 and "PSSVM-ENTRY: PASS" in out, (case, out + r.stderr)
+        lines, buf = [], io.StringIO()
+        w = TraceWriter(buf, model, clock=lambda: 0, test=root, seed=1)
+        res = run.run(model, None, None, 1, run.RunOpts(
+            solve_backend=NativeBlobBackend(), out=lines.append, events=w, watch=w.watch))
+        assert res.ok, (case, res.error)
+        want = [ln for ln in lines if ln.startswith("@@PSS-TRACE")]
+        assert len(want) > min_trace, (case, lines)
+        assert [ln for ln in out.splitlines() if ln.startswith("@@PSS-TRACE")] == want, \
+            (case, out)
+        sim = binary.load(str(d / "entry.ndjson"))[2]
+        alone = binary.read(binary.from_ndjson(buf.getvalue()))[2]
+        assert steps.diff(steps.steps(sim), steps.steps(alone)) is None, case
+        plain = [_plain_records(rs) for rs in (sim, alone)]
+        assert plain[0] == plain[1], (case, plain)
+        runs[case] = sim
+    return runs
+
+
+def _plain_records(recs):
+    """*recs* without time stamps, frame ids numbered by first use: the bench
+    builds the component tree at load (frame 0) before the entry starts, a
+    standalone run after it. A ``solve`` record keeps its values, not their
+    names: a loaded image names its solve's fields ``$<id>`` (model.py
+    ``SolveProblem`` from an image)."""
+    ids = {}
+    out = []
+    for x in recs:
+        y = {k: v for k, v in x.items() if k not in ("t", "time", "wall")}
+        if "coro" in y:
+            y["coro"] = ids.setdefault(y["coro"], len(ids))
+        if y.get("kind") == "solve" and "values" in y.get("detail", {}):
+            y["detail"] = dict(y["detail"],
+                               values=sorted(map(repr, y["detail"]["values"].values())))
+        out.append(y)
+    return out
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_heap_collections_match_standalone_pyvm(tmp_path, monkeypatch):
+    """A corpus case using lists, maps and sets runs on pyvm in the bench
+    with the standalone run's messages and trace records (S2)."""
+    _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, _HEAP_CASES)
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_claims_match_standalone_pyvm(tmp_path, monkeypatch):
+    """A corpus case with address claims, handles and packed memory access
+    runs on pyvm in the bench inside the image's regions, with the
+    standalone run's messages and trace records (S1/S2, F7.6c)."""
+    _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, _CLAIM_CASES, min_trace=0)
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_inferred_actions_match_standalone_pyvm(tmp_path, monkeypatch):
+    """The inference corpus runs on pyvm in the bench with the standalone
+    run's messages and trace records (S1/S2), and the simulated trace names
+    each inferred action as such: its ``action`` start record says which
+    action it was inferred for, one that starts in the same run (M9b1a,
+    F9.5)."""
+    runs = _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, _INFER_CASES, min_trace=0)
+    for case, recs in runs.items():
+        starts = [r["detail"] for r in recs
+                  if r.get("kind") == "action" and r["detail"].get("phase") == "start"]
+        inf = [d for d in starts if "inferred_for" in d]
+        assert inf, (case, starts)
+        stims = {d["stim"] for d in starts}
+        assert all(d["inferred_for"] in stims for d in inf), (case, starts)

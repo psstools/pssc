@@ -179,14 +179,15 @@ def _py_calls(image):
         h = eng.call_start(entry, path)
         assert h > 0, eng.error(0)
         while (st := eng.run(h)) == 1:
-            addr = eng.req_u64(h, "addr") & ((1 << 64) - 1)
-            if eng.req_int(h, "kind"):
-                mem[addr] = eng.req_u64(h, "data")
-                seen.append(f"W {addr:x} {mem[addr]:x}")
-                eng.complete(h, 0)
-            else:
-                seen.append(f"R {addr:x}")
-                eng.complete(h, mem.get(addr, 0))
+            while (rid := eng.take(h)) >= 0:
+                addr = eng.req_u64(h, rid, "addr") & ((1 << 64) - 1)
+                if eng.req_int(h, rid, "kind"):
+                    mem[addr] = eng.req_u64(h, rid, "data")
+                    seen.append(f"W {addr:x} {mem[addr]:x}")
+                    eng.complete(h, rid, 0)
+                else:
+                    seen.append(f"R {addr:x}")
+                    eng.complete(h, rid, mem.get(addr, 0))
         assert st == 0, eng.error(h)
         rets.append(eng.result(h))
         eng.call_end(h)

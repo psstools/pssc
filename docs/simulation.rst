@@ -124,7 +124,7 @@ spy), since nothing could run it in the simulator:
    $ pssc build <model .pss files> --root wb_dma_c --api --image wb_api.zbc --native
 
 ``pssc sv-pssvm-path --lib`` prints the C engine's DPI library (built and
-cached on first use). Compile ``pssvm_pkg.sv`` with ``+define+PSSVM_DPI``
+cached on first use, with dv-solve linked when it is installed). Compile ``pssvm_pkg.sv`` with ``+define+PSSVM_DPI``
 and link the library; pyhdl-if is not needed:
 
 .. code-block:: text
@@ -137,7 +137,17 @@ and link the library; pyhdl-if is not needed:
 
 The testbench's engine is ``pssvm_engine_dpi``: ``new(img)`` loads the
 image and constructs the root. Imports reach a subclass's ``call_import``
-task by name (``req.name``), as on the default engine. Server mode, the
+task by name (``req.name``), as on the default engine; an import that
+returns a struct has ``req.nret`` fields, which ``call_import`` pushes on
+``req.rets`` in declaration order. A string argument arrives as an index into
+the image's string table; ``engine.string_at(int'(req.args[i]))`` gives its
+text (on both engines). An import that returns a ``string`` (or a struct
+with a string field) is answered by setting ``req.ret_s[leaf]`` (0 for a
+plain string result); only the pyhdl-if engine (pyvm) accepts it, since the
+C engine refuses images with string results. It also refuses, when it
+loads, an image whose actions claim addresses (``addr_reg_pkg`` claims): it
+does not keep the claim ledger yet (M14), so run those on pyvm. The generic bench logs the arguments named by
+``+pssvm_str=<import>:<arg>,...`` that way. Server mode, the
 debugger (``+pssvm_dbg_on_fail``, ``+pssvm_dbg_start``, ``pssc sim
 attach``) and ``pssc sim reload`` work on it as described below; start the
 workspace daemon first (``pssc daemon start``), since the C engine cannot.
@@ -211,6 +221,61 @@ line and counts as neither passed nor failed:
    PSSVM-SUMMARY: 1 passed, 0 failed, 1 skipped
 
 Run one simulation per test (``+pssunit=NAME``) to run them all.
+
+A model with executors (``set_executor``, executor groups and claims)
+tags each memory access with the executor it runs on. A platform with one
+agent per core overrides ``access`` and routes on the executor's instance
+path; accesses of one executor arrive one at a time, in issue order, while
+those of different executors overlap:
+
+.. code-block:: systemverilog
+
+   class my_plat extends pssvm_platform_if;
+     pssvm_engine eng;
+     my_agent     agents[string];   // keyed by executor path, e.g. "d0.core"
+     virtual task access(pssvm_req req, output longint unsigned rdata);
+       agents[eng.exec_path(req.executor)].access(req, rdata);
+     endtask
+   endclass
+
+A bench can feed a PSS ``channel_c``: every channel instance in the model
+has an id, ``engine.event_id(path)`` (-1 when there is none), and
+``ctxt.notify(2, id, value)`` puts a value on it, waking a ``get()`` that
+waits there. ``pssvm_tb_obs.put(id, value)`` does the same and logs it.
+Putting on a full channel is an error in the call that waits on it.
+
+.. code-block:: systemverilog
+
+   chan = ctxt.engine.event_id("rx_chan");
+   fork
+     ctxt.call("pss_top::T", "", none, ret, ok);
+     begin
+       @(posedge rx_valid);
+       obs.put(chan, rx_data);
+     end
+   join
+
+To read the values an action was solved with, override ``done`` in a
+``pssvm_ctxt`` subclass; it runs after each call, and
+``engine.obj_field(h, name)`` gives a field's value (0, with
+``engine.error(h)`` set, for an unknown name):
+
+.. code-block:: systemverilog
+
+   class my_ctxt extends pssvm_ctxt;
+     function new(pssvm_engine eng, pssvm_platform_if platform);
+       super.new(eng, platform);
+     endfunction
+     virtual function void done(int h, string entry);
+       $display("%s: size=%0d", entry, engine.obj_field(h, "size"));
+     endfunction
+   endclass
+
+An image says how long one engine tick is: ``engine.time_exp()`` (one tick
+is ``10**time_exp`` s; -12 by default). ``pssvm_ctxt`` copies it into the
+platform before each call, and the platform's ``wait_time(ticks)`` waits that
+real time whatever ``timescale`` the package and the bench are compiled
+under. A platform that overrides ``wait_time`` should do the same.
 
 A suite with ``@pssunit_pkg::session`` functions (:doc:`writing-tests`)
 works the other way: the runner calls them once, before the first test's
@@ -462,6 +527,12 @@ A test run again after ``pssc sim resume --rerun`` rewrites its file. The
 engine traces through ``pssvm_engine::trace(dir, name)`` ("" ``name`` ends
 the trace); an engine of your own may leave it out (no trace).
 
+The traces are also the simulation's coverage: ``pssc cov from-trace tr
+--image rl.zbc -o sim.cdb`` counts their statements, branch arms and
+register accesses, and
+``pssc cov merge`` sums them with a standalone ``pssc test --cov`` run's
+(see :doc:`coverage`).
+
 With ``+pssvm_dbgsig`` the model's place is also a set of signals, for the
 waveform beside the bus. Instantiate module ``pssvm_dbg`` (in
 ``pssvm_pkg.sv``) anywhere in the testbench and add its signals:
@@ -480,11 +551,86 @@ an engine of your own that leaves them out); without the plusarg they stay
 still. The string signals show in a waveform where the dump format and
 viewer carry strings; otherwise ``$display`` them on ``seq``.
 
+The generic bench
+-----------------
+
+zuspec-be-bc ships a bench with no DUT (``share/sv/tb``, top ``pssvm_tb``:
+memory, register file, IRQ source, output channel) that runs any image on the
+C engine over DPI-C, or on the Python engine over pyhdl-if. ``+img=x.zbc``
+runs the image's tests; with ``+pssvm_entry`` (or ``+pssvm_entry=<name>``) it
+runs one entry instead, by default the image's own root action, and prints
+``PSSVM-ENTRY: PASS|FAIL``. ``<name>`` is a function or an action, by short
+(``T``) or qualified (``pss_top::T``) name; an action runs on its own object,
+its random fields solved, so the C engine needs the solver that
+``pssc sv-pssvm-path --lib`` links when dv-solve is installed.
+``+pssvm_args=<v>,<v>,...`` passes the entry's arguments (decimal): a
+function's, or an exported action's parameters. An action exported with
+parameters (``export A(bit[8] mode);``) takes one argument per parameter,
+which fixes that field; the other fields are solved around it, and with no
+arguments the parameters are randomized like any random field. Both the
+Python and the C engine take action arguments. A testbench of its own can
+call an action with typed arguments instead: ``pssc sv-entries x.zbc -o
+x_entries.sv`` writes a package with a task per action entry, e.g.
+``pss_top_X(ctxt, 8'd5, ok)`` for ``export X(bit[8] mode);`` in ``pss_top``.
+A simulation is one PSS run: the actions it calls share one component tree,
+the tree's ``exec run_start`` blocks run before the first action, and its
+``exec run_end`` blocks run when the bench calls the reserved entry
+``$run_end`` (``ctxt.call("$run_end", ...)``) at the end of the run. The
+generic bench does this after its entry; a bench of its own that runs actions
+should too. ``$run_end`` does nothing when the image has no such blocks or no
+action has run (and on the C engine, which refuses images that have them).
+The bench's memory is sparse and, by default, open: any address reads and
+writes (unwritten bytes read 0; ``+pssvm_mem=<file>`` preloads it,
+``+pssvm_reg=<name>@<addr>[=<reset>],...`` adds 32-bit registers). An image
+whose PSS declares address spaces and regions limits it:
+``+pssvm_win=<addr>:<size>,...`` (hex) names the windows memory accesses
+must fall in, and an access outside all of them, and not a register's, prints
+``PSSVM-ERROR: memory read|write of <n> bytes at '<addr> outside the image's
+regions``, is not done (a read returns 0) and fails the test running, on
+either engine. ``zuspec.be.bc.bench.plusargs(model)`` builds the argument
+from the image's memory map (the compliance lane passes it).
+A test preloads and reads back bench memory through pssunit's back door,
+``mem_poke(addr, data, size)`` and ``mem_peek(addr, size)`` (``size`` in
+bytes): the bench serves them in zero time, with no bus access, on either
+engine; outside the windows they fail the test like an access would
+(``memory back-door write|read``).
+Each bus access takes ``+pssvm_lat=<n>`` time units (hex, default ``a``).
+``+pssvm_fuzz=<seed>:<lo>:<hi>`` (hex) fuzzes the timing instead: each access
+takes, and each import (not the back door) waits before it returns, a delay
+drawn from ``[lo, hi]`` by a generator seeded with ``<seed>``. The same seed
+gives the same times on any simulator; a test's records should not change
+with the fuzz seed, only their times.
+``+pssvm_opts=seed=<n>,verbosity=<n>`` sets the seed and the ``message()``
+verbosity; each ``message()`` text prints as a ``PSSVM-OUT: msg`` line.
+PSS ``file_open`` / ``file_write`` / ``file_close`` / ``file_exists`` work on
+both engines in simulation: the engine opens the file itself, relative to the
+simulator's working directory. ``file_read``, ``file_read_lines`` and
+``file_write_lines`` work on the Python engine only: they make run-time
+strings and lists, which the C engine does not have yet. Add
+``trace=<file>`` to write the engine's debug events to ``<file>`` as a binary
+trace (``.pstrace``; ``trace_mask=<n>`` narrows them), the same records a
+standalone run on the C engine writes. ``+pss_seed=<n>`` seeds either engine
+(it wins over ``seed=`` in ``+pssvm_opts``; on the Python engine it also
+seeds the component tree, as ``pssc test --seed`` does), and the seed is
+recorded in the trace header (key ``seed``): the C engine's ``trace=`` file,
+or the Python engine's ``+pssvm_trace=DIR`` file, which the bench writes for
+an entry too. The same seed picks the same values in and out of simulation,
+so a bench run can be reproduced standalone from its trace. Seeds are keyed by
+default: adding an unrelated action to a scenario leaves the other actions'
+values unchanged. On the C engine, ``+pss_seed_mode=stream`` selects the older
+positional seeds (``run.RunOpts(seed_mode="stream")`` standalone). The compliance lane
+``tests/compliance/test_compliance_bc_sim.py`` runs the corpus this way, one
+bench build for all of it, and checks each passing run's trace against a
+standalone run of the same image and seed. The bench depends only on its SV
+sources and the engine library, never on an image, so one build serves every
+test: the lane stamps the build with a hash of those inputs and reuses it
+while the hash holds.
+
 Not yet
 -------
 
 - Exported actions are not run by the engine (the facade's task reports
   ``PSSVM-ERROR``); functions are.
-- A string argument or result, and a callee's writes to a struct argument,
-  are not carried.
+- A string result, and a callee's writes to a struct argument, are not
+  carried.
 - The root's constructor runs inside ``create`` and must not access the bus.
