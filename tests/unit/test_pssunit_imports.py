@@ -154,6 +154,17 @@ def test_a_double_call_without_a_double_fails_by_name():
         _call(RunState(), "poke_reg", "dma.csr", 1)
 
 
+def test_a_device_model_is_a_double_in_part():
+    class Model:                         # gives base(), and nothing else
+        def base(self, name):
+            return 0x1000_0000
+    st = RunState(double=Model())
+    assert _call(st, "base", "dma") == 0x1000_0000
+    with pytest.raises(NoDouble, match=r"status_sequence needs "
+                       r"status_sequence\(\), and platform Model has none"):
+        _call(st, "status_sequence", "dma.csr", "done", 1)
+
+
 class _Double:
     def __init__(self):
         self.regs = {"dma.csr": 0x41}

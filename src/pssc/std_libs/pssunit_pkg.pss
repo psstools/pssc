@@ -326,6 +326,12 @@ package pssunit_pkg {
     function void check_reg(string reg, bit[64] v, string what = "");
     import target function check_reg;
 
+    /** Check that a covergroup bin was hit at least its `at_least` times so
+     *  far in this test: `<covergroup>.<coverpoint or cross>.<bin>`, as
+     *  `pssc cov gaps` names it, or its unique suffix after a `::`. */
+    function void check_covered(string bin, string what = "");
+    import target function check_covered;
+
     /** Compare one field of a register, read through the back door. */
     function void check_field(string reg, string field, bit[64] v, string what = "");
     import target function check_field;
@@ -366,26 +372,25 @@ package pssunit_pkg {
 
     /**
      * Not for tests to call. pssc rewrites each check above into temporaries
-     * and calls of these two (pssc.testing.check_rewrite): one
-     * `check_operand` per captured operand, in order, then `check_capture`.
-     * `id` names the check's site in the model's check table (its text,
-     * operands and string arguments), and `ok` is its outcome where the
-     * model decides it. Only scalars cross, at most two per call, so they
-     * run on bc.
+     * and one call of this (pssc.testing.check_rewrite). `id` names the
+     * check's site in the model's check table (its text, operands and
+     * string arguments), `ok` is its outcome where the model decides it,
+     * and `a`, `b` are its first `n` (0-2) captured operands. Only scalars
+     * cross, so it runs on bc.
      */
-    function void check_operand(int[64] v);
-    import target function check_operand;
-
-    function void check_capture(int[32] id, bool ok);
+    function void check_capture(int[32] id, bool ok, int[32] n,
+                                int[64] a, int[64] b);
     import target function check_capture;
 
     /**
      * Not for tests to call either. Each call of a platform-double function
      * below whose register names are literal strings becomes one of these:
      * `id` names its site (the function and the strings), `v` is its scalar
-     * argument (0 when it has none). `double_handle` is `base`'s.
+     * argument (0 when it has none), `lead` the scalar before the strings
+     * of `poke_field_at` and `schedule_after` (0 for the others).
+     * `double_handle` is `base`'s.
      */
-    function bit[64] double_call(int[32] id, bit[64] v);
+    function bit[64] double_call(int[32] id, bit[64] v, int[64] lead);
     import target function double_call;
 
     function addr_handle_t double_handle(int[32] id);

@@ -151,7 +151,7 @@ def _check(paths, devices, exempt, targets) -> None:
             raise driver.CompileError(
                 f"--targets {tname}: not an operation-model target")
         for dev in devices:
-            ctx = driver.translate(paths)
+            ctx = driver.translate(paths, floats=getattr(tgt, "floats", False))
             opts = argparse.Namespace(progseq_root=dev, output_dir=".")
             model = tgt.build_model(ctx, opts)
             if model.total_operations() == 0:

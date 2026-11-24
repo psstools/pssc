@@ -406,6 +406,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="where --trace writes <test-id>.ndjson; default: .pssunit/traces",
     )
     te.add_argument(
+        "--plan-out", dest="plan_out", metavar="DIR", default=None,
+        help="write each test's realised plan (the actions that ran, their "
+        "values, flow objects, resource claims, order and each select/if/"
+        "repeat outcome) to DIR/<test-id>.plan.json; --engine py only",
+    )
+    te.add_argument(
+        "--reduce", dest="reduce", action="store_true", default=False,
+        help="reduce a failing test to the fewest actions that still fail "
+        "the same way (the others still planned, with no effects), with the "
+        "same seed; writes .pssunit/reduce/<test-id>.json; --engine py only",
+    )
+    te.add_argument(
+        "--drop", dest="drop", metavar="FILE|IDS", default=None,
+        help="run the actions with these stim ids (comma separated, or a "
+        "--reduce file's 'dropped') with no effects; --engine py only",
+    )
+    te.add_argument(
         "--cov-scope", dest="cov_scope", metavar="COMP", action="append",
         default=None,
         help="count coverage only in component type COMP, its sub-components "
@@ -453,6 +470,10 @@ def build_parser() -> argparse.ArgumentParser:
     te.add_argument("-q", "--quiet", action="store_true",
                     help="summary line only")
     te.set_defaults(func=_cmd_test)
+
+    # --- run ---------------------------------------------------------------
+    from .testing.run_cmd import add_parser as _add_run_parser
+    _add_run_parser(sub)
 
     # --- model -------------------------------------------------------------
     from .devenv.model_cmd import add_parser as _add_model_parser
@@ -513,9 +534,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--lib", action="store_true",
         help="print the path to the C engine's shared library (built on first "
              "use) that a simulation links for the native engine "
-             "(+define+PSSVM_DPI, class pssvm_engine_dpi)",
+             "(+define+PSSVM_DPI, class pssvm_engine_dpi); it links "
+             "dv-solve when installed, so actions can randomize",
     )
     spp.set_defaults(func=_cmd_sv_pssvm_path)
+
+    sve = sub.add_parser(
+        "sv-entries",
+        help="write an SV package with a task per action entry of a "
+             "`pssc build --image` image: task <comp>_<action>(ctxt, "
+             "<exported parameters>, output bit ok) runs the action with "
+             "those fields fixed",
+    )
+    sve.add_argument("image", help="the .zbc image")
+    sve.add_argument("-o", "--output", metavar="FILE",
+                     help="write the package here (default: stdout)")
+    sve.add_argument("--package", default="pssvm_entries_pkg", metavar="NAME",
+                     help="the package name (default: pssvm_entries_pkg)")
+    sve.set_defaults(func=_cmd_sv_entries)
 
     # --- c-core-path / cpp-core-path --------------------------------------
     ccp = sub.add_parser(
@@ -685,13 +721,14 @@ def _cmd_sv_core_path(args: argparse.Namespace) -> int:
     return 0
 
 
-#: The SV engine package under ``pssc/share/sv/pssvm``.
+#: The SV engine package, shipped by be-bc (``zuspec/be/bc/share/sv``).
 SV_PSSVM_PKG = "pssvm_pkg.sv"
 
 
 def sv_pssvm_dir() -> Path:
-    """Return the directory of the bundled SV engine package (``pssc/share/sv/pssvm``)."""
-    return sv_core_dir() / "pssvm"
+    """Return the directory of the SV engine package (be-bc ``share/sv``)."""
+    from zuspec.be.bc.share import sv_dir
+    return sv_dir()
 
 
 def sv_pssvm_pythonpath() -> str:
@@ -706,10 +743,29 @@ def _cmd_sv_pssvm_path(args: argparse.Namespace) -> int:
         return 0
     if getattr(args, "lib", False):
         from .testing.native import engine_lib
-        print(engine_lib())
+        try:                        # action roots randomize in the simulator
+            import dv_solve  # noqa: F401
+            solver = True
+        except ImportError:
+            solver = False
+        print(engine_lib(solver=solver))
         return 0
     d = sv_pssvm_dir()
     print(d / SV_PSSVM_PKG if args.file else d)
+    return 0
+
+
+def _cmd_sv_entries(args: argparse.Namespace) -> int:
+    from zuspec.be.bc import run, sv_entries
+    try:
+        text = sv_entries.emit(run.load(args.image), args.package)
+    except (OSError, ValueError) as e:
+        print(f"pssc: sv-entries: {e}", file=sys.stderr)
+        return 1
+    if args.output:
+        Path(args.output).write_text(text)
+    else:
+        sys.stdout.write(text)
     return 0
 
 

@@ -1,7 +1,7 @@
 """P1.11a: ``pssunit_pkg`` checks capture their operands (T1.11, part a).
 
-``check_rewrite`` turns each check into temporaries, ``check_operand`` calls
-and one ``check_capture(id, ok)``, with a table of the check's source text and
+``check_rewrite`` turns each check into temporaries and one
+``check_capture(id, ok, n, a, b)``, with a table of the check's source text and
 operands; so the checks lower to bc, and each operand is evaluated once.
 """
 from __future__ import annotations
@@ -42,14 +42,10 @@ def suite(tmp_path_factory):
 class Recorder(pv.Platform):
     def __init__(self):
         super().__init__()
-        self.ops, self.caps = [], []
+        self.caps = []
 
-    def check_operand(self, v):
-        self.ops.append(v)
-
-    def check_capture(self, cid, ok):
-        self.caps.append((cid, ok, self.ops))
-        self.ops = []
+    def check_capture(self, cid, ok, n, a, b):
+        self.caps.append((cid, ok, [a, b][:n]))
 
 
 def _line(text: str) -> int:
@@ -103,16 +99,11 @@ def test_check_capture_records_on_the_ledger():
                  id=1, kind="require", file="f.pss", line=4, col=5,
                  text="require(x < 2)", op="<", stops=True, what="small")}
     st = RunState(checks=sites)
-    run = imports.IMPORTS["pssunit_pkg::check_operand"]
     cap = imports.IMPORTS["pssunit_pkg::check_capture"]
-    run(st, 3)
-    run(st, 4)
-    cap(st, 0, False)
-    assert st.ledger.failures == ["check: a=3 b=4"] and st.operands == []
-    run(st, 7)
-    run(st, 2)
+    cap(st, 0, False, 2, 3, 4)
+    assert st.ledger.failures == ["check: a=3 b=4"]
     with pytest.raises(RequireFailed, match="small"):
-        cap(st, 1, False)
+        cap(st, 1, False, 2, 7, 2)
     assert st.ledger.n_fail == 2
 
 
@@ -149,8 +140,9 @@ def test_the_runner_keeps_the_ledger_and_require_stops(tmp_path):
     assert (n_pass, n_fail) == (1, 2)
     assert led.failures == ["one", "n is set"]
     assert s.stopped == "n is set"
-    assert ("check_capture", [2, 0]) in s.imports.calls
-    assert all(a != [3, 1] for q, a in s.imports.calls)    # check(n == 7) never ran
+    caps = [a for q, a in s.imports.calls if q == "check_capture"]
+    assert [2, 0] in [a[:2] for a in caps]
+    assert all(a[0] != 3 for a in caps)    # check(n == 7) never ran
 
 
 def test_each_run_starts_a_new_ledger(tmp_path):

@@ -296,6 +296,33 @@ nothing, a parse or elaboration error, an unresolvable test base; no report) ·
 `3` internal error · `5` nothing selected — no tests found, or none matched.
 Full reference, with worked output: [`docs/test-command.rst`](test-command.rst).
 
+## `pssc run`
+
+Run one root action once, with a seed, outside a test suite.
+
+```
+pssc run SOURCES... --root COMP::ACTION [--seed N] [--platform SPEC] [--no-debug]
+```
+
+The image and the run are `pssc test`'s: the action runs on be-bc's run API
+(the Python VM), with the root's `@pssunit_pkg::setup` / `teardown` functions
+around it and its `pssunit_pkg` checks counted. What the action prints goes to
+stdout, then one verdict line, `PASS COMP::ACTION seed=N` or
+`FAIL COMP::ACTION seed=N: <why>`. The same seed gives the same run.
+
+| Option | Description |
+|---|---|
+| `SOURCES...` | PSS source file(s) |
+| `--root COMP::ACTION` | the root component and the action to run (required) |
+| `--seed N` | solver seed; default random, and always reported |
+| `--platform SPEC` | `fake`, `py:<module>[:<Class>]` or `replay:<trace>`, as for `pssc test`; default `[tool.pssunit].platform` in `pyproject.toml`, else `pssc test`'s default platform |
+| `--no-debug` | run the release image (default: the debug image) |
+
+Exit codes: `0` the run passed · `1` it failed (a solve with no solution, an
+error the model raises, a failed check) · `2` the model did not compile, the
+root's component did not lower, or it has no such action · `3` the platform
+did not load.
+
 ## `pssc model`
 
 ```
@@ -444,10 +471,37 @@ pssc sv-pssvm-path [--file | --py | --lib]
 
 | Option | Description |
 |---|---|
-| (none) | print the directory (`.../pssc/share/sv/pssvm`) |
+| (none) | print the directory (`.../zuspec/be/bc/share/sv`, shipped by zuspec-be-bc) |
 | `--file` | print the path to `pssvm_pkg.sv` |
 | `--py` | print the `PYTHONPATH` the pyvm engine needs (pssc and `pssvm_dpi_shim.py`) |
-| `--lib` | print the path to the C engine's shared library (`libpssvm.so`, built on first use) |
+| `--lib` | print the path to the C engine's shared library (`libpssvm-solve.so` with dv-solve linked when installed, else `libpssvm.so`; built on first use) |
+
+## `pssc sv-entries`
+
+Write a SystemVerilog package with one task per action entry of a
+`pssc build --image` image, so a testbench calls an exported action with
+typed arguments instead of `+pssvm_args`. The task for `pss_top::X` is
+`pss_top_X(pssvm_ctxt ctxt, <parameters>, output bit ok)`: one input per
+parameter of the action's `export` (`export X(bit[8] mode);` gives
+`input bit [7:0] mode`; a signed parameter is `bit signed`), which fixes that
+field while the others are solved around it. An action without parameters
+gets a task with only `ctxt` and `ok`. Compile the package after
+`pssvm_pkg.sv`; it works on either engine.
+
+```systemverilog
+import pssvm_entries_pkg::*;
+bit ok;
+pss_top_X(ctxt, 8'd5, ok);
+```
+
+```
+pssc sv-entries IMAGE.zbc [-o FILE] [--package NAME]
+```
+
+| Option | Description |
+|---|---|
+| `-o FILE`, `--output FILE` | write the package to FILE (default: stdout) |
+| `--package NAME` | the package name (default `pssvm_entries_pkg`) |
 
 ## `pssc c-core-path` / `pssc cpp-core-path`
 

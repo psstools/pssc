@@ -21,7 +21,6 @@ an error located at the annotation.
 from __future__ import annotations
 
 import dataclasses as _dc
-import re
 from typing import Any, Dict, FrozenSet, List, Optional
 
 MOCK = "pssunit_pkg::mock_c"
@@ -51,22 +50,7 @@ class Hook:
     entry: Optional[str] = None
 
 
-def reg_names(registers: Dict[int, Dict], components) -> Dict[str, set]:
-    """Each way to name a register (module doc) -> the reg-ids it names."""
-    ctype = (dict(zip(components.paths, components.types))
-             if components is not None else {})
-    names: Dict[str, set] = {}
-    for rid, r in registers.items():
-        path = r["path"]
-        group, _, leaf = path.rpartition(".")
-        leaf = re.sub(r"\[\d+\]$", "", leaf)
-        keys = {path, re.sub(r"\[\d+\]", "", path)}
-        t = ctype.get(group)
-        if t:
-            keys |= {f"{t}.{leaf}", f"{t.rpartition('::')[2]}.{leaf}"}
-        for k in keys:
-            names.setdefault(k, set()).add(rid)
-    return names
+from zuspec.be.bc.platform.base import reg_names  # noqa: E402,F401 (F1.10)
 
 
 def _src(ann) -> Optional[str]:

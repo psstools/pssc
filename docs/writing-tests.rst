@@ -91,17 +91,23 @@ call                                   meaning
 ``check_written(reg, field, v)``       the test's last write set the field to
                                        ``v``
 ``check_not_accessed(reg)``            the test never read or wrote the register
+``check_covered(bin)``                 the covergroup bin has its ``at_least``
+                                       hits so far in this test; ``bin`` is
+                                       ``<covergroup>.<point>.<bin>`` as
+                                       ``pssc cov gaps`` names it, or its unique
+                                       suffix after a ``::`` (``"cs.cp_a.hi"``);
+                                       Python VM only
 ``fail(msg)``                          a failure; stop
 ====================================== =========================================
 
 pssc rewrites each of these calls before lowering
 (``pssc.testing.check_rewrite``): each operand is evaluated once, into a
-temporary, and the call becomes ``check_operand(v)`` for each operand and
-then ``check_capture(id, ok)``, whose ``id`` names the call's source text and
-operands in the model's check table. So a failure can report each operand's
-value, and only scalars cross to the runner. The string arguments (``reg``,
+temporary, and the call becomes one ``check_capture(id, ok, n, a, b)``,
+which carries its ``n`` operands in ``a`` and ``b`` and whose ``id`` names the
+call's source text and operands in the model's check table. So a failure
+can report each operand's value, and only scalars cross to the runner. The string arguments (``reg``,
 ``field``, ``what``, ``msg``) must be literals for the rewrite; tests do not
-call ``check_operand`` or ``check_capture`` themselves.
+call ``check_capture`` themselves.
 
 ``pssc test`` counts these checks with the ledger's (``1/2 checks``) and
 prints a card under the failed test. A failed check is shown as a failure card: where it is, the call with each
@@ -120,7 +126,10 @@ Platform double
 ---------------
 
 Also imports. They need a platform double in the run, and fail by name in a
-run without one.
+run without one. The double is the register fake (``--platform fake``), or a
+``--platform py:MOD:CLASS`` platform whose class has ``base(name)``: a device
+model (as ``examples/fw_wb_dma_uvm/tests/pss/wb_dma_model.py``) that gives
+the base and none of the rest. A call it lacks fails by name.
 
 ======================================== =======================================
 call                                     meaning
@@ -157,7 +166,7 @@ call                                                meaning
 =================================================== ==========================================
 
 Their names are rewritten the same way; the ``index`` of ``poke_field_at``
-and the ``delay`` of ``schedule_after`` go first, as a ``check_operand``.
+and the ``delay`` of ``schedule_after`` are passed with them.
 ``schedule_after`` with a name no hook has is an error. A call written ``pssunit_pkg::f(...)``
 is rewritten as ``f(...)`` after ``import pssunit_pkg::*`` is.
 
@@ -501,6 +510,48 @@ It fails if the test runs to completion, fails a check, or stops with an
 error whose message does not contain ``text``; the report says what was
 expected and what happened. A model that does not build or cannot be
 solved is reported as that, never as the expected error.
+
+
+Memory: address spaces and claims
+---------------------------------
+
+A model declares its memory with ``addr_reg_pkg`` (LRM 24.8): an address
+space in a component, regions added to it in ``exec init_down``, and claims
+as ``rand`` fields of actions.
+
+.. code-block:: pss
+
+   import addr_reg_pkg::*;
+   component pss_top {
+     transparent_addr_space_c<> mem;
+     exec init_down {
+       transparent_addr_region_s<> r;
+       r.size = 0x100; r.addr = 64'h40000000;
+       (void)mem.add_region(r);
+     }
+     action A {
+       rand transparent_addr_claim_s<> c;
+       constraint c.size == 128; constraint c.alignment == 128;
+     }
+   }
+
+Each claim binds to the nearest space above its action whose trait matches.
+A transparent claim gets its address from the solve: it lands inside a
+region, aligned, and apart from every claim that may be live at the same
+time -- the other claims of its action, claims of parallel branches, and
+claims made ``permanent`` (LRM Table 29); its ``addr`` is readable in
+``exec`` blocks. A claim in a contiguous space (``contiguous_addr_space_c``,
+``addr_claim_s``) is placed first-fit in its region after the solve, the
+same way; its address is not readable in PSS yet. A claim that does not fit
+is a run error naming its size and alignment.
+
+The build refuses, at the line: a claim inside a struct field; a claim with
+no space of its trait, or with two; a region whose size or address is not a
+constant; and an allocation mode that asks for shared memory (``SHARED``,
+``OVERLAP``, ``SAME_ADDRESS``). The image lists every space and region in
+its memory map. The C engine (``--engine c``, simulation over DPI-C) refuses
+an image whose actions claim addresses until it keeps the claim ledger
+(M14); run such models on the Python engine.
 
 
 Examples in doc comments

@@ -20,6 +20,8 @@ import nothing implements would otherwise read as 0 and pass silently.
 
 The platform-double calls forward to ``RunState.double``, which has the
 :class:`Double` shape; a run with no double fails such a call by name.
+The double is the platform when it is a ``RegisterFake``, or when it has a
+``base(name)`` method (a device model, which may have only some of the rest).
 """
 from __future__ import annotations
 
@@ -71,8 +73,8 @@ class Double(Protocol):
     def peek_field(self, reg: str, field: str) -> int: ...
     def poke_reg(self, reg: str, v: int) -> None: ...
     def poke_field(self, reg: str, field: str, v: int) -> None: ...
-    def mem_poke(self, addr: int, data: int, size: int) -> None: ...
-    def mem_peek(self, addr: int, size: int) -> int: ...
+    def mem_poke(self, addr: int, data: int, width: int) -> None: ...  # bits
+    def mem_peek(self, addr: int, width: int) -> int: ...
     def last_written(self, reg: str, field: str) -> Optional[int]: ...
     def accessed(self, reg: str) -> bool: ...
     def complete_after(self, reg: str, field: str, reads: int) -> None: ...
@@ -89,8 +91,6 @@ class RunState:
     double: Optional[Double] = None
     #: check id -> site (the model's ``checks``, from ``check_rewrite``)
     checks: Dict[int, Any] = field(default_factory=dict)
-    #: operands captured for the check about to be recorded
-    operands: List[int] = field(default_factory=list)
     #: each rewritten check recorded, in order: ``(check id, ok, operands)``
     captured: List[Any] = field(default_factory=list)
     #: a mock's state (``state_get``/``state_set``), for this test
@@ -106,12 +106,27 @@ class RunState:
     seq_mark: int = 0
     #: check id -> why a ``check_seq`` there failed (its failure card shows it)
     reasons: Dict[int, str] = field(default_factory=dict)
+    #: the run's covergroups binned so far (``bin_samples``' report), for
+    #: ``check_covered``; None: the engine has no covergroup samples
+    covergroups: Optional[Callable[[], Dict[str, Any]]] = None
+
 
     def need_double(self, call: str) -> Double:
         if self.double is None:
             raise NoDouble("%s::%s needs a platform double, and this run has none"
                            % (PACKAGE, call))
         return self.double
+
+
+def _double_method(st: RunState, call: str, name: str):
+    """``name`` of the run's double; a platform that is a double only in
+    part (a device model with ``base``) fails a call it lacks by name."""
+    d = st.need_double(call)
+    fn = getattr(d, name, None)
+    if fn is None:
+        raise NoDouble("%s::%s needs %s(), and platform %s has none"
+                       % (PACKAGE, call, name, type(d).__name__))
+    return fn
 
 
 def implements(name: str) -> Callable:
@@ -175,6 +190,37 @@ def _check_reg(st: RunState, reg: str, v: int, what: str = "") -> None:
     got = st.need_double("check_reg").peek_reg(reg)
     st.ledger.record(got == v, _what(what, "check_reg: %s == %#x (is %#x)"
                                      % (reg, v, got)))
+
+
+def _cg_bins(report: Dict[str, Any]):
+    """Each counted bin of ``report`` (not default, ignore or illegal):
+    ``(<covergroup>.<point>.<bin>, hits, at_least)``, as ``pssc cov gaps``
+    names them."""
+    for name, g in report.items():
+        for key in ("coverpoints", "crosses"):
+            for pn, p in g.get(key, {}).items():
+                at_least = max(1, int((p.get("options") or {}).get("at_least", 1)))
+                for b, n in p["bins"].items():
+                    if b not in p.get("kinds", {}):
+                        yield "%s.%s.%s" % (name, pn, b), n, at_least
+
+
+@implements("check_covered")
+def _check_covered(st: RunState, bin: str, what: str = "") -> None:
+    if st.covergroups is None:
+        raise NoDouble("%s::check_covered needs covergroup samples, and this "
+                       "engine has none (run on the Python VM)" % PACKAGE)
+    bins = list(_cg_bins(st.covergroups()))
+    hit = [b for b in bins if b[0] == bin] or \
+        [b for b in bins if b[0].endswith("::" + bin)]
+    if len(hit) != 1:
+        why = "no such covergroup bin" if not hit else "ambiguous: %s" % \
+            ", ".join(b[0] for b in hit)
+        st.ledger.record(False, _what(what, "check_covered: %s (%s)" % (bin, why)))
+        return
+    name, n, at_least = hit[0]
+    st.ledger.record(n >= at_least, _what(
+        what, "check_covered: %s hit %d of %d" % (name, n, at_least)))
 
 
 @implements("check_field")
@@ -286,22 +332,20 @@ def _fail(st: RunState, msg: str) -> None:
 
 # ---- captured checks (check_rewrite) -----------------------------------------
 
-@implements("check_operand")
-def _check_operand(st: RunState, v: int) -> None:
-    st.operands.append(v)
-
-
 _SITE_CALL = {"check_reg": "check_reg", "check_field": "check_field",
               "check_written": "check_written",
               "check_not_accessed": "check_not_accessed",
-              "check_seq": "check_seq", "check_seq_strict": "check_seq_strict"}
+              "check_seq": "check_seq", "check_seq_strict": "check_seq_strict",
+              "check_covered": "check_covered"}
 
 
 @implements("check_capture")
-def _check_capture(st: RunState, cid: int, ok: bool) -> None:
-    """Record rewritten check ``cid``: its operands came first. A register
-    check is decided here, from the double; the others by the model."""
-    ops, st.operands = st.operands, []
+def _check_capture(st: RunState, cid: int, ok: bool, n: int = 0,
+                   a: int = 0, b: int = 0) -> None:
+    """Record rewritten check ``cid``, whose first ``n`` operands are ``a``,
+    ``b``. A register check is decided here, from the double; the others by
+    the model."""
+    ops = [a, b][:n]
     site = st.checks.get(cid)
     if site is None:
         st.captured.append((cid, bool(ok), ops))
@@ -315,7 +359,7 @@ def _check_capture(st: RunState, cid: int, ok: bool) -> None:
         finally:
             ok = st.ledger.n_fail == n_fail
             st.captured.append((cid, ok, ops))
-            if not ok and site.kind.startswith("check_seq"):
+            if not ok and site.kind.startswith(("check_seq", "check_covered")):
                 st.reasons[cid] = st.ledger.failures[-1]
         return
     st.captured.append((cid, bool(ok) and site.kind != "fail", ops))
@@ -332,31 +376,41 @@ def _check_capture(st: RunState, cid: int, ok: bool) -> None:
 
 def _forward(name: str) -> None:
     def impl(st: RunState, *args):
-        return getattr(st.need_double(name), name)(*args)
+        return _double_method(st, name, name)(*args)
     implements(name)(impl)
 
 
-for _name in ("base", "poke_reg", "poke_field", "mem_poke", "mem_peek",
+for _name in ("base", "poke_reg", "poke_field",
               "complete_after", "status_sequence", "fail_on_access",
               "poke_field_at"):
     _forward(_name)
 del _name
 
 
+# PSS gives the back door's size in bytes; the register fake takes bits
+@implements("mem_poke")
+def _mem_poke(st: RunState, addr: int, data: int, size: int = 4) -> None:
+    _double_method(st, "mem_poke", "mem_poke")(addr, data, 8 * size)
+
+
+@implements("mem_peek")
+def _mem_peek(st: RunState, addr: int, size: int = 4) -> int:
+    return _double_method(st, "mem_peek", "mem_peek")(addr, 8 * size)
+
+
 @implements("double_call")
-def _double_call(st: RunState, cid: int, v: int = 0) -> int:
+def _double_call(st: RunState, cid: int, v: int = 0, lead: int = 0) -> int:
     """A rewritten platform-double call (check_rewrite ``DOUBLES``): its
-    register names are in site ``cid``."""
+    register names are in site ``cid``; ``lead`` is a ``LEADS`` call's
+    leading scalar."""
     site = st.checks[cid]
     has_v = site.kind not in ("base", "fail_on_access", "state_get",
                               "expect_read")
     from .check_rewrite import LEADS
 
-    # a LEADS call: its leading scalar came first, as an operand
-    lead, st.operands = (st.operands[:1], []) if site.kind in LEADS \
-        else ([], st.operands)
     r = IMPORTS["%s::%s" % (PACKAGE, site.kind)](
-        st, *lead, *site.strings, *([v] if has_v else []))
+        st, *([lead] if site.kind in LEADS else []), *site.strings,
+        *([v] if has_v else []))
     return int(r or 0)
 
 

@@ -21,6 +21,7 @@ rewrite. ``-j N`` (``run(jobs=)``) forks workers; results stay in order.
 """
 from __future__ import annotations
 
+import json
 import os
 import random
 import time
@@ -127,6 +128,10 @@ class Result:
     #: check and located sanitizer finding (:func:`_failure_locations`).
     failures: List[Dict] = field(default_factory=list)
 
+    #: ``--reduce``: ``{"kept", "dropped", "runs", "file"}`` (stim ids; the
+    #: replay file :func:`_reduce` wrote), None when not reduced.
+    reduced: Optional[Dict] = None
+
     @property
     def ok(self) -> bool:
         return self.status in (Status.PASS, Status.SKIP, Status.XFAIL)
@@ -199,7 +204,8 @@ class _Image:
 
 def _build_image(ctx, comp: str, functions: Sequence[str] = (),
                  debug: bool = True,
-                 reg_semantics: Optional[str] = None) -> _Image:
+                 reg_semantics: Optional[str] = None,
+                 every_tree: bool = False) -> _Image:
     """Lower one root component to a ZBC image, or capture why it could not be.
 
     A lowering failure is captured rather than raised because it is scoped to a
@@ -231,7 +237,8 @@ def _build_image(ctx, comp: str, functions: Sequence[str] = (),
                                  + ([irq] if irq else []),
                                  debug=debug,
                                  reg_semantics=(_reg_semantics.load(reg_semantics)
-                                                if reg_semantics else None))
+                                                if reg_semantics else None),
+                                 every_tree=every_tree)
         model.allows = allows(ctx)
         entries = bc_session.entries(model)
         return _Image(model=model, entries=entries,
@@ -279,6 +286,21 @@ def _session_for(image: _Image, seed: int, platform=None, cov=None,
                        engine=engine)
 
 
+def plan_path(directory: str, test_id: str) -> str:
+    """The file ``--plan-out`` writes ``test_id``'s plan to:
+    ``<directory>/<test-id>.plan.json``, named as ``--trace`` names its
+    files."""
+    from .trace import trace_path
+    return trace_path(directory, test_id)[:-len(".ndjson")] + ".plan.json"
+
+
+def _write_plan(directory: str, item: TestItem, seed: int, plan) -> None:
+    os.makedirs(directory, exist_ok=True)
+    with open(plan_path(directory, item.qname), "w") as f:
+        json.dump(plan.to_json(seed), f, indent=1)
+        f.write("\n")
+
+
 def _log(lines: List[str]) -> str:
     return "".join(l if l.endswith("\n") else l + "\n" for l in lines)
 
@@ -287,7 +309,9 @@ def run_one(image: _Image, ctx, item: TestItem, seed: int,
             strict: bool = False, platform=None, cov=None,
             trace=None, engine: Optional[str] = None,
             held: Optional[list] = None,
-            bounds: Optional[Dict[str, tuple]] = None) -> Result:
+            bounds: Optional[Dict[str, tuple]] = None,
+            plan_out: Optional[str] = None, drop: Sequence[str] = (),
+            plan: bool = False) -> Result:
     """Solve and run one test against a fresh object and frame tree.
 
     The verdict has two parts. A test errors if it does not run to completion,
@@ -309,6 +333,11 @@ def run_one(image: _Image, ctx, item: TestItem, seed: int,
     ``held`` (a list) gets the run's session (``solved``: the values its
     solves chose). ``bounds`` keeps rand fields within ``(lo, hi)`` in every
     solve (``bc_session.Session.solve_bounds``; a property test's shrink).
+    ``plan_out`` (``--plan-out``, Python engine only): the directory the
+    run's realised plan is written to, as :func:`plan_path`, whether the
+    run passed or not; ``plan`` records it in the session (``held``) only.
+    ``drop`` (``--drop``, Python engine only): stim ids of actions that run
+    with no effects (``bc_session.Session.drop``).
     """
     if engine in GEN_ENGINES:
         return _run_gen(image, ctx, item, seed, strict, platform, cov, trace,
@@ -342,17 +371,26 @@ def run_one(image: _Image, ctx, item: TestItem, seed: int,
         return _fail(e)
     session.out = lines.append
     session.solve_bounds = bounds
+    session.drop = frozenset(drop)
+    if plan_out is not None or plan:
+        from zuspec.be.bc.interp.activation import PlanLog
+        session.plan = PlanLog()
     if held is not None:
         held.append(session)
     try:
-        passed, failed, skipped = session.run_entry(
-            entry, item.qname, seed=seed,
-            field_names=(image.fields.get(item.type_name, [])
-                         if image.fields is not None
-                         else _action_fields(ctx, item.type_name)),
-            setup=image.setup, teardown=image.teardown)
+        try:
+            passed, failed, skipped = session.run_entry(
+                entry, item.qname, seed=seed,
+                field_names=(image.fields.get(item.type_name, [])
+                             if image.fields is not None
+                             else _action_fields(ctx, item.type_name)),
+                setup=image.setup, teardown=image.teardown)
+        finally:
+            if session.plan is not None and plan_out is not None:
+                _write_plan(plan_out, item, seed, session.plan)
     except Exception as e:
         return _fail(e, log=_log(lines))
+    illegal = _count_covergroups(cov, session)
 
     out = Result(item=item, status=Status.PASS,
                  elapsed=time.perf_counter() - started, seed=seed,
@@ -371,11 +409,34 @@ def run_one(image: _Image, ctx, item: TestItem, seed: int,
         out.detail = "\n".join(_failure_detail(session, item, failed,
                                                out.checks_run))
         out.failures = _failure_locations(session)
+    elif illegal:
+        # LRM 19.3.4: a sample in an illegal bin is a run-time error (F4.8c)
+        out.status = Status.FAIL
+        out.kind = Kind.CHECK
+        out.detail = "\n".join(h["message"] for h in illegal)
+        out.failures = [{"file": h["file"], "line": h["line"], "col": 0,
+                         "kind": "illegal_bins", "message": h["message"]}
+                        for h in illegal if h.get("line")]
     elif strict and out.checks_run == 0:
         out.status = Status.FAIL
         out.kind = Kind.NO_CHECKS
         out.detail = "no checks recorded (--strict)"
     return out
+
+
+def _count_covergroups(cov, session) -> List[Dict]:
+    """Bin the run's covergroup samples (the Python VM's ``cov_samples``)
+    into ``cov`` (a ``Coverage``; None: coverage is off) and return the
+    illegal bins they hit (``cov.covergroup.illegal_hits``)."""
+    vm = getattr(session, "vm", None)
+    covgs = getattr(getattr(vm, "model", None), "covgs", None)
+    if not covgs or getattr(vm, "cov_samples", None) is None:
+        return []
+    from zuspec.be.bc.cov.covergroup import bin_samples, illegal_hits
+    report = bin_samples(covgs, vm.cov_samples)
+    if cov is not None:
+        cov.add_covergroups(report)
+    return illegal_hits(covgs, report)
 
 
 #: ``--engine gen-py``'s generated modules (``gen_py.Cache``), or
@@ -487,14 +548,25 @@ def _gen_skip(item: TestItem, seed: int,
                   detail="%s: %s" % (engine, why))
 
 
+def loc_text(exc: BaseException) -> str:
+    """``file:line`` of *exc*'s source location (a lowering error's
+    ``loc``), or ""."""
+    loc = getattr(exc, "loc", None)
+    if loc is None or not getattr(loc, "line", 0):
+        return ""
+    return "%s:%d" % (loc.file or "<input>", loc.line)
+
+
 def _error(item: TestItem, seed: int, started: float, exc: BaseException,
            log: str = "") -> Result:
     """The result of a run that raised ``exc``."""
     status, kind = _classify(exc)
     detail = str(exc) or type(exc).__name__
-    # A VMError (and error()/fatal()) knows the PSS statement it stopped at.
-    where = getattr(exc, "location", "")
-    if where:
+    # A VMError (and error()/fatal()) knows the PSS statement it stopped at;
+    # a lowering error may know its source line.
+    # (An ir-core UnsupportedConstructError already starts with its loc.)
+    where = getattr(exc, "location", "") or loc_text(exc)
+    if where and not detail.startswith(where + ":"):
         detail = "%s: %s" % (where, detail)
     return Result(item=item, status=status, kind=kind,
                   elapsed=time.perf_counter() - started, seed=seed,
@@ -681,14 +753,181 @@ def _shrink(r: Result, solved: Dict[str, int], rerun) -> tuple:
     return best, (", shrunk: " + ", ".join(moved)) if moved else ""
 
 
+#: The most re-runs a failing test's reduction makes (``--reduce``).
+REDUCE_RUNS = 128
+
+#: Where ``--reduce`` writes each test's result (``reduce_path``).
+REDUCE_DIR = os.path.join(".pssunit", "reduce")
+
+
+def reduce_path(directory: str, test_id: str) -> str:
+    """The file ``--reduce`` writes ``test_id``'s result to:
+    ``<directory>/<test-id>.json``, named as ``--trace`` names its files."""
+    from .trace import trace_path
+    return trace_path(directory, test_id)[:-len(".ndjson")] + ".json"
+
+
+def read_drop(spec: str) -> List[str]:
+    """``--drop``'s stim ids: a ``--reduce`` file's ``dropped``, or a comma
+    separated list."""
+    if os.path.isfile(spec):
+        with open(spec) as f:
+            return list(json.load(f).get("dropped", []))
+    return [s.strip() for s in spec.split(",") if s.strip()]
+
+
+def _signature(r: Result) -> tuple:
+    """How run *r* failed, for :func:`_reduce`: status, kind and the first
+    failure's location (else its message, digits masked)."""
+    import re
+    if r.failures:
+        where = (r.failures[0].get("file"), r.failures[0].get("line"))
+    else:
+        where = re.sub(r"\d+", "#", (r.detail or "").split("\n")[0])
+    return (r.status, r.kind, where)
+
+
+def _ddmin(items: list, fails) -> list:
+    """A 1-minimal sublist of *items* for which ``fails(kept)`` holds
+    (Zeller's ddmin); ``fails(items)`` is assumed."""
+    if items and fails([]):
+        return []
+    n = 2
+    while len(items) >= 2:
+        k = -(-len(items) // n)
+        chunks = [items[i:i + k] for i in range(0, len(items), k)]
+        for c in chunks:
+            if len(chunks) > 1 and fails(c):
+                items, n = c, 2
+                break
+        else:
+            for c in chunks:
+                rest = [x for x in items if x not in c]
+                if len(chunks) > 2 and fails(rest):
+                    items, n = rest, max(n - 1, 2)
+                    break
+            else:
+                if n >= len(items):
+                    break
+                n = min(len(items), 2 * n)
+    return items
+
+
+def _stim_tree(plan) -> tuple:
+    """``(root, children)`` of a run's plan log: its stim ids (a nested
+    activation's root shares its traversal's), each child of the longest
+    other id it extends with ``.``; children in start order."""
+    stims: List[str] = []
+    for o in plan.occurrences:
+        if o["stim"] not in stims:
+            stims.append(o["stim"])
+    children: Dict[str, List[str]] = {s: [] for s in stims}
+    for s in stims[1:]:
+        up = [p for p in stims if s.startswith(p + ".")]
+        if up:
+            children[max(up, key=len)].append(s)
+    return (stims[0] if stims else None), children
+
+
+def _reduce(r: Result, plan, rerun, base: Sequence[str] = ()) -> tuple:
+    """The smallest set of actions failing run *r* still fails with
+    (``--reduce``, A5): the same seed re-run by ``rerun(drop)`` with the
+    other actions dropped (no effects, same plan and values). Hierarchical
+    ddmin over *plan*'s stim ids: the root's traversals, then the kept
+    compound ones' children. A candidate fails if its :func:`_signature` is
+    *r*'s. At most :data:`REDUCE_RUNS` re-runs; *base* stays dropped.
+    Returns ``(run, kept, dropped, runs)``."""
+    sig, best = _signature(r), r
+    dropped, seen = set(base), {}
+    runs = 0
+
+    def fails(drop) -> bool:
+        nonlocal runs, best
+        drop = frozenset(drop)
+        if drop not in seen:
+            if runs >= REDUCE_RUNS:
+                return False
+            runs += 1
+            p = rerun(drop)
+            seen[drop] = p if _signature(p) == sig else None
+        if seen[drop] is not None:
+            best = seen[drop]
+        return seen[drop] is not None
+
+    root, children = _stim_tree(plan)
+    kept: List[str] = []
+    frontier = [root] if root is not None else []
+    while frontier:
+        nxt: List[str] = []
+        for p in frontier:
+            cands = [c for c in children.get(p, []) if c not in dropped]
+            if not cands:
+                if p != root:
+                    kept.append(p)
+                continue
+            keep = _ddmin(cands, lambda k, cands=cands: fails(
+                dropped | (set(cands) - set(k))))
+            dropped |= set(cands) - set(keep)
+            if not keep and p != root:
+                kept.append(p)
+            nxt += keep
+        frontier = nxt
+    if dropped and frozenset(dropped) in seen:
+        best = seen[frozenset(dropped)] or best
+    order = [s for s in children if s != root]
+    return best, [s for s in order if s in kept], \
+        [s for s in order if s in dropped], runs
+
+
+def _reduce_run(r: Result, image, ctx, item: TestItem, seed: int,
+                strict: bool, platform, engine, drop: Sequence[str]) -> Result:
+    """``--reduce`` of failing run *r* (seed *seed*): its plan from one
+    re-run, then :func:`_reduce`; the result gains ``reduced`` and a detail
+    suffix, and ``.pssunit/reduce/<test>.json`` is written for ``--drop``."""
+    held: list = []
+    first = run_one(image, ctx, item, seed, strict=strict, platform=platform,
+                    engine=engine, held=held, drop=drop, plan=True)
+    plan = held[0].plan if held else None
+    if plan is None or _signature(first) != _signature(r):
+        r.detail += ", not reduced: the re-run did not fail the same way"
+        return r
+
+    def rerun(d):
+        return run_one(image, ctx, item, seed, strict=strict,
+                       platform=platform, engine=engine, drop=sorted(d))
+
+    best, kept, dropped, runs = _reduce(r, plan, rerun, drop)
+    total = len(kept) + len(dropped)
+    path = reduce_path(REDUCE_DIR, item.qname)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"seed": seed, "signature": [str(x) for x in _signature(r)],
+                   "kept": kept, "dropped": dropped, "runs": runs}, f,
+                  indent=1)
+        f.write("\n")
+    best.seed, best.failing_seed, best.elapsed = r.seed, r.failing_seed, \
+        r.elapsed
+    best.detail = "%s, reduced: kept %d of %d actions: %s (replay: --seed %d " \
+        "--drop %s)" % (r.detail, len(kept), total, ", ".join(kept) or "none",
+                        seed, path)
+    if len(kept) > 1:
+        best.detail += "\ninteraction: " + ", ".join(kept)
+    best.reduced = {"kept": kept, "dropped": dropped, "runs": runs,
+                    "file": path}
+    return best
+
+
 def run_property(image: _Image, ctx, item: TestItem, seed: int,
                  strict: bool = False,
                  regressions: Optional[str] = REGRESSIONS_DIR,
                  platform=None, runs: Optional[int] = None,
-                 cov=None, trace=None, engine: Optional[str] = None) -> Result:
+                 cov=None, trace=None, engine: Optional[str] = None,
+                 plan_out: Optional[str] = None) -> Result:
     """Run a ``@pssunit_pkg::property`` test once per seed, re-solving each time.
 
     ``runs`` overrides the annotation's run count (``--seeds N``).
+    ``plan_out``: as :func:`run_one`'s; each run overwrites the file, so it
+    holds the last run's plan (the failing one, when one fails).
 
     Recorded failing seeds run first, then ``run_seeds``; the first run that
     is not a PASS ends the test and is its result, with ``failing_seed`` set
@@ -706,7 +945,8 @@ def run_property(image: _Image, ctx, item: TestItem, seed: int,
     for i, s in enumerate(seeds):
         held: list = []
         r = run_one(image, ctx, item, s, strict=strict, platform=platform,
-                    cov=cov, trace=trace, engine=engine, held=held)
+                    cov=cov, trace=trace, engine=engine, held=held,
+                    plan_out=plan_out)
         total.elapsed += r.elapsed
         if r.status is not Status.PASS:
             shrunk = ""
@@ -805,7 +1045,9 @@ def _run_item(images: Dict[str, "_Image"], functions: Dict[str, List[str]],
               platform=None, seeds: Optional[int] = None,
               cov=False, trace=None,
               engine: Optional[str] = None,
-              reg_semantics: Optional[str] = None) -> Result:
+              reg_semantics: Optional[str] = None,
+              plan_out: Optional[str] = None, drop: Sequence[str] = (),
+              reduce: bool = False) -> Result:
     """One test of ``run``: skip, build (or reuse) its image, run, settle.
     ``cov``: count its coverage into ``Result.coverage`` (True, or the
     envelope's operations: ``Coverage.ops``). ``trace``:
@@ -819,10 +1061,16 @@ def _run_item(images: Dict[str, "_Image"], functions: Dict[str, List[str]],
         # the file's time keeps an edited description from a stale image
         sem = (reg_semantics, os.path.getmtime(reg_semantics)) \
             if reg_semantics else None
+        # --plan-out: every test action runs as an activation, which is
+        # what records the plan (a cone-less one has none otherwise)
+        # (--drop and --reduce too: the stim ids are the plan's)
+        tree = plan_out is not None or bool(drop) or reduce
+        key = (item.comp, fns, debug, sem) + (("plan",) if tree else ())
         images[item.comp] = _cache.image(
-            ctx, (item.comp, fns, debug, sem),
+            ctx, key,
             lambda: _build_image(ctx, item.comp, fns, debug=debug,
-                                 reg_semantics=reg_semantics))
+                                 reg_semantics=reg_semantics,
+                                 every_tree=tree))
     image = images[item.comp]
     counts = None
     if cov is not False and cov is not None and image.error is None:
@@ -833,10 +1081,17 @@ def _run_item(images: Dict[str, "_Image"], functions: Dict[str, List[str]],
     if mode == "all" and image.error is None:
         result = _traced(tdir, image, item, seed, lambda w: _run_image(
             image, ctx, item, seed, strict, regressions, platform, seeds,
-            counts, w, engine))
+            counts, w, engine, plan_out, drop))
     else:
         result = _run_image(image, ctx, item, seed, strict, regressions,
-                            platform, seeds, counts, None, engine)
+                            platform, seeds, counts, None, engine, plan_out,
+                            drop)
+    if reduce and result.status in (Status.FAIL, Status.ERROR) \
+            and image.error is None \
+            and getattr(platform, "replay", None) is None:
+        s = result.failing_seed if result.failing_seed is not None else seed
+        result = _reduce_run(result, image, ctx, item, s, strict, platform,
+                             engine, drop)
     if counts is not None:
         result.coverage = counts.report()
     first = result.status
@@ -876,7 +1131,8 @@ def _trace_writer(f, image: "_Image", item: TestItem, seed: int):
 
 def _run_image(image: "_Image", ctx, item: TestItem, seed: int, strict: bool,
                regressions: Optional[str], platform, seeds: Optional[int],
-               counts, trace, engine=None) -> Result:
+               counts, trace, engine=None, plan_out=None,
+               drop=()) -> Result:
     """Run ``item`` on its built ``image``: once, or per seed (property
     tests, ``--seeds N``)."""
     prop = getattr(item, "property_runs", None) is not None
@@ -892,10 +1148,11 @@ def _run_image(image: "_Image", ctx, item: TestItem, seed: int, strict: bool,
                             regressions=regressions if prop else None,
                             platform=platform,
                             runs=max(item.property_runs or 1, seeds or 1),
-                            cov=counts, trace=trace, engine=engine)
+                            cov=counts, trace=trace, engine=engine,
+                            plan_out=plan_out)
     return run_one(image, ctx, item, seed,
                    strict=strict, platform=platform, cov=counts, trace=trace,
-                   engine=engine)
+                   engine=engine, plan_out=plan_out, drop=drop)
 
 
 #: What a ``-j`` worker inherits (by fork) from ``_run_parallel``.
@@ -951,7 +1208,9 @@ def run(coll, seed: Optional[int] = None,
         coverage=None, trace=None,
         images: Optional[Dict[str, "_Image"]] = None,
         engine: Optional[str] = None,
-        reg_semantics: Optional[str] = None) -> List[Result]:
+        reg_semantics: Optional[str] = None,
+        plan_out: Optional[str] = None, drop: Sequence[str] = (),
+        reduce: bool = False) -> List[Result]:
     """Run every test in ``coll``.
 
     Every test gets the run's seed rather than a derived per-test seed, so
@@ -983,7 +1242,10 @@ def run(coll, seed: Optional[int] = None,
     built, by root (``--image``: read from a file; ``coll.ctx`` is None).
     ``engine`` (``--engine``): ``py`` or ``c``, the engine every test runs on.
     ``reg_semantics`` (``--reg-semantics``): the register description file
-    the images' field kinds come from.
+    the images' field kinds come from. ``plan_out`` (``--plan-out``):
+    the directory each test's realised plan is written to (``py`` only).
+    ``drop`` (``--drop``): stim ids of actions run with no effects;
+    ``reduce`` (``--reduce``): a failing test is reduced (``_reduce_run``).
     """
     if seed is None:
         seed = new_seed()
@@ -1006,7 +1268,8 @@ def run(coll, seed: Optional[int] = None,
                 seeds=seeds,
                 cov=coverage.ops if coverage is not None else False,
                 trace=trace,
-                engine=engine, reg_semantics=reg_semantics)
+                engine=engine, reg_semantics=reg_semantics, plan_out=plan_out,
+                drop=tuple(drop), reduce=reduce)
     if jobs > 1 and len(coll.items) > 1:
         results = _run_parallel(coll, jobs, exitfirst, functions, opts,
                                 on_start, on_result, images)

@@ -365,3 +365,37 @@ def test_scripts_are_library_hooks(tmp_path):
     fake.reset()
     assert fake._hooks == [] and fake.seq == {}
     s.call(root, "wr_sts", 1)
+
+
+MEM_BACKDOOR_PSS = """\
+import pssunit_pkg::*;
+
+component m_f : fixture_c {
+    rt_c rt;
+    @pssunit_pkg::test
+    function void t_poke_peek() {
+        bit[64] v;
+        mem_poke(0x3000, 0x11223344, 4);
+        mem_poke(0x3000, 0xbeef, 2);
+        v = mem_peek(0x3000, 2);
+        rt.check_eq_int(v, 0xbeef, "2-byte peek");
+        v = mem_peek(0x3000, 4);
+        rt.check_eq_int(v, 0x1122beef, "4-byte peek");
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("engine", ["py", "c"])
+def test_pss_mem_poke_peek_sizes(tmp_path, monkeypatch, engine):
+    """F7.6b: ``mem_poke``/``mem_peek`` sizes are bytes, on both engines
+    (a 2-byte poke once wrote 2 bits)."""
+    if engine == "c":
+        pytest.importorskip("zuspec.rt.eng.host")
+    from pssc.cli import main
+    from pssc.testing import cmd
+    (tmp_path / "t.pss").write_text(MEM_BACKDOOR_PSS)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cmd, "LAST_FAILED", str(tmp_path / "lastfailed"))
+    assert main(["test", "t.pss", "--no-ctrf", "--platform", "fake",
+                 "--seed", "1", "--engine", engine]) == 0

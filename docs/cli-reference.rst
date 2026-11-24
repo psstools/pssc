@@ -274,6 +274,15 @@ discover and run pssunit tests
 ``--trace-dir DIR``
    where --trace writes <test-id>.ndjson; default: .pssunit/traces
 
+``--plan-out DIR``
+   write each test's realised plan (the actions that ran, their values, flow objects, resource claims, order and each select/if/repeat outcome) to DIR/<test-id>.plan.json; --engine py only
+
+``--reduce``
+   reduce a failing test to the fewest actions that still fail the same way (the others still planned, with no effects), with the same seed; writes .pssunit/reduce/<test-id>.json; --engine py only
+
+``--drop FILE|IDS``
+   run the actions with these stim ids (comma separated, or a --reduce file's 'dropped') with no effects; --engine py only
+
 ``--cov-scope COMP``
    count coverage only in component type COMP, its sub-components and its base and derived types (repeatable); default: the tests' @pssunit_pkg::under_test, else all but tests, mocks and libraries
 
@@ -316,6 +325,26 @@ Machine-readable output:
 - ``--cov``: ``pssunit.coverage/1`` (json-file)
 - ``--cov``: ``ucis-ncdb`` (cdb-file)
 - ``--trace``: ``zbc-trace/2`` (ndjson-file)
+
+``pssc run``
+------------
+
+run one root action once, with a seed
+
+``SOURCES``
+   PSS source file(s) (required)
+
+``--root COMP::ACTION``
+   the root component and the action to run (required)
+
+``--seed N``
+   solver seed; default random, and always reported
+
+``--platform SPEC``
+   fake, py:<module>[:<Class>] or replay:<trace> (as pssc test); default [tool.pssunit].platform, else pssc test's default platform
+
+``--no-debug``
+   run the release image (default: the debug image)
 
 ``pssc model``
 --------------
@@ -988,13 +1017,13 @@ read a coverage report (pssc test --cov)
 ``pssc cov gaps``
 ~~~~~~~~~~~~~~~~~
 
-every statement, branch arm, register and field bin the tests never reached, with source context
+every statement, branch arm, register, field bin and covergroup bin the tests never reached, with source context
 
 ``REPORT``
    a coverage report: pssunit.coverage/1 JSON (pssc test --cov x.json) or a covsight database (--cov x.cdb) (required)
 
 ``--kind KIND``
-   only gaps of this kind (repeatable) (one of ``statement``, ``arm``, ``register``, ``bin``)
+   only gaps of this kind (repeatable) (one of ``statement``, ``arm``, ``register``, ``bin``, ``cgbin``)
 
 ``--context N``
    source lines shown before and after a gap (default 2)
@@ -1021,7 +1050,7 @@ the statements and branch arms never reached on lines added or changed since a g
    the git revision to compare with (a branch, tag or commit) (required)
 
 ``--kind KIND``
-   only gaps of this kind (repeatable) (one of ``statement``, ``arm``, ``register``, ``bin``)
+   only gaps of this kind (repeatable) (one of ``statement``, ``arm``, ``register``, ``bin``, ``cgbin``)
 
 ``--context N``
    source lines shown before and after a gap (default 2)
@@ -1102,6 +1131,20 @@ Machine-readable output:
 
 - ``-o``: ``pssunit.coverage/1`` (json-file)
 - ``-o``: ``ucis-ncdb`` (cdb-file)
+
+``pssc cov from-trace``
+~~~~~~~~~~~~~~~~~~~~~~~
+
+the statement, branch-arm and register coverage of recorded runs (a simulation's +pssvm_trace=DIR files, the C engine's trace=), to merge with a standalone run's
+
+``TRACE``
+   a trace file (NDJSON or binary), or a directory of them (required)
+
+``--image IMAGE``
+   the .zbc the runs ran: adds the points they never reached, with source lines, and its registers
+
+``-o FILE, --output FILE``
+   the report to write: a covsight database with a test per trace if it ends in .cdb, else pssunit.coverage/1 JSON (required)
 
 ``pssc trace``
 --------------
@@ -1277,7 +1320,21 @@ print the directory of the bundled SV engine package (pssvm_pkg), which runs a `
    print the PYTHONPATH the simulation needs for the pyvm engine (pssvm_hif_pkg over pyhdl-if: pssc and pssvm_dpi_shim)
 
 ``--lib``
-   print the path to the C engine's shared library (built on first use) that a simulation links for the native engine (+define+PSSVM_DPI, class pssvm_engine_dpi)
+   print the path to the C engine's shared library (built on first use) that a simulation links for the native engine (+define+PSSVM_DPI, class pssvm_engine_dpi); it links dv-solve when installed, so actions can randomize
+
+``pssc sv-entries``
+-------------------
+
+write an SV package with a task per action entry of a ``pssc build --image`` image: task <comp>\_<action>(ctxt, <exported parameters>, output bit ok) runs the action with those fields fixed
+
+``IMAGE``
+   the .zbc image (required)
+
+``-o FILE, --output FILE``
+   write the package here (default: stdout)
+
+``--package NAME``
+   the package name (default: pssvm_entries_pkg)
 
 ``pssc c-core-path``
 --------------------

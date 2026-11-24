@@ -2,10 +2,9 @@
 
 Each call of a ``pssunit_pkg`` check (``check``, ``require``, ``check_eq``,
 ..., ``check_reg``, ``fail``) is rewritten so that each operand is evaluated
-once, into a temporary, and the check becomes a call of
-``pssunit_pkg::check_operand(v)`` per operand and then one of
-``pssunit_pkg::check_capture(id, ok)`` (a bc import takes at most two
-arguments). ``id`` names the call's site in
+once, into a temporary, and the check becomes one call of
+``pssunit_pkg::check_capture(id, ok, n, a, b)``, with its ``n`` (0-2)
+operands in ``a`` and ``b``. ``id`` names the call's site in
 the :class:`CheckTable`: its source text, the text of each operand, and its
 string arguments (a register path, a message), which then need not cross the
 platform boundary -- so the checks lower to bc, which passes only scalars.
@@ -17,9 +16,8 @@ becomes, in effect::
 
     int[64] _pssunit_ck0_a = dma.status();
     int[64] _pssunit_ck0_b = 2;
-    check_operand(_pssunit_ck0_a);
-    check_operand(_pssunit_ck0_b);
-    check_capture(0, _pssunit_ck0_a == _pssunit_ck0_b);
+    check_capture(0, _pssunit_ck0_a == _pssunit_ck0_b, 2,
+                  _pssunit_ck0_a, _pssunit_ck0_b);
 
 ``ok`` is decided by the model where the check is a comparison, so its
 meaning is the model's; for the register checks it is decided by the runner,
@@ -40,22 +38,22 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import zuspec.ir.core as ir
 
-__all__ = ["CheckSite", "CheckTable", "Operand", "CAPTURE", "OPERAND", "rewrite"]
+__all__ = ["CheckSite", "CheckTable", "Operand", "CAPTURE", "rewrite"]
 
 PACKAGE = "pssunit_pkg"
 CAPTURE = "check_capture"
-OPERAND = "check_operand"
 
 _COMPARE = {"check_eq": "==", "check_ne": "!=", "check_lt": "<",
             "check_le": "<=", "check_gt": ">", "check_ge": ">="}
 #: check -> (number of leading string arguments, has a value argument)
 _REGISTER = {"check_reg": (1, True), "check_field": (2, True),
              "check_written": (2, True), "check_not_accessed": (1, False),
-             "check_seq": (0, False), "check_seq_strict": (0, False)}
+             "check_seq": (0, False), "check_seq_strict": (0, False),
+             "check_covered": (1, False)}
 _STOPS = ("require", "fail")
 CHECKS = ("check", "require", "fail") + tuple(_COMPARE) + tuple(_REGISTER)
 #: platform-double call -> (number of leading string arguments, has a value
-#: argument); each becomes ``double_call(id, v)`` (``base``: ``double_handle(id)``)
+#: argument); each becomes ``double_call(id, v, 0)`` (``base``: ``double_handle(id)``)
 DOUBLE, HANDLE = "double_call", "double_handle"
 DOUBLES = {"base": (1, False), "poke_reg": (1, True), "poke_field": (2, True),
            "complete_after": (2, True), "status_sequence": (2, True),
@@ -64,7 +62,7 @@ DOUBLES = {"base": (1, False), "poke_reg": (1, True), "poke_field": (2, True),
            "expect_read": (1, False)}
 #: platform-double call with one scalar argument before its strings ->
 #: (number of strings, has a value argument); as a statement it becomes
-#: ``check_operand(lead)`` and then its ``double_call``
+#: ``double_call(id, v, lead)``
 LEADS = {"poke_field_at": (2, True), "schedule_after": (1, True)}
 
 
@@ -117,7 +115,7 @@ def rewrite(ctx) -> CheckTable:
         return done
     imports = _imports(ctx)
     table = CheckTable()
-    if CAPTURE not in imports or OPERAND not in imports:
+    if CAPTURE not in imports:
         return table
     ctx._pssunit_checks = table
     rw = _Rewriter(imports, table)
@@ -233,7 +231,7 @@ class _Rewriter:
             text=self.src.call(loc, name)[0], strings=[a.value for a in args[:nstr]])
         fn = HANDLE if name == "base" else DOUBLE
         new = [_const(cid)] + ([] if name == "base" else
-                               [args[nstr] if has_v else _const(0)])
+                               [args[nstr] if has_v else _const(0), _const(0)])
         return ir.ExprCall(loc=loc, func=ir.ExprAttribute(
             value=ir.TypeExprRefSelf(), attr=fn), args=new)
 
@@ -267,8 +265,8 @@ class _Rewriter:
         return [s] if out is None else out
 
     def lead(self, name: str, call, s) -> List[Any]:
-        """A ``LEADS`` call: its leading scalar as a ``check_operand``, then
-        the call as a ``double_call``, which takes the operand."""
+        """A ``LEADS`` call as a ``double_call``, which takes its leading
+        scalar last."""
         nstr, has_v = LEADS[name]
         args = list(call.args)
         if len(args) != 1 + nstr + has_v or not all(_is_str(a) for a in args[1:1 + nstr]):
@@ -285,8 +283,8 @@ class _Rewriter:
             return ir.StmtExpr(loc=loc, expr=ir.ExprCall(
                 loc=loc, func=ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr=fn),
                 args=a))
-        return [call_(OPERAND, [args[0]]),
-                call_(DOUBLE, [_const(cid), args[1 + nstr] if has_v else _const(0)])]
+        return [call_(DOUBLE, [_const(cid), args[1 + nstr] if has_v else _const(0),
+                               args[0]])]
 
     # -- one check -------------------------------------------------------------
 
@@ -357,8 +355,9 @@ class _Rewriter:
             return ir.StmtExpr(loc=loc, expr=ir.ExprCall(
                 loc=loc, func=ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr=fn),
                 args=args))
-        pre += [call_(OPERAND, [v]) for v in ops]
-        pre.append(call_(CAPTURE, [_const(cid), ok]))
+        vals = [ir.ExprRefLocal(name=v.name) for v in ops]
+        vals += [_const(0)] * (2 - len(vals))
+        pre.append(call_(CAPTURE, [_const(cid), ok, _const(len(ops)), *vals]))
         return pre
 
 

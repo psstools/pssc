@@ -200,7 +200,8 @@ def _with_doc_examples(ctx, paths: List[str]):
         f.write(_doctest.synth(exs))
     paths = list(paths) + [os.path.abspath(gen)]
     from ..devenv import cache as _cache
-    ctx = _cache.translate(paths, lambda: driver.translate(paths))
+    ctx = _cache.translate(paths, lambda: driver.translate(paths, floats=True,
+                                                              pre_body=True))
     if getattr(ctx, "errors", None):
         raise driver.CompileError(
             f"PSS translation of the doc-comment examples ({gen}) failed "
@@ -230,7 +231,8 @@ def collect(specs: Sequence[str],
     specs, where = split_line_specs(specs)
     paths = [str(p) for p in _sources.all_sources(specs)]
     from ..devenv import cache as _cache
-    ctx = _cache.translate(paths, lambda: driver.translate(paths))
+    ctx = _cache.translate(paths, lambda: driver.translate(paths, floats=True,
+                                                              pre_body=True))
     if getattr(ctx, "errors", None):
         raise driver.CompileError(
             f"PSS translation failed with {len(ctx.errors)} error(s)",
@@ -609,6 +611,22 @@ def _cmd_test(args: argparse.Namespace) -> int:
         engine = engine_name(getattr(args, "engine", None))
     except ValueError as e:
         raise TestCommandError(str(e))
+    plan_out = getattr(args, "plan_out", None)
+    if plan_out and engine != "py":
+        raise TestCommandError(
+            f"--plan-out records a run's plan on the Python engine only; "
+            f"drop --engine {engine} (the C engine has no plan log yet)")
+    reduce = getattr(args, "reduce", False)
+    drop_spec = getattr(args, "drop", None)
+    if (reduce or drop_spec) and engine != "py":
+        raise TestCommandError(
+            f"--reduce and --drop run on the Python engine only; "
+            f"drop --engine {engine}")
+    from .runner import read_drop
+    try:
+        drop = read_drop(drop_spec) if drop_spec else []
+    except (OSError, ValueError) as e:
+        raise TestCommandError(f"--drop {drop_spec}: {e}")
     sem = getattr(args, "reg_semantics", None)
     if sem:
         from . import reg_semantics as _sem
@@ -629,7 +647,8 @@ def _cmd_test(args: argparse.Namespace) -> int:
                   seeds=getattr(args, "seeds", None),
                   jobs=max(getattr(args, "jobs", 1) or 1, 1),
                   coverage=coverage, trace=trace, images=images,
-                  engine=engine, reg_semantics=sem, **hooks)
+                  engine=engine, reg_semantics=sem, plan_out=plan_out,
+                  drop=drop, reduce=reduce, **hooks)
     rc = EXIT_TESTS_FAILED if any(not r.ok for r in results) else EXIT_OK
     if stream:
         _report.emit_event(_report.event_run_end(results, rc, time.time() - started))

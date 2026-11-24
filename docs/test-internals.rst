@@ -243,9 +243,11 @@ container format of zuspec-be-bc's spec ``zbc-format``) whose ``META`` section c
 - ``pssc.catalog``: the root's tests (``pssunit.catalog/1``);
 - ``pssc.image``: the root, its set-up / tear-down entries, the API hash and
   generation (``pssc.image/1``, also ``pssc build --json``);
-- ``pssc.registers``: the register map and field semantics;
+- ``pssc.registers``: the mock hooks and the check sites (JSON, rebuilt by
+  ``build_cmd.read``); the register map itself is the image's ``REGMAP``
+  section;
 - ``pssc.pyvm``: what pyvm needs and be-bc has no encoding for yet (solve
-  problems, select tables, object layouts, ...), pickled and refused under
+  problems, select tables, imports, ...), pickled and refused under
   another be-bc ABI ("rebuild the image"). It is interim: a specified
   encoding replaces it when the native engine loads images (plan P4.3).
 

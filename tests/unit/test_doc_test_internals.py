@@ -211,7 +211,8 @@ def test_samples_is_still_documented_as_unconsumed(text):
 
     from pssc.testing import runner
 
-    consumed = "samples" in inspect.getsource(runner)
+    # the attribute, not the word: covergroup binning reads `vm.cov_samples`
+    consumed = re.search(r"\.samples\b", inspect.getsource(runner)) is not None
     documented_absent = "**``samples``.**" in text
     assert consumed != documented_absent, (
         "the runner reads `samples` now -- drop it from the absent list"

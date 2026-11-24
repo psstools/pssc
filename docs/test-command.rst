@@ -649,7 +649,19 @@ option                  effect
                         ones (default ``off``); needs the debug image
 ``--trace-dir DIR``     where ``--trace`` writes ``<test-id>.ndjson``
                         (default ``.pssunit/traces``)
-``-v``, ``--verbose``   per-test detail: qualified name, traceback
+``--plan-out DIR``      write each test's realised plan (actions, values, flow
+                        objects, claims, order, select/if/repeat outcomes) to
+                        ``DIR/<test-id>.plan.json``; ``--engine py`` only
+``--reduce``            reduce a failing test to the fewest actions whose
+                        effects make it fail: the others are still planned,
+                        with the same seed, but have no effects; prints the
+                        kept actions (an ``interaction:`` line when none fails
+                        alone) and writes ``.pssunit/reduce/<test-id>.json``;
+                        ``--engine py`` only
+``--drop FILE|IDS``     run with these actions' effects switched off: stim ids,
+                        comma separated, or a ``--reduce`` file; same seed and
+                        plan; ``--engine py`` only
+``-v``, ``--verbose``  per-test detail: qualified name, traceback
 ``-q``, ``--quiet``     summary line only
 ======================= =======================================================
 
