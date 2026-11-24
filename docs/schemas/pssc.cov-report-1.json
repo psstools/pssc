@@ -17,6 +17,19 @@
         "registers": {"$ref": "#/$defs/ratio"}, "bins": {"$ref": "#/$defs/ratio"}
       }
     },
+    "covergroups": {
+      "type": "array", "description": "PSS covergroups graded by their options (LRM 19.6), sorted by name.",
+      "items": {
+        "type": "object",
+        "required": ["name", "pct", "goal", "met", "weight", "points"],
+        "properties": {
+          "name": {"type": "string"},
+          "pct": {"type": "number", "description": "Weighted mean of its coverpoints' and crosses' scores."},
+          "goal": {"type": "integer"}, "met": {"type": "boolean"}, "weight": {"type": "integer"},
+          "points": {"type": "object", "description": "Coverpoint or cross -> covered (bins with hits >= at_least), total, pct, weight, goal."}
+        }
+      }
+    },
     "scopes": {
       "type": "array", "description": "Sorted by scope.",
       "items": {

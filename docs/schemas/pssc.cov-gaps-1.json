@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "pssc.cov-gaps/1",
   "title": "pssc cov gaps --json",
-  "description": "Every point of a coverage report (pssunit.coverage/1 JSON or a pssc test --cov .cdb) with 0 hits: statements and branch arms (with the source lines around them when the file is found), registers never accessed, and the value bins never seen of the registers that were. Fields not listed here may be added; readers ignore them.",
+  "description": "Every point of a coverage report (pssunit.coverage/1 JSON or a pssc test --cov .cdb) with 0 hits: statements and branch arms (with the source lines around them when the file is found), registers never accessed, the value bins never seen of the registers that were, and the covergroup bins with fewer hits than their at_least. Fields not listed here may be added; readers ignore them.",
   "type": "object",
   "required": ["schema", "report", "summary", "gaps"],
   "properties": {
@@ -13,7 +13,8 @@
       "description": "Gaps per kind (after --kind).",
       "properties": {
         "statement": {"type": "integer"}, "arm": {"type": "integer"},
-        "register": {"type": "integer"}, "bin": {"type": "integer"}
+        "register": {"type": "integer"}, "bin": {"type": "integer"},
+        "cgbin": {"type": "integer"}
       }
     },
     "gaps": {"type": "array", "items": {"$ref": "#/$defs/gap"}}
@@ -23,8 +24,8 @@
       "type": "object",
       "required": ["kind", "id"],
       "properties": {
-        "kind": {"enum": ["statement", "arm", "register", "bin"]},
-        "id": {"type": "string", "description": "statement/arm: the point's stable ID `<scope>/<path>`; register: its instance path; bin: `<register>.<field>:<bin>`."},
+        "kind": {"enum": ["statement", "arm", "register", "bin", "cgbin"]},
+        "id": {"type": "string", "description": "statement/arm: the point's stable ID `<scope>/<path>`; register: its instance path; bin: `<register>.<field>:<bin>`; cgbin: `<covergroup>.<coverpoint or cross>.<bin>`."},
         "scope": {"type": "string", "description": "statement/arm: the function, action coroutine or component type."},
         "file": {"type": "string", "description": "statement/arm: the source path as the model's provenance spells it."},
         "line": {"type": "integer"},
@@ -36,7 +37,11 @@
         "type": {"type": ["string", "null"], "description": "register: its register type."},
         "register": {"type": "string", "description": "bin: the register path."},
         "field": {"type": "string"},
-        "bin": {"type": "string", "description": "`bit<i>=0|1`, an enum item, `zero`, `max` or `cleared`."}
+        "bin": {"type": "string", "description": "bin: `bit<i>=0|1`, an enum item, `zero`, `max` or `cleared`; cgbin: the covergroup bin's name."},
+        "covergroup": {"type": "string", "description": "cgbin: the covergroup instance (`pss_top::A::cs`)."},
+        "point": {"type": "string", "description": "cgbin: its coverpoint or cross."},
+        "hits": {"type": "integer", "description": "cgbin: the bin's hits."},
+        "at_least": {"type": "integer", "description": "cgbin: hits the bin needs to be covered (option.at_least)."}
       }
     }
   }

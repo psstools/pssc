@@ -4,6 +4,8 @@ with a history node per test and its test-coveritem associations."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("pssparser")
@@ -226,3 +228,314 @@ def test_cov_cdb_from_the_cli(project, capsys):
         names = {flat[b][1] for b in tc.get_coveritems_for_test(every.index(h))}
         assert "else" in names and "then" not in names
     assert not (project / "cov.json").exists()
+
+
+#: FIELD_ACCESS_PSS's device with an action that writes a register and
+#: samples a covergroup
+_CG_ACTION = """\
+        action w_t {
+            rand bit[2] v;
+            constraint v == 2;
+            exec body { comp.regs.st.write_val(v); }
+            covergroup {
+                cp_v: coverpoint v { bins lo = [0..1]; bins hi = [2..3]; }
+            } cs;
+        }
+    }
+}
+"""
+
+
+def _cg_run(tmp_path, strip=False):
+    from pssc.testing import vm as pv
+    from pssc.testing.runner import _count_covergroups
+    from .test_pssunit_fake import BASE, FIELD_ACCESS_PSS
+    src = tmp_path / "t.pss"
+    src.write_text(FIELD_ACCESS_PSS[:FIELD_ACCESS_PSS.rindex("    }\n}")] + _CG_ACTION)
+    model = pv.load([src], "t_pkg::dev_c").model
+    fake, cov = pv.RegisterFake(), Coverage(model)
+    s = pv.Session(model, platform=fake, events=cov, watch=Coverage.WATCH)
+    s.call(s.construct(), "initialize", BASE)
+    s.run_entry(model.entries["w_t"].coro, name="w_t", seed=1)
+    if strip:                               # as if the image sampled nothing
+        s.vm.cov_samples.clear()
+    _count_covergroups(cov, s)
+    return _read(cov.report(), tmp_path)
+
+
+def _one_run_points(db):
+    insts = _by_name(db, ScopeTypeT.INSTANCE)
+    stmts = _items(_by_name(insts["w_t"], ScopeTypeT.BLOCK)["w_t"], CoverTypeT.STMTBIN)
+    cgs = _by_name(insts["t_pkg::dev_c"], ScopeTypeT.COVERGROUP)
+    reg = _bins(_by_name(cgs["t_pkg::st_c"], ScopeTypeT.COVERINSTANCE)["regs.st"])
+    return (stmts["body/0"].getCoverData().data, reg["access"]["write"],
+            _bins(cgs["w_t::cs"])["cp_v"])
+
+
+def test_one_run_holds_covergroups_code_and_registers(tmp_path):
+    """F4.5c: one run's ``.cdb`` has the action's statement, the register it
+    wrote and the covergroup it sampled; a run whose samples are dropped
+    does not pass the same check."""
+    assert _one_run_points(_cg_run(tmp_path)) == (1, 1, {"lo": 0, "hi": 1})
+    assert _one_run_points(_cg_run(tmp_path, strip=True))[2] == {"lo": 0, "hi": 0}
+
+
+#: the corpus case whose covergroup has two coverpoints and their cross
+_CROSS_CASE = (Path(__file__).resolve().parents[2] / "packages" / "pss-corpus"
+               / "compliance" / "cov" / "cross" / "test.pss")
+
+
+def _cross_points(db):
+    insts = _by_name(db, ScopeTypeT.INSTANCE)
+    cg = _by_name(insts["pss_top"], ScopeTypeT.COVERGROUP)["A::cs"]
+    crosses = {c.getScopeName(): {b.getName(): b.getCoverData().data
+                                  for b in c.coverItems(CoverTypeT.CVGBIN)}
+               for c in cg.scopes(ScopeTypeT.CROSS)}
+    return cg.getAttribute("pssunit.samples"), _bins(cg)["cp_a"], crosses["ab"]
+
+
+def test_sim_and_standalone_runs_merge_in_one_cdb(tmp_path, monkeypatch):
+    """F4.6d: a seed sweep that runs some seeds in the simulator (their
+    covergroup samples are the ``cov`` records of the ``.pstrace`` the
+    bench writes) and some standalone (``RunResult.covergroups``) gives one
+    ``.cdb`` with every run's hits summed. The simulator's trace is the C
+    engine's, the same records as a standalone C run's (S2), so the C run's
+    trace stands in for it here; the Verilator lane is
+    test_compliance_bc_sim.py."""
+    if not _CROSS_CASE.exists():
+        pytest.skip("pss-corpus not checked out")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc, pssc_bc_sim
+    from zuspec.be.bc import run as bc_run
+    from zuspec.be.bc.cov.covergroup import bin_samples, samples_from_trace
+    from zuspec.be.bc.trace import binary
+    model = pssc_bc.lower([str(_CROSS_CASE)], "pss_top::B", [])[2]
+    assert model is not None and model.covgs
+    cov = Coverage(model)
+    for seed in (1, 2):                     # "in simulation": a .pstrace each
+        trace = tmp_path / f"sim{seed}.pstrace"
+        trace.write_bytes(pssc_bc_sim.standalone_trace(model, seed))
+        recs = binary.load(str(trace))[2]
+        cov.add_covergroups(bin_samples(model.covgs, samples_from_trace(recs)))
+    cov.add_covergroups(bc_run.run(model, seed=3).covergroups)   # standalone
+    samples, cp_a, ab = _cross_points(_read(cov.report(), tmp_path))
+    assert samples == "9"                   # 3 runs x 3 traversals of A
+    assert cp_a == {"lo": 6, "hi": 3}
+    assert ab["<lo,z>"] == 6 and ab["<hi,o>"] == 3 and ab["<lo,o>"] == 0
+
+
+#: a test action whose covergroup's illegal bin is hit (F4.8c)
+_ILLEGAL = """\
+import pssunit_pkg::*;
+component tests_c : fixture_c {
+    action t_bad : test_a {
+        rand bit[2] a;
+        constraint a == 3;
+        covergroup {
+            cp_a: coverpoint a {
+                bins ok = [0..2];
+                illegal_bins bad = [3];
+            }
+        } cs;
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("cov", [[], ["--cov", "cov.json"]])
+def test_illegal_bin_hit_fails_the_test(tmp_path, monkeypatch, capsys, cov):
+    """F4.8c: a sample in an illegal bin fails the test, with or without
+    coverage on, at the bin's declaration (LRM 19.3.4)."""
+    from pssc.cli import main
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "t.pss").write_text(_ILLEGAL)
+    monkeypatch.chdir(tmp_path)
+    assert main(["test", ".", "--no-ctrf", *cov]) != 0
+    out = capsys.readouterr().out
+    assert "illegal bin 'bad'" in out and "t.pss:9" in out, out
+
+
+_COVERED = """\
+import pssunit_pkg::*;
+component tests_c : fixture_c {
+    action A {
+        rand bit[2] a;
+        covergroup {
+            cp_a: coverpoint a { bins lo = [0..1]; bins hi = [2..3]; }
+        } cs;
+    }
+    action lo_ok {
+        exec body { check_covered("A::cs.cp_a.lo"); }
+    }
+    action hi_missed {
+        exec body { check_covered("cs.cp_a.hi"); check_covered("cs.cp_a.mid"); }
+    }
+    action t_ok : test_a {
+        activity { do A with { a == 0; }; do lo_ok; }
+    }
+    action t_bad : test_a {
+        activity { do A with { a == 1; }; do hi_missed; }
+    }
+}
+"""
+
+
+def test_check_covered_requires_a_bin(tmp_path, monkeypatch, capsys):
+    """F4.11b: ``check_covered`` passes when the bin (full name or a
+    ``::``-suffix) has its ``at_least`` hits so far, and fails naming the
+    hits, or an unknown bin."""
+    from pssc.cli import main
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "t.pss").write_text(_COVERED)
+    monkeypatch.chdir(tmp_path)
+    assert main(["test", ".", "--no-ctrf"]) != 0
+    out = capsys.readouterr().out
+    assert "1 passed, 1 failed" in out, out
+    assert "check_covered: tests_c::A::cs.cp_a.hi hit 0 of 1" in out, out
+    assert "check_covered: cs.cp_a.mid (no such covergroup bin)" in out, out
+
+
+#: the corpus case that sets options in a type, an instance's ``with``, a
+#: coverpoint and an inline covergroup
+_OPTIONS_CASE = _CROSS_CASE.parents[1] / "options" / "test.pss"
+
+
+def test_options_grade_the_report(tmp_path, monkeypatch):
+    """F4.8c: options reach the report and change its grade, not its hits.
+    A traverses with a = 0, 1, 3, so bin ``lo`` has 2 hits and ``hi`` 1;
+    with ``at_least = 2`` (set on cg_t, inherited by cp_v; set on cp_a)
+    only ``lo`` is covered. ``ct`` has goal 50 (its ``with``), so it meets
+    it; ``cs`` does not. The ``.cdb`` carries at_least on each bin."""
+    if not _OPTIONS_CASE.exists():
+        pytest.skip("pss-corpus not checked out")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    from zuspec.be.bc import run as bc_run
+    from zuspec.be.bc.cov.covergroup import grade
+    from pssc.devenv.cov_cmd import totals
+    model = pssc_bc.lower([str(_OPTIONS_CASE)], "pss_top::B", [])[2]
+    cov = Coverage(model)
+    cov.add_covergroups(bc_run.run(model, seed=1).covergroups)
+    report = cov.report()
+    cgs = report["covergroups"]
+    ct, cs = cgs["pss_top::A::ct"], cgs["pss_top::A::cs"]
+    assert ct["options"] == {"at_least": 2, "weight": 3, "goal": 50}
+    assert ct["coverpoints"]["cp_v"]["options"] == {"at_least": 2, "weight": 2}
+    assert ct["coverpoints"]["cp_v"]["bins"] == {"lo": 2, "hi": 1}
+    assert cs["options"] == {"per_instance": True}
+    g = grade(cgs)
+    assert (g["pss_top::A::ct"]["pct"], g["pss_top::A::ct"]["met"]) == (50.0, True)
+    assert (g["pss_top::A::cs"]["pct"], g["pss_top::A::cs"]["met"]) == (50.0, False)
+    t = totals(report)
+    assert t["summary"]["covergroups"] == {"hit": 2, "total": 4}
+    assert [(c["name"], c["goal"], c["met"]) for c in t["covergroups"]] == [
+        ("pss_top::A::cs", 100, False), ("pss_top::A::ct", 50, True)]
+    db = _read(report, tmp_path)
+    cg = _by_name(_by_name(db, ScopeTypeT.INSTANCE)["pss_top"],
+                  ScopeTypeT.COVERGROUP)["A::ct"]
+    assert cg.getAttribute("pssunit.goal") == "50"
+    cp = {c.getScopeName(): c for c in cg.scopes(ScopeTypeT.COVERPOINT)}["cp_v"]
+    assert {b.getName(): b.getCoverData().at_least
+            for b in cp.coverItems(CoverTypeT.CVGBIN)} == {"lo": 2, "hi": 2}
+
+
+def test_cov_gaps_lists_uncovered_covergroup_bins(tmp_path, monkeypatch, capsys):
+    """F4.11: ``pssc cov gaps`` lists each counted covergroup bin below its
+    ``at_least``, from the JSON report and from a ``.cdb`` alike (options
+    case: ``hi`` has 1 hit of 2 in ct's cp_v and cs's cp_a)."""
+    if not _OPTIONS_CASE.exists():
+        pytest.skip("pss-corpus not checked out")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    import json
+    from adapters import pssc_bc
+    from zuspec.be.bc import run as bc_run
+    from pssc.cli import main
+    from pssc.devenv.cov_cmd import gaps, load_cdb
+    model = pssc_bc.lower([str(_OPTIONS_CASE)], "pss_top::B", [])[2]
+    cov = Coverage(model)
+    cov.add_covergroups(bc_run.run(model, seed=1).covergroups)
+    report = cov.report()
+    got = {(x["covergroup"], x["point"], x["bin"], x["hits"], x["at_least"])
+           for x in gaps(report) if x["kind"] == "cgbin"}
+    assert got == {("pss_top::A::ct", "cp_v", "hi", 1, 2),
+                   ("pss_top::A::cs", "cp_a", "hi", 1, 2)}
+    cdb = tmp_path / "cov.cdb"
+    write_cdb(report, str(cdb))
+    back = load_cdb(str(cdb))
+    assert back["covergroups"]["pss_top::A::ct"]["coverpoints"]["cp_v"]["bins"] \
+        == {"lo": 2, "hi": 1}
+    assert [x for x in gaps(back) if x["kind"] == "cgbin"] == \
+        [x for x in gaps(report) if x["kind"] == "cgbin"]
+    capsys.readouterr()                     # the run's trace lines
+    assert main(["cov", "gaps", str(cdb), "--kind", "cgbin", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["summary"]["cgbin"] == 2
+    assert "pss_top::A::ct.cp_v.hi" in {g["id"] for g in doc["gaps"]}
+    assert main(["cov", "gaps", str(cdb), "--kind", "cgbin"]) == 0
+    assert "covergroup pss_top::A::ct.cp_v: bins not covered: hi(1/2)" \
+        in capsys.readouterr().out
+
+
+def test_unknown_option_is_an_error(tmp_path, monkeypatch):
+    """F4.8c: a misspelt or misplaced option is reported at its line."""
+    src = tmp_path / "t.pss"
+    src.write_text("component pss_top {\n  action A {\n    rand bit[2] a;\n"
+                   "    covergroup {\n      option.at_lest = 2;\n"
+                   "      cp_a: coverpoint a { option.per_instance = true; }\n"
+                   "    } cs;\n  }\n}\n")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    out = pssc_bc.lower([str(src)], "pss_top::A", [])
+    msg = repr(out)
+    assert "option.at_lest" in msg and "option.per_instance" in msg, msg
+
+
+#: rand struct fields, one nested, sample their structs' covergroups (F4.9)
+_STRUCT_CG = """\
+covergroup cg_t(bit[4] v) {
+  cp_v: coverpoint v { bins lo = [0..7]; bins hi = [8..15]; }
+}
+struct In {
+  rand bit[4] w;
+  covergroup { cp_w: coverpoint w { bins z = [0]; bins nz = [1..15]; } } ci;
+}
+struct S {
+  rand bit[4] v;
+  rand In n;
+  cg_t cg(v);
+}
+component pss_top {
+  action A {
+    rand S s1;
+    rand S s2;
+    S fixed;
+    constraint { s1.v == 3; s2.v == 12; s1.n.w == 0; s2.n.w == 5; }
+  }
+}
+"""
+
+
+def test_struct_fields_sample_their_covergroups(tmp_path, monkeypatch):
+    """F4.9: each rand struct field (nested too) samples its struct's
+    covergroups when the action is solved, as one instance per field
+    (``A::s1.cg``) reported under the struct's covergroup type; a
+    non-rand struct field is not sampled."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    from zuspec.be.bc import run as bc_run
+    src = tmp_path / "t.pss"
+    src.write_text(_STRUCT_CG)
+    model = pssc_bc.lower([str(src)], "pss_top::A", [])[2]
+    assert model is not None
+    cov = Coverage(model)
+    cov.add_covergroups(bc_run.run(model, seed=1).covergroups)
+    cgs = cov.report()["covergroups"]
+    assert sorted(cgs) == ["pss_top::A::s1.cg", "pss_top::A::s1.n.ci",
+                           "pss_top::A::s2.cg", "pss_top::A::s2.n.ci"]
+    assert {n: c.get("type") for n, c in cgs.items()} == {
+        "pss_top::A::s1.cg": "cg_t", "pss_top::A::s2.cg": "cg_t",
+        "pss_top::A::s1.n.ci": "In::ci", "pss_top::A::s2.n.ci": "In::ci"}
+    assert cgs["pss_top::A::s1.cg"]["coverpoints"]["cp_v"]["bins"] == {"lo": 1, "hi": 0}
+    assert cgs["pss_top::A::s2.cg"]["coverpoints"]["cp_v"]["bins"] == {"lo": 0, "hi": 1}
+    assert cgs["pss_top::A::s1.n.ci"]["coverpoints"]["cp_w"]["bins"] == {"z": 1, "nz": 0}
+    assert cgs["pss_top::A::s2.n.ci"]["coverpoints"]["cp_w"]["bins"] == {"z": 0, "nz": 1}

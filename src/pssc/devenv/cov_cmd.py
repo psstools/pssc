@@ -4,7 +4,8 @@
 around it. ``report``: points hit / points, in all and per scope and
 register. ``lcov``, ``cobertura``: the statements and branch arms as
 an LCOV tracefile or Cobertura XML, for CI and editors. ``merge``: several
-reports summed into one. ``diff``: the gaps on lines changed since a git
+reports summed into one. ``from-trace``: the report of recorded runs (a
+simulation's traces, F2.4), which merges with a standalone run's. ``diff``: the gaps on lines changed since a git
 revision. A report is the ``pssunit.coverage/1`` JSON ``pssc test --cov
 x.json`` writes, or the covsight ``.cdb`` ``pssc test --cov x.cdb`` writes.
 
@@ -32,7 +33,7 @@ SCHEMA = "pssc.cov-gaps/1"
 #: ``pssc cov report --json``'s schema (docs/schemas/pssc.cov-report-1.json)
 REPORT_SCHEMA = "pssc.cov-report/1"
 #: the kinds of gap, in report order
-KINDS = ("statement", "arm", "register", "bin")
+KINDS = ("statement", "arm", "register", "bin", "cgbin")
 
 
 class CovError(Exception):
@@ -90,6 +91,7 @@ def load_cdb(path: str) -> Dict[str, Any]:
     arms: Dict[str, Any] = {}
     regs: Dict[str, Any] = {}
     env: Dict[str, Any] = {}
+    cgs: Dict[str, Any] = {}
     for inst in kids(db, ScopeTypeT.INSTANCE):
         for blk in kids(inst, ScopeTypeT.BLOCK):
             scope = blk.getScopeName()
@@ -114,6 +116,9 @@ def load_cdb(path: str) -> Dict[str, Any]:
             if cg.getAttribute("pssunit.kind") == "envelope":
                 env[cg.getAttribute("pssunit.op")] = _envelope(cg, items, kids)
                 continue
+            if cg.getAttribute("pssunit.kind") == "covergroup":
+                cgs[cg.getAttribute("pssunit.name")] = _covergroup(cg, items, kids)
+                continue
             for ci in kids(cg, ScopeTypeT.COVERINSTANCE):
                 cps = {cp.getScopeName(): {it.getName(): it.getCoverData().data
                                            for it in items(cp, CoverTypeT.CVGBIN)}
@@ -127,7 +132,8 @@ def load_cdb(path: str) -> Dict[str, Any]:
     return {"version": 1, "statements": dict(sorted(stmts.items())),
             "arms": dict(sorted(arms.items())),
             "registers": dict(sorted(regs.items())),
-            "envelope": dict(sorted(env.items()))}
+            "envelope": dict(sorted(env.items())),
+            "covergroups": dict(sorted(cgs.items()))}
 
 
 def _envelope(cg, items, kids) -> Dict[str, Any]:
@@ -146,6 +152,45 @@ def _envelope(cg, items, kids) -> Dict[str, Any]:
                                        "bins": bins(x)}
                     for x in kids(cg, ScopeTypeT.CROSS)}
     return e
+
+
+def _covergroup(cg, items, kids) -> Dict[str, Any]:
+    """A PSS covergroup of a ``.cdb`` (be-bc ``cov.ucis``) as the report's
+    ``covergroups`` entry: samples, options, and per coverpoint and cross
+    the bins, their kinds and ``at_least``."""
+    from covsight.core.api import CoverTypeT, ScopeTypeT
+    kinds = {CoverTypeT.DEFAULTBIN: "default", CoverTypeT.IGNOREBIN: "ignore",
+             CoverTypeT.ILLEGALBIN: "illegal"}
+
+    def opts(s) -> Dict[str, int]:
+        return {k: int(v) for k in ("weight", "goal", "at_least")
+                if (v := s.getAttribute(f"pssunit.{k}")) is not None}
+
+    def point(s) -> Dict[str, Any]:
+        p: Dict[str, Any] = {"bins": {}, "kinds": {}}
+        at_least = 1
+        for kind in (CoverTypeT.CVGBIN, *kinds):
+            for it in items(s, kind):
+                p["bins"][it.getName()] = it.getCoverData().data
+                if kind in kinds:
+                    p["kinds"][it.getName()] = kinds[kind]
+                else:
+                    at_least = max(at_least, it.getCoverData().at_least or 1)
+        o = opts(s)
+        if at_least > 1:
+            o["at_least"] = at_least
+        if o:
+            p["options"] = o
+        return p
+    g: Dict[str, Any] = {
+        "samples": int(cg.getAttribute("pssunit.samples") or 0),
+        "coverpoints": {cp.getScopeName(): point(cp)
+                        for cp in kids(cg, ScopeTypeT.COVERPOINT)},
+        "crosses": {x.getScopeName(): point(x)
+                    for x in kids(cg, ScopeTypeT.CROSS)}}
+    if opts(cg):
+        g["options"] = opts(cg)
+    return g
 
 
 def gaps(report: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -174,7 +219,23 @@ def gaps(report: Dict[str, Any]) -> List[Dict[str, Any]]:
             bins += [{"kind": "bin", "id": f"{path}.{name}:{b}",
                       "register": path, "field": name, "bin": b}
                      for b, n in f.get("bins", {}).items() if not n]
-    return out + bins
+    return out + bins + cg_gaps(report.get("covergroups") or {})
+
+
+def cg_gaps(cgs: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Each counted covergroup bin (not default, ignore or illegal) with
+    fewer hits than its ``at_least``: ``<covergroup>.<point>.<bin>``."""
+    out = []
+    for name, g in cgs.items():
+        for key in ("coverpoints", "crosses"):
+            for pn, p in g.get(key, {}).items():
+                at_least = max(1, int((p.get("options") or {}).get("at_least", 1)))
+                out += [{"kind": "cgbin", "id": f"{name}.{pn}.{b}",
+                         "covergroup": name, "point": pn, "bin": b,
+                         "hits": n, "at_least": at_least}
+                        for b, n in p["bins"].items()
+                        if b not in p.get("kinds", {}) and n < at_least]
+    return out
 
 
 class Sources:
@@ -243,6 +304,14 @@ def _text(gs: List[Dict[str, Any]], out) -> None:
             bins.setdefault(f"{g['register']}.{g['field']}", []).append(g["bin"])
     for f, bs in bins.items():
         print(f"field {f}: bins never seen: {' '.join(bs)}", file=out)
+    pts: Dict[str, List[str]] = {}
+    for g in gs:
+        if g["kind"] == "cgbin":
+            pts.setdefault(f"{g['covergroup']}.{g['point']}", []).append(
+                g["bin"] if g["at_least"] == 1 and not g["hits"]
+                else f"{g['bin']}({g['hits']}/{g['at_least']})")
+    for p, bs in pts.items():
+        print(f"covergroup {p}: bins not covered: {' '.join(bs)}", file=out)
     s = summary(gs)
     print(", ".join(f"{s[k]} {k}{'s' if s[k] != 1 else ''}" for k in KINDS)
           + " not covered", file=out)
@@ -255,7 +324,8 @@ def _ratio(hit: int, total: int) -> Dict[str, int]:
 def totals(report: Dict[str, Any]) -> Dict[str, Any]:
     """Points hit / points: in all (``summary``), per scope (statements and
     arms, with the scope's file) and per register (accesses, field bins);
-    ``envelope``: the operations' argument and result bins (P5.7)."""
+    ``envelope``: the operations' argument and result bins (P5.7);
+    ``covergroups``: the covergroups' counted bins (F4.5)."""
     scopes: Dict[str, Dict[str, Any]] = {}
     for kind, table in (("statements", "statements"), ("arms", "arms")):
         for p in report.get(table, {}).values():
@@ -287,8 +357,18 @@ def totals(report: Dict[str, Any]) -> Dict[str, Any]:
              + list((e.get("crosses") or {}).values())
              if p is not None for n in p.get("bins", {}).values()]
     summ["envelope"] = _ratio(sum(1 for n in ebins if n), len(ebins))
+    from zuspec.be.bc.cov.covergroup import grade
+    graded = grade(report.get("covergroups") or {})
+    pts = [p for g in graded.values() for p in g["points"].values()]
+    summ["covergroups"] = _ratio(sum(p["covered"] for p in pts),
+                                 sum(p["total"] for p in pts))
+    cgs = [{"name": n, "pct": round(g["pct"], 2), "goal": g["goal"],
+            "met": g["met"], "weight": g["weight"],
+            "points": {pn: dict(p, pct=round(p["pct"], 2))
+                       for pn, p in g["points"].items()}}
+           for n, g in sorted(graded.items())]
     return {"summary": summ, "scopes": sorted(ss, key=lambda s: s["scope"]),
-            "registers": regs}
+            "registers": regs, "covergroups": cgs}
 
 
 def _pct(r: Dict[str, int]) -> str:
@@ -311,6 +391,12 @@ def _report_text(t: Dict[str, Any], out) -> None:
         for r in t["registers"]:
             print(f"{r['path']:<{w}}  {r['reads']:>6}  {r['writes']:>6}  "
                   f"{_pct(r['bins'])}", file=out)
+    if t.get("covergroups"):
+        w = max(len("covergroup"), *(len(g["name"]) for g in t["covergroups"]))
+        print(f"{'covergroup':<{w}}  {'score':>7}  {'goal':>5}", file=out)
+        for g in t["covergroups"]:
+            print(f"{g['name']:<{w}}  {g['pct']:>6.1f}%  {g['goal']:>4}%"
+                  f"{'' if g['met'] else '  below goal'}", file=out)
     print("total: " + ", ".join(
         f"{k} {v['hit']}/{v['total']}" for k, v in t["summary"].items()),
         file=out)
@@ -376,6 +462,45 @@ def merge(paths: Sequence[str], out: str) -> None:
             f.write("\n")
 
 
+def from_trace(paths: Sequence[str], out: str, image: Optional[str] = None
+               ) -> None:
+    """Write the statement, branch-arm and register coverage of the traces at
+    ``paths`` (files, or directories of them: ``+pssvm_trace=DIR``) to
+    ``out`` (``.cdb``: a covsight database with a test per trace, else
+    JSON). ``image``: the .zbc the runs ran, for the points they never
+    reached, each point's source line and its registers."""
+    from zuspec.be.bc.cov.coverage import from_traces
+    files = []
+    for p in paths:
+        if os.path.isdir(p):
+            files += sorted(os.path.join(p, f) for f in os.listdir(p)
+                            if os.path.isfile(os.path.join(p, f)))
+        elif os.path.isfile(p):
+            files.append(p)
+        else:
+            raise CovError(f"'{p}' is not a trace file or directory")
+    if not files:
+        raise CovError("no trace files")
+    model = None
+    if image:
+        from zuspec.be.bc.run import load as load_image
+        try:
+            model = load_image(image)
+        except Exception as e:  # noqa: BLE001 -- any load failure is the user's
+            raise CovError(f"'{image}' is not a bytecode image: {e}")
+    try:
+        cov, tests = from_traces(files, model)
+    except (ValueError, KeyError) as e:
+        raise CovError(f"not a trace: {e}")
+    if out.endswith(".cdb"):
+        from pssc.testing.cov_ucis import write_cdb
+        write_cdb(cov.report(), out, tests=tests, cmd="pssc cov from-trace")
+    else:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(cov.report(), f, indent=2)
+            f.write("\n")
+
+
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -432,6 +557,9 @@ def cmd_cov(args: argparse.Namespace) -> int:
     try:
         if args.cov_cmd == "merge":
             merge(args.reports, args.output)
+            return 0
+        if args.cov_cmd == "from-trace":
+            from_trace(args.traces, args.output, args.image)
             return 0
         report = load(args.report)
         if args.cov_cmd == "diff":
@@ -495,7 +623,8 @@ def add_parser(sub) -> None:
     csub = co.add_subparsers(dest="cov_cmd", metavar="COMMAND")
     csub.required = True
     for name, what, schema in (
-            ("gaps", "every statement, branch arm, register and field bin "
+            ("gaps", "every statement, branch arm, register, field bin and "
+             "covergroup bin "
              "the tests never reached, with source context", SCHEMA),
             ("diff", "the statements and branch arms never reached on lines "
              "added or changed since a git revision (the working tree "
@@ -538,4 +667,17 @@ def add_parser(sub) -> None:
                    help="the report to write: a covsight database if it ends "
                    "in .cdb (with each run's tests when every REPORT is a "
                    ".cdb), else pssunit.coverage/1 JSON")
+    t = csub.add_parser("from-trace", help="the statement, branch-arm and "
+                        "register coverage of recorded runs (a simulation's "
+                        "+pssvm_trace=DIR files, the C engine's trace=), to "
+                        "merge with a standalone run's")
+    t.add_argument("traces", nargs="+", metavar="TRACE",
+                   help="a trace file (NDJSON or binary), or a directory of them")
+    t.add_argument("--image", metavar="IMAGE",
+                   help="the .zbc the runs ran: adds the points they never "
+                   "reached, with source lines, and its registers")
+    t.add_argument("-o", "--output", required=True, metavar="FILE",
+                   help="the report to write: a covsight database with a "
+                   "test per trace if it ends in .cdb, else "
+                   "pssunit.coverage/1 JSON")
     co.set_defaults(func=cmd_cov)

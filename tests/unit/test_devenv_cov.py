@@ -85,7 +85,7 @@ def test_register_and_bin_gaps():
     assert [(g["kind"], g["id"]) for g in gs] == [
         ("register", "top.regs.a"), ("bin", "top.regs.b.f:max")]
     assert cov_cmd.summary(gs) == {"statement": 0, "arm": 0, "register": 1,
-                                   "bin": 1}
+                                   "bin": 1, "cgbin": 0}
 
 
 def test_not_a_report(tmp_path, capsys):

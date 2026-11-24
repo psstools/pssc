@@ -196,6 +196,124 @@ with attributes ``pssunit.kind`` (``envelope``), ``pssunit.op`` and
 ``pssunit.calls``, a coverpoint per parameter and ``result`` (attribute
 ``pssunit.type``) and a cross per ``cover_cross``.
 
+Functional coverage
+-------------------
+
+A covergroup written inline in an action is sampled once per traversal of
+the action, when its values are final: after ``post_solve`` (so a field
+``post_solve`` sets is sampled with its new value), else right after the
+solve, before the action's body:
+
+.. code-block:: none
+
+   action transfer_single_a {
+       rand wb_dma_ch_cfg_s cfg;
+       covergroup {
+           cp_mode   : coverpoint cfg.mode;          // enum: a bin per value
+           cp_tot_sz : coverpoint cfg.tot_sz {
+               bins one   = [1];
+               bins small = [2..15];
+               bins mid   = [16..255];
+               bins large = [256..4095];
+           }
+           cp_src : coverpoint cfg.src_if;
+           cp_dst : coverpoint cfg.dst_if;
+           x_if   : cross cp_src, cp_dst;
+       } cfg_cg;
+   }
+
+Supported on bc: value, range and open-range bins, ``b[]`` and ``b[N]``
+array bins, ``with`` filters, ``default``, ``ignore_bins`` and
+``illegal_bins``, coverpoint and cross ``iff``, crosses with their
+automatic bins and select bins. A coverpoint without ``bins`` gets
+automatic bins: one per enumerator for an enum, else one per value up to 64
+values, else 64 equal ranges. An illegal bin's hits are counted, and a run
+that hits one fails at the bin's declaration (LRM 19.3.4), in ``pssc test``
+with or without ``--cov``, and in simulation.
+
+A covergroup type, declared in a package or a component, is sampled the
+same way at each of its instances in an action; an argument binds a
+parameter to one of the action's fields, by position or by name:
+
+.. code-block:: none
+
+   covergroup cg_t(bit[4] v, bit f) {
+       cp_v : coverpoint v { bins lo = [0..7]; bins hi = [8..15]; }
+       cp_f : coverpoint f;
+   }
+   action A {
+       rand bit[4] x;  rand bit[4] y;  rand bit f;
+       cg_t cx(x, f);
+       cg_t cy(.v(y), .f(f));
+   }
+
+Each instance has its own counts (``pss_top::A::cx``, ``pss_top::A::cy``)
+and names its type (``"type": "cg_t"`` in the report).
+
+A covergroup in a struct (inline, or an instance of a type) is sampled when
+the struct is randomized (LRM 19.1): at the sample point of each action
+with a ``rand`` field of that struct type, nested structs included. Each
+field is its own instance, named by its path (``pss_top::A::s.cg``); an
+inline struct covergroup reports the type ``S::cg``. A struct field that is
+not ``rand`` is not sampled. PSS has no explicit ``sample()``: a call such
+as ``cg.sample()`` is an "unknown identifier" error at its line.
+
+Options (LRM 19.6) change how coverage is graded, never what is counted.
+They may be set in a covergroup or covergroup type, in an instance's
+``with { ... }``, in a coverpoint and in a cross:
+
+.. code-block:: none
+
+   covergroup cg_t(bit[2] v) {
+       option.at_least = 2;                  // every bin needs 2 hits
+       cp_v : coverpoint v { option.weight = 2; bins lo = [0..1]; bins hi = [2..3]; }
+   }
+   cg_t ct(a) with { option.goal = 50; };    // ct passes at 50%
+
+- ``at_least``: hits a bin needs to count as covered (a coverpoint or
+  cross takes the covergroup's unless it sets its own);
+- ``weight``: a coverpoint's or cross's share of its covergroup's score;
+- ``goal``: the score a covergroup should reach; ``pssc cov report`` lists
+  each covergroup's score and goal and marks one ``below goal``;
+- ``auto_bin_max``: how many automatic bins a coverpoint gets (64);
+- ``comment``, ``per_instance``, ``name``, ``detect_overlap``: accepted.
+
+Any other name, or a value that is not a constant, is an error at its line.
+
+``pssc test --cov`` counts the bins; the JSON report has them under
+``covergroups`` (per covergroup: ``samples``, ``coverpoints`` and
+``crosses``, every bin listed with its hits, and ``options`` where set)
+and a total under ``summary.covergroups`` (bins covered, at ``at_least``).
+``pssc cov report --json`` adds ``covergroups``: each one's score
+(``pct``), ``goal``, ``met`` and per-coverpoint scores. In a ``.cdb``, each covergroup sits under its
+component's type, named ``<action>::<instance>``, with the code and register
+coverage of the same run.
+
+The engine writes each sample to the run's trace as a ``cov`` record, so a
+simulation's coverage is the same as a standalone run's with the same
+seed. To get it, record the traces in the simulator (``+pssvm_trace=DIR``
+on the Python engine, ``+pssvm_opts=trace=<file>`` on the C engine), bin
+them with ``pssc cov from-trace --image``, and merge with the standalone
+runs:
+
+.. code-block:: console
+
+   $ pssc test tests/ --platform fake --seeds 3 --cov fake.cdb
+   $ pssc cov from-trace sim_traces/ --image dma.zbc -o sim.cdb
+   $ pssc cov merge fake.cdb sim.cdb -o all.cdb
+
+``examples/fw_wb_dma_uvm/cov_merge.py`` does this for the WB DMA channel
+configuration across the fake platform, the PSS mock, the Python model and
+the UVM bench.
+
+The SystemVerilog target (``pssc compile -t sv``) emits the same
+covergroups as SystemVerilog covergroups, one per instance, embedded in the
+action or struct class: bins, ``ignore_bins``, ``illegal_bins``, ``iff``,
+crosses and options carry over, and a covergroup type is expanded at each
+instance. An action samples its covergroups at the end of ``post_solve``, a
+struct in ``post_randomize``. These are counted by the simulator's own
+coverage, not by ``pssc cov``; Verilator ignores covergroups.
+
 Coverage databases
 ------------------
 
@@ -251,7 +369,9 @@ the current directory, then the report's directory.
 
 ``pssc cov gaps``
    Every statement, branch arm, register and field bin no test reached,
-   with ``--context N`` source lines around it (``--kind`` selects):
+   and every covergroup bin with fewer hits than its ``at_least``
+   (``--kind cgbin``; ID ``<covergroup>.<coverpoint>.<bin>``), with
+   ``--context N`` source lines around it (``--kind`` selects):
 
    .. code-block:: console
 
@@ -260,6 +380,25 @@ the current directory, then the report's directory.
             49 |         // Capability-gated. Hardware silently ignores these on a channel built
             50 |         // without the capability, so decline rather than pretend they took.
         >   51 |         if (caps.ars) {
+
+   .. code-block:: console
+
+      $ pssc cov gaps all.cdb --kind cgbin
+      covergroup pss_top::A::ct.cp_v: bins not covered: hi(1/2)
+      covergroup pss_top::A::cs.cp_a: bins not covered: hi(1/2)
+      0 statements, 0 arms, 0 registers, 0 bins, 2 cgbins not covered
+
+   A bin never hit is listed by name alone; one hit too few times shows
+   its hits and ``at_least``. On a merged ``.cdb`` this is what no seed
+   and no platform covered.
+
+   To make one test require a bin, call ``check_covered`` with the same ID
+   (or its unique suffix after a ``::``) after the actions that sample it;
+   the check fails with the hits so far (:doc:`writing-tests`)::
+
+      action t_hi : test_a {
+          activity { do A with { a == 3; }; do check_hi; }   // check_hi: check_covered("cs.cp_a.hi")
+      }
 
 ``pssc cov report``
    Hit and total statements, arms, registers and bins, overall and per
@@ -289,6 +428,24 @@ the current directory, then the report's directory.
 
       $ pssc cov merge all.cdb prio.cdb -o merged.cdb
       $ pssc cov merge a.json b.cdb -o merged.json
+
+``pssc cov from-trace``
+   The statement, branch-arm and register coverage of recorded runs: the
+   traces a simulation writes (``+pssvm_trace=DIR`` on the Python engine,
+   ``+pssvm_opts=trace=<file>`` on the C engine), or ``pssc test --trace``
+   files. A directory stands for every file in it. ``--image`` adds the
+   points the runs never reached, with their source lines. A ``.cdb`` output
+   has a test per trace, and merges with a standalone run's. With
+   ``--image``, each traced access to one of its registers (a debug image)
+   counts as that register's read or write, with its field bins; the
+   ``cleared`` bin of an RC or W1C field stays 0, as a trace does not record
+   the device's side effects. The traces' ``cov`` records are binned into
+   the image's covergroups (`Functional coverage`_):
+
+   .. code-block:: console
+
+      $ pssc cov from-trace tr --image dma.zbc -o sim.cdb
+      $ pssc cov merge sim.cdb cov.cdb -o merged.cdb
 
 ``pssc cov diff``
    The gaps on lines changed since a git revision, to check that new code
