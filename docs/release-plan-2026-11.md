@@ -1,0 +1,219 @@
+# Release plan: PSS-development work, 2026-11
+
+Get the uncommitted PSS work in every repo committed and pushed, get CI green,
+then cut releases. Three phases, done in order; each phase is complete for
+every repo before the next starts.
+
+1. **Commit and push** (dependency order, leaves first)
+2. **Monitor CI and fix**
+3. **Bump versions, tag, release** (dependency order again)
+
+Rules that apply throughout:
+
+- Nothing is pushed or tagged without the user's explicit go-ahead for that
+  step. Commits are prepared and shown first.
+- Forgejo is the origin. GitHub mirrors it about every 5 min. **A tag is the
+  only thing that releases**; a branch push never publishes. The tag *is* the
+  version (CI fails a tag that disagrees with the source).
+- Which forge publishes a tag comes from `sync-policy.toml`
+  (`git-sync release-authority <org>/<repo>`). Never edit a workflow to change it.
+- No rebase or force-push to clear a sync conflict; merge on the Forgejo side.
+- No host names or tailnet addresses in any tracked file (CI checks it).
+- pssc's dev deps (`ivpm.yaml`) are fetched from **GitHub `main`** of each
+  sibling. So pssc CI sees a dependency's change only after it is pushed *and*
+  mirrored. Push leaves first and wait one sync cycle before pushing dependents.
+
+## Inventory (surveyed 2026-11-24)
+
+| Repo (org) | Branch | Dirty (M/D/??) | Unpushed | Last tag | Source version | Version source |
+|---|---|---|---|---|---|---|
+| pssc (psstools) | main | 171 M, 3 D, 91 ?? | 0 | v0.3.0 (+2 commits) | 0.3.0 | `src/pssc/__version__.py` BASE |
+| pssparser (psstools) | master | 3 M | 0 | v3.6.0 (+1 commit) | tag-stamped | CI writes tag into BASE |
+| pss-corpus (psstools) | main | 15 M, 43 ?? | 0 | none | checker 0.1.0 | not released |
+| agent-skills-pss (psstools) | main | clean | **1** | v0.1.0 (+2) | tag-stamped | `__about__.py` placeholder |
+| zuspec-ir-core | main | 17 M, 7 ?? | 0 | v0.3.0 (+9) | 0.3.0 | `__version__.py` BASE |
+| zuspec-be-bc | main | 45 M, 43 ?? | 0 | v0.1.1 (+1) | 0.1.1 | `__version__.py` BASE |
+| zuspec-be-py | main | 5 M, 1 ?? | 0 | v0.2.0 | 0.2.0 | `__version__.py` BASE |
+| zuspec-rt-core | main | 1 M | 0 | v0.1.0 (+1) | 0.1.0 | `__version__.py` BASE |
+| zuspec-rt-eng | main | 27 M, 2 ?? | 0 | v0.1.0 (+1) | 0.1.0 | `__version__.py` BASE |
+| zuspec-solver | main | 3 M, 2 ?? | 0 | v0.1.1 | 0.1.1 | `__version__.py` BASE |
+| dv-solve (fvutils) | main | 8 M, 3 ?? | 0 | v0.5.0 on GitHub/PyPI (Forgejo: v0.2.3) | 0.5.0 | `__version__.py` BASE |
+
+Clean and in step with upstream, so out of scope: zuspec-be-sv, zuspec-be-sw,
+zuspec-dataclasses, zuspec-synth, covsight(-core), dv-flow-*, pyastbuilder,
+pytest-dfm, sphinx-*, svdep.
+
+### Dependency order
+
+```
+level 0:  dv-solve   zuspec-ir-core   zuspec-rt-core   pssparser   pss-corpus
+level 1:  zuspec-solver (ir-core, dv-solve)   zuspec-rt-eng (rt-core)   zuspec-be-py (ir-core)
+level 2:  zuspec-be-bc (ir-core, solver, dv-solve, rt-core, rt-eng)
+level 3:  pssc (pssparser, ir-core, be-py, be-sv, be-sw, be-bc, dv-solve)
+level 4:  agent-skills-pss (its CLI reference is generated from `pssc --help`)
+```
+
+Push and release in this order. pss-corpus is a test dependency of pssc
+(`tests/compliance`) and is pushed in level 0.
+
+## Open questions (settle before Phase 3)
+
+- [x] **dv-solve version.** Released through 0.5.0: GitHub has v0.2.5, v0.3.0,
+      v0.4.0, v0.4.1 and v0.5.0, and PyPI has 0.5.0. Those tags are **missing
+      on Forgejo** (origin stops at v0.2.3), so dv-solve releases from GitHub and
+      the tags never synced back (`git-sync status`: `GH_NEW=5`). GitHub `main`
+      also had one commit Forgejo lacked (`37d5929`, MSVC atomics), which
+      doesn't overlap the uncommitted files. Local `main` was fast-forwarded
+      to it (2026-11-24) and is now 1 ahead of Forgejo. The 1.0 push carries
+      it. **Next release: 0.6.0** (bump BASE from 0.5.0).
+      Every other in-scope repo is "all aligned" except pssparser (`GH_NEW=1`:
+      the old tag v3.0.7 exists only on GitHub; no branch change to merge).
+- [x] **Release authority: GitHub for all 11 repos** (`git-sync
+      release-authority`, 2026-11-24). Ten take the default; pssparser has an
+      explicit `github` entry. So watch the publish jobs in GitHub Actions.
+      (The comment in pssc's `.forgejo/workflows/ci.yml` saying pssparser
+      publishes from Forgejo is stale.) `git-sync` is at
+      `/srv/forgejo/bin/git-sync` and is not on PATH.
+- [x] **zuspec-be-py had no `.forgejo/workflows`.** Added
+      `.forgejo/workflows/ci.yml`, a copy of zuspec-be-sv's delegation check
+      (only the header differs). YAML parses, the internal-identifier grep is
+      clean, and its delegation check passes locally. It goes in be-py's
+      Phase 1 commit. After the push, confirm the repo's Actions unit is on
+      (`has_actions`), or Forgejo ignores the file silently.
+- [ ] **Which repos get a release.** Proposed below. pss-corpus is not
+      released.
+- [x] **C-in-simulator exploration: dropped for now.** It is not committed:
+      leave `docs/design/be-bc-sim-interface-review.md` untracked (written
+      after the exploration started, possibly by the other live session).
+      `docs/design/be-bc-survey.md` (finished, M9 status) is committed.
+- [x] **Deleted `src/pssc/share/sv/pssvm/*.sv`: intentional.** The SV
+      package moved to zuspec-be-bc `share/sv` (`cli.sv_pssvm_dir`). The
+      pssvm/sim tests (`test_pssvm_pkg`, `test_pssvm_shim`, `test_sv_vm_target`,
+      `test_sim_tb`, `test_devenv_sim_channel`, sims included) pass once
+      `completion_a.pss` is restored (see next item).
+- [x] **`examples/op_model/tests/completion_a.pss`** had a stray edit (`uuu`,
+      `transfer_single_start(cfg)!;`) that broke 14 tests. Reverted to HEAD
+      2026-11-24 (user confirmed it was a mistake).
+
+## Phase 1: Commit and push
+
+For each repo, in dependency order:
+
+1. `git status`: sort the untracked files into source/tests/docs, which are
+   committed, and run output, scratch and repro, which are ignored or removed.
+   In pssc check `pssunit-ctrf.json`, `repro/`, `node_modules`, the top-level
+   `*.md` notes (`reg_mem_access.md`, `testing_and_debugging_pss.md`) and
+   `pssc-debug.wp.md` (the packet file, probably not tracked).
+2. Group the changes into a few coherent commits (by feature, not one blob).
+   Show the user the proposed grouping and messages.
+3. Run the repo's local test suite. Log to a file; report only pass/fail.
+   For pssc: `pytest tests/unit`, `tests/progseq -k golden`, `tests/compliance`
+   (the strict `expected/*.toml` lists must not drift).
+4. Commit. **Push only on the user's go-ahead.**
+5. After pushing each level, wait for the mirror (`git-sync status <org>/<repo>`)
+   before pushing the next level.
+
+| Step | Repo | Status |
+|---|---|---|
+| 1.0 | dv-solve | ☐ |
+| 1.1 | zuspec-ir-core | ☐ |
+| 1.2 | zuspec-rt-core | ☐ |
+| 1.3 | pssparser | ☐ |
+| 1.4 | pss-corpus | ☐ |
+| 1.5 | zuspec-solver | ☐ |
+| 1.6 | zuspec-rt-eng | ☐ |
+| 1.7 | zuspec-be-py | ☐ |
+| 1.8 | zuspec-be-bc | ☐ |
+| 1.9 | pssc | ☐ |
+| 1.10 | agent-skills-pss (push only; 1 commit waiting) | ☐ |
+
+## Phase 2: Monitor CI and fix
+
+Each repo runs CI on both forges. Watch both, because the Forgejo workflows are
+not copies of the GitHub ones.
+
+```bash
+gh run list -R <org>/<repo> --branch main -L 3      # GitHub side
+git-sync status <org>/<repo>                        # mirror aligned?
+```
+
+- Fix a failure in the repo that owns it, as a new commit (no amend or
+  force-push once pushed), and push again in order. If a dependency's fix
+  changes behaviour, re-run its dependents.
+- A failure caused by a dependency that GitHub has not mirrored yet is a
+  timing problem, not a defect. Re-run after the sync.
+- Record each failure and its fix in the table.
+
+| Repo | GitHub CI | Forgejo CI | Notes / fixes |
+|---|---|---|---|
+| dv-solve | ☐ | ☐ | |
+| zuspec-ir-core | ☐ | ☐ | |
+| zuspec-rt-core | ☐ | ☐ | |
+| pssparser | ☐ | ☐ | |
+| pss-corpus | n/a | ☐ | |
+| zuspec-solver | ☐ | ☐ | |
+| zuspec-rt-eng | ☐ | ☐ | |
+| zuspec-be-py | ☐ | ☐ (new delegation check) | |
+| zuspec-be-bc | ☐ | ☐ | |
+| pssc | ☐ | ☐ | |
+| agent-skills-pss | ☐ | ☐ | |
+
+Exit criterion: every repo green on `main` on both forges.
+
+## Phase 3: Bump versions and tag
+
+In dependency order. Release a dependency, confirm it is on PyPI, and only
+then release the next level, because each dependent's floor must name a
+version that exists.
+
+Per repo:
+
+1. Set BASE in `__version__.py`. pssparser and agent-skills-pss skip this
+   because the tag stamps their version.
+2. Raise the dependency floors (`pyproject.toml` `dependencies`) to the
+   versions just released, wherever the code needs the new features.
+3. Add release notes or a changelog entry where the repo keeps one.
+4. Commit as `Release X.Y.Z`. On the user's go-ahead, push and wait for CI to
+   go green.
+5. On the user's go-ahead, run `git tag vX.Y.Z && git push origin vX.Y.Z`.
+6. Watch the publish job on the authoritative forge, then confirm
+   `pip index versions <pkg>` shows the release.
+
+Proposed versions (minor bump for feature work, patch for fixes; confirm):
+
+| Repo | Now | Proposed | Floors to raise |
+|---|---|---|---|
+| dv-solve | 0.5.0 (released) | **0.6.0** | none |
+| zuspec-ir-core | 0.3.0 | 0.4.0 (new pss_lower passes: icl, cones, infer, flow_checks, plan) | none |
+| zuspec-rt-core | 0.1.0 | 0.1.1 | none |
+| pssparser | 3.6.0 | 3.7.0 (action-declared functions, LINT412) | none |
+| zuspec-solver | 0.1.1 | 0.1.2 or 0.2.0 (array inputs/rand) | ir-core, dv-solve |
+| zuspec-rt-eng | 0.1.0 | 0.2.0 | rt-core |
+| zuspec-be-py | 0.2.0 | 0.3.0 (coverage defs) | ir-core |
+| zuspec-be-bc | 0.1.1 | 0.2.0 | ir-core, solver, rt-core, rt-eng, dv-solve |
+| pssc | 0.3.0 | 0.4.0 | pssparser, ir-core, be-py, be-bc, dv-solve |
+| agent-skills-pss | 0.1.0 | 0.2.0 (pssunit skill) | none |
+| pss-corpus | none | not released | none |
+
+| Step | Repo | Version | Tag pushed | On PyPI |
+|---|---|---|---|---|
+| 3.0 | dv-solve | | ☐ | ☐ |
+| 3.1 | zuspec-ir-core | | ☐ | ☐ |
+| 3.2 | zuspec-rt-core | | ☐ | ☐ |
+| 3.3 | pssparser | | ☐ | ☐ |
+| 3.4 | zuspec-solver | | ☐ | ☐ |
+| 3.5 | zuspec-rt-eng | | ☐ | ☐ |
+| 3.6 | zuspec-be-py | | ☐ | ☐ |
+| 3.7 | zuspec-be-bc | | ☐ | ☐ |
+| 3.8 | pssc | | ☐ | ☐ |
+| 3.9 | agent-skills-pss | | ☐ | ☐ |
+
+## Status
+
+- 2026-11-24: Plan written from a survey of the working trees. Nothing
+  committed, pushed or tagged.
+- 2026-11-24: Open questions settled except the remaining version choices
+  (dv-solve 0.6.0 agreed). zuspec-be-py Forgejo
+  workflow added (uncommitted). completion_a.pss reverted. dv-solve
+  fast-forwarded to GitHub main. Release authority is GitHub everywhere.
+  Next: start 1.0.

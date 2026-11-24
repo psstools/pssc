@@ -150,7 +150,8 @@ def test_the_page_records_that_samples_is_not_yet_consumed(text):
     """
     from pssc.testing import runner
 
-    unused = "samples" not in Path(runner.__file__).read_text()
+    # the attribute, not the word: covergroup binning reads `vm.cov_samples`
+    unused = re.search(r"\.samples\b", Path(runner.__file__).read_text()) is None
     documented = "not yet consumed" in text
     assert unused == documented, (
         "`.samples` is now read by the runner -- update the table"

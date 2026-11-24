@@ -27,6 +27,8 @@ This package covers:
    test-command
    cli-reference
    writing-tests
+   randomization
+   activities-bc
    action-functions
    platform-doubles
    coverage
@@ -50,6 +52,8 @@ the toctree above because this build has no Markdown parser configured.
   target of your own
 - ``docs/extension-stability.md`` — what the published surfaces promise, and the
   deprecation window
+- ``docs/first-scenario-in-simulation.md`` — tutorial: one PSS scenario on the
+  register fake, a PSS mock, a Python model and a UVM bench around RTL
 - ``pssc.targets.call_legality`` — which PSS calls each target may lower
 - ``docs/op-model-c-embedded.md`` — the C operation-model API with no heap
 - ``docs/op-model-manifest.md`` — the ``--emit-manifest`` schema

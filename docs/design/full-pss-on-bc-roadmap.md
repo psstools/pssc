@@ -739,16 +739,16 @@ R0 ──┬─► R1 ──► R3 ─┐
 
 | # | Question | Recommendation |
 |---|---|---|
-| S1 | Where the host-side runtime (run API, platforms, coverage service, trace) lives | In **zuspec-be-bc** (`zuspec.be.bc.run`, `.platform`, `.cov`). It is code over be-bc's own ABI and trace schema. The alternative is a new `zuspec-rt-py` package; split later if be-bc grows too large. |
+| S1 | Where the host-side runtime (run API, platforms, coverage service, trace) lives | In **zuspec-be-bc** (`zuspec.be.bc.run`, `.platform`, `.cov`). It is code over be-bc's own ABI and trace schema. The alternative is a new `zuspec-rt-py` package; split later if be-bc grows too large. **Ruled 2026-11-20: yes (be-bc).** |
 | S2 | `solve…before` | Settled: pass the order to dv-solve (`seq_pick`). Kept as a row only so that numbering is stable. |
-| S3 | Where the PSS-specific lowering lives | It stays in **ir-core `xf/pss_lower`** (the PSS dialect of Zuspec IR); pssc stays a front end. The alternative is a `zuspec-pss` package, only if ir-core's dependency weight becomes a problem. |
-| S4 | Where the SV runtime package (`pssvm_pkg`, host) lives | **be-bc `share/sv`** (it binds be-bc's ABI). The C DPI library stays in rt-eng. pssc's `sv-pssvm-path` points there. |
-| S5 | The first vertical slice | WB DMA as described in §7; the alternative is the NVMe bench model (no RTL) |
-| S6 | Python engine in simulation: pyhdl-if only, or a cocotb host too | Keep pyhdl-if; spike cocotb in R6c |
-| S7 | Coverage binning: engine or host service | A host service for both engines first; native binning later |
-| S8 | Collections: heap design before or after the slice | After. Spec it in R3; nothing in the slice needs it. |
-| S9 | The fate of the generated-SV `sv` target scenario path and be-py's live `ScenarioRunner` | Freeze them. Harvest be-py's flow and resource models into the corpus (activity 12.9), then decide retirement once R4/R5 pass. |
-| S10 | pyvm speed (~11 µs per loop iteration; solves dominate scenarios) | Accept it for standalone and the slice. Budget it in `tests/perf`. Native binning, solve caching and the C engine are the levers. |
+| S3 | Where the PSS-specific lowering lives | It stays in **ir-core `xf/pss_lower`** (the PSS dialect of Zuspec IR); pssc stays a front end. The alternative is a `zuspec-pss` package, only if ir-core's dependency weight becomes a problem. **Ruled 2026-11-20: yes (ir-core; pssc stays a front end).** |
+| S4 | Where the SV runtime package (`pssvm_pkg`, host) lives | **be-bc `share/sv`** (it binds be-bc's ABI). The C DPI library stays in rt-eng. pssc's `sv-pssvm-path` points there. **Ruled 2026-11-20: yes (be-bc `share/sv`).** |
+| S5 | The first vertical slice | WB DMA as described in §7; the alternative is the NVMe bench model (no RTL) **Ruled 2026-11-20: yes, WB DMA.** |
+| S6 | Python engine in simulation: pyhdl-if only, or a cocotb host too | Keep pyhdl-if; spike cocotb in R6c **Ruled 2026-11-20: yes, pyhdl-if; cocotb only spiked.** |
+| S7 | Coverage binning: engine or host service | A host service for both engines first; native binning later **Ruled 2026-11-20: yes, host service first.** |
+| S8 | Collections: heap design before or after the slice | After. Spec it in R3; nothing in the slice needs it. **Ruled 2026-11-20: yes, after the slice.** |
+| S9 | The fate of the generated-SV `sv` target scenario path and be-py's live `ScenarioRunner` | Freeze them. Harvest be-py's flow and resource models into the corpus (activity 12.9), then decide retirement once R4/R5 pass. **Ruled 2026-11-20: freeze both now; plan to revive them later, but not a priority.** |
+| S10 | pyvm speed (~11 µs per loop iteration; solves dominate scenarios). Measured under Verilator on the WB DMA bench (plan F0.3): ~0.18 s start-up per simulation, 120–135 µs of VM time per bus request; per solve 12–80 µs in dv-solve, 120–280 µs of run (`pss-checking-design.md` C5) | Accept it for standalone and the slice. Budgeted in `tests/perf` (`test_time_per_solve`, 1 ms per solve). Native binning, solve caching and the C engine are the levers. **Ruled 2026-11-20: yes, accept pyvm speed; budget 1 ms per solve.** |
 
 ---
 
@@ -776,6 +776,8 @@ R0 ──┬─► R1 ──► R3 ─┐
 
 - [x] Research and inventory (§2), 2026-11-20
 - Implementation tracking: `full-pss-implementation-plan.md` (phases F0–F14)
+- Positioning: `simulation-entry-point.md` (simulation as the entry point; one experience on simulation, emulation and embedded)
+- Value for verification engineers: `verification-engineer-value.md` (the test-centric view, bring-up, trlog capture, REPL and agent flows)
 - [ ] Review: decisions S1–S10
 - [ ] R0 · [ ] R1 · [ ] R2a · [ ] R2b · [ ] R3 · [ ] R4 · [ ] R5 · [ ] R6a · [ ] R6b · [ ] R6c · [ ] R7 · [ ] R8
 - Nothing committed.

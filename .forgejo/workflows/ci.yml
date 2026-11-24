@@ -93,12 +93,13 @@ jobs:
         WORKFLOW_DIRS = (".github/workflows", ".forgejo/workflows")
         # BOTH directories, from Phase 9 onward. Waves 1-4 scanned only
         # .github, on the reasoning that .forgejo held nothing but this check.
-        # psstools/pssparser is the case that breaks: its RELEASE PIPELINE is
-        # the Forgejo one -- release_authority = "forgejo" in sync-policy.toml
-        # -- so the publisher this check most needs to watch lives in the
-        # directory it was not looking at. Scanning both also means the check
-        # reads itself, which is harmless: its markers are assembled from
-        # fragments precisely so this file never matches them.
+        # A repo whose release pipeline is the Forgejo one (release_authority
+        # = "forgejo" in sync-policy.toml; psstools/pssparser was, before it
+        # moved to "github") breaks that: the publisher this check most needs
+        # to watch lives in the directory it was not looking at. Scanning
+        # both also means the check reads itself, which is harmless: its
+        # markers are assembled from fragments precisely so this file never
+        # matches them.
 
         def workflows():
             for d in WORKFLOW_DIRS:

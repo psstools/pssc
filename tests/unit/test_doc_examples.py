@@ -29,7 +29,11 @@ _DOCS = _ROOT / "docs"
 
 #: The guide, plus the reference it hands off to. Both quote code.
 _GUIDE = _DOCS / "custom-generator-styles.md"
-_PAGES = (_GUIDE, _DOCS / "extension-stability.md")
+#: The simulation tutorial quotes the WB DMA example; its standalone columns
+#: run in `test_the_tutorial_scenario_passes` below.
+_TUTORIAL = _DOCS / "first-scenario-in-simulation.md"
+_WB_DMA = _ROOT / "examples" / "fw_wb_dma_uvm"
+_PAGES = (_GUIDE, _DOCS / "extension-stability.md", _TUTORIAL)
 
 _FENCE = re.compile(r"^```(\w*)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 
@@ -100,12 +104,37 @@ def test_every_quoted_source_is_on_a_test_path():
     exercises is still a snippet nobody runs -- it just happens to be a snippet
     that also sits in the tree.
     """
-    exercised = ("src/pssc/", "tests/")
+    exercised = ("src/pssc/", "tests/", "examples/fw_wb_dma_uvm/src/pss/",
+                 "examples/fw_wb_dma_uvm/tests/pss/")
     for block in _QUOTED:
         rel = str(block.source.relative_to(_ROOT))
         assert rel.startswith(exercised), (
             f"{block} quotes {rel}, which is not under a path pssc's own suite "
             f"runs. Quote from the implementation or from a test")
+
+
+@pytest.mark.parametrize("platform,tag", [
+    ("fake", "fake"),                               # register fake + PSS mock
+    ("py:wb_dma_model:WbDmaModel", "model"),        # Python model of the DMA
+])
+def test_the_tutorial_scenario_passes(platform, tag, monkeypatch, capsys):
+    """What puts the tutorial's WB DMA files on a test path: the standalone
+    commands it shows, run from `tests/pss` as the reader runs them."""
+    import sys
+
+    from pssc import cli
+
+    tdir = _WB_DMA / "tests" / "pss"
+    monkeypatch.chdir(tdir)
+    monkeypatch.syspath_prepend(str(tdir))
+    monkeypatch.delitem(sys.modules, "wb_dma_model", raising=False)
+    rc = cli.main(["test", "@model.f", ".", "--platform", platform, "-m", tag,
+                   "--engine", "py", "--targets", "none", "--no-ctrf",
+                   "--seeds", "3"])
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert "PASS" in out and "FAIL" not in out, out
+    assert any(b.page == _TUTORIAL for b in _QUOTED), "the tutorial quotes no code"
 
 
 # -- the unquoted blocks -----------------------------------------------------

@@ -10,6 +10,10 @@ This is **pssc** (the PSS compiler), import root `pssc`, source under `src/pssc/
 It was previously `zuspec-fe-pss` (import root `zuspec.fe.pss`); see
 `docs/migration-from-zuspec-fe-pss.md` for the import map.
 
+Layering: pssc is a front end over the Zuspec packages (`packages/zuspec-*`).
+No `zuspec.*` module imports `pssc`; code that runs, hosts or debugs an image
+belongs in be-bc. `tests/unit/test_layering.py` (and be-bc's own copy) checks it.
+
 # Build and run
 
 Focus on Python and unit tests for now.
@@ -813,6 +817,51 @@ pools gives each branch a footprint on entry, by probing one traversal of
 it. Streams, inference, resource attributes and claim arrays are refused
 with a location. Tests: `test_bc_flow_objects.py`, `test_bc_resources.py`
 (calibrated: fails with footprints off), `test_pool_binding.py`.
+
+**Static elaboration is ir-core's, and every target reads it** (plan F8.1).
+`PoolTable` (pools.py), `IclTable` (icl.py: who produces and consumes into
+each pool), `SamplePoints`, `ConeTable` and `FlowChecks` live in
+`xf/pss_lower`; the manifest (`targets/manifest.py` `_flow`) and the SV target
+(`targets/sv/context.py` `LoweringContext.bound_pool`) read the same table, so
+do not add a second binding or matching walk in a target. An impossible
+flow/resource model is refused at lowering only for an explicit export; for
+`pssc test`'s auto-exports it is reported, located, at the entry's first
+solve, so one bad action does not refuse the file. Images do not carry these
+problems. Tests: `test_icl_tables.py`, `test_flow_refusals.py`,
+`test_sv_pool_table.py`.
+
+**Every host request carries its executor** (plan F5.4, LRM 24.6). The
+image's EXEC section numbers the executor instances and their groups; a
+frame's executor is set by `EXEC_SET` (a claim's pick, else the context's
+`set_executor`), inherited by `parallel` branches and calls, and copied into
+each request (be-bc `interp/host.py`, the C engine, the SV runtime). Hosts
+map ids to instance paths with `exec_path`/`exec_id`, never by guessing from
+order. In simulation `pssvm_platform_if::access(req)` routes on
+`engine.exec_path(req.executor)`; `pssvm_ctxt` keeps one FIFO per executor,
+so one executor's accesses stay in issue order while different executors
+overlap. Spec: be-bc `docs/spec/host-abi.md`; tests:
+`test_bc_exec_ids.py`, `test_sim_tb.py -k routes`.
+
+**Hosts find channels by path and time in image ticks** (plan F5.5, F5.7).
+A host-fed channel's id is its row in the image's EVENT section, looked up
+with `event_id(path)`; a notify for an unlisted id is refused, and a put on
+a full channel ends the call in ERROR. `WAIT TIME` delays are in ticks of
+`10**time_exp` s (IDENT; -12 by default), never in the simulator's unit: the
+SV `pssvm_platform_if::wait_time` converts with `1s`, so a run lasts the same
+real time under any timescale. Tests: `test_bc_host_events.py`,
+`test_bc_time_exp.py`, `test_sim_tb.py -k "bench_put or wait_time"`.
+
+**Address claims are bound and placed before lowering** (plan F7.3).
+pssc `bc_session.lower` calls `_bind_claims`, `_refuse_alloc_modes` and
+`_place_claims` before `PSSToScenarioPass`, and sets `model.memmap` after;
+every other path that lowers a model for bc must do the same, or claims run
+unplaced: today `tests/compliance/adapters/pssc_bc.py`,
+`tests/unit/release_zbc.py` `_lower` and `scripts/lrm_sweep.py`. Live and
+permanent claims of different nodes are kept apart by the run's ledger
+(be-bc `ActivationTable.addr_live`, image `zbc_actnode.addr0`), not by the
+solve alone; the C engine has no ledger and refuses such images up front
+(`zbc_engine.c` `act_claims_addrs`). Design:
+`docs/design/address-space-bc-design.md`; tests: `test_bc_addr_claim.py`.
 
 **Scale** (B6). A node of a cone takes its values from the cone's last
 solution when that is a solution of its own solve and chose them freely

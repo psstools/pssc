@@ -283,12 +283,17 @@ when ready.
 1. Is the key binding (`@bench_key`, `@addr_region`) right in PSS, where it
    ships with the model, or should it be a table in the bench, owned by the
    bench writer? PSS is recommended, with an SV-side override.
+   **Ruled 2026-11-20: yes, keys in PSS with an SV-side override.**
 2. The default policy: **fail** for `uvm_error`/`uvm_fatal` and SVA,
    **record** for warnings?
+   **Ruled 2026-11-20: yes, fail on uvm_error/uvm_fatal/SVA, record warnings.**
 3. Stopping on a bench failure: should all PSS threads stop, or only the
    suspect's? Simulation time is held either way.
+   **Ruled 2026-11-20: all PSS threads stop.**
 4. VPI assertion capture: worth building now, or the macro only until a
    commercial simulator is in the loop?
+   **Ruled 2026-11-20: macro only (no VPI) until a commercial simulator.**
 5. Should `stim_id` be visible to PSS-unaware VIP through a standard field
    (for example, a UVM sequence-item extension the runtime package
    provides)?
+   **Ruled 2026-11-20: yes, an optional UVM sequence-item extension.**

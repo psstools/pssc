@@ -255,16 +255,35 @@ Each step stands alone and is useful by itself.
 - **C1.** How to declare observation ports: a pssc `observe` extension, or a
   `sync_pkg` channel with an annotation (standard PSS plus an annotation)?
   The annotation is recommended; it stays within the LRM.
+  **Ruled 2026-11-20: the annotation is fine, but checking waits: PSS stimulus features across the LRM come first.**
 - **C2.** Required monitors: is a pssc extension acceptable, or should
   checks stay procedural (scoreboard actions) until the PSS working group
   addresses it?
+  **Ruled 2026-11-20: defer; prioritize PSS stimulus features. Checking is a follow-up (checks stay ordinary scoreboard actions meanwhile).**
 - **C3.** Scope: transaction-level checks only (recommended), or also
   cycle-level expectations? Cycle-level belongs in SVA, and pyvm's speed
   argues the same way.
+  **Ruled 2026-11-20: yes, transaction-level only; cycle-level stays in SVA.**
 - **C4.** Should expectation items be plain channel items (simple, works
   now) or buffer flow objects (lineage through the planner, inference can
   add checkers)? The recommendation is channels first, buffers once R4/R5
   land.
+  **Ruled 2026-11-20: yes, channel items first, buffers later.**
 - **C5.** Performance: each observation runs engine code under the
   simulator. Measure on the WB DMA bench (pyvm), and set the rate at which
   the C engine becomes necessary.
+  *Measured (full-PSS plan F0.3, WB DMA bench, Verilator 5.052 +
+  pyhdl-if, `wb` and `rtl` tops, sw_copy/arb/err):* pyvm adds about 0.18 s
+  of start-up to each simulation (err: 0.24 s against 0.055 s for the
+  generated SV model and 0.015 s for the C engine). After that a bus
+  request costs 120–135 µs of VM time (time inside `HostCall.run`; 575
+  requests in 69 ms on `wb sw_copy`) and about 0.26 ms of wall time over the
+  generated model, pyhdl-if crossings included. These tests make no solves
+  and no observations under pyvm, so those two were measured elsewhere: a
+  solve in pyvm standalone costs 12–80 µs in dv-solve and 120–280 µs of
+  whole run per solve (`tests/perf` jobs_seq/jobs_xfer; budget 1 ms in
+  `test_time_per_solve`). An observation (`HostCall.notify`) is not yet
+  measured; until it is, take one request's cost (~130 µs) as its estimate:
+  pyvm keeps up with a few thousand observations per simulated test, and
+  the C engine is needed above roughly 10 000 per second of wall time.
+  **Ruled 2026-11-20: yes, pyvm up to ~10 000 observations per second, C engine above.**

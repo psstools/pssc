@@ -135,7 +135,11 @@ def test_the_archived_notes_say_they_are_archived():
     "pss-as-test-language-vision.md",
     "bench-failure-attribution.md",
     "pss-checking-design.md",
-    "full-pss-implementation-plan.md"}
+    "full-pss-implementation-plan.md",
+    "dv-solve-gap-report.md",
+    "address-space-bc-design.md",
+    "simulation-entry-point.md",
+    "verification-engineer-value.md"}
     assert set(unmarked) <= allowed, (
         "docs/design/%s has no archived-note banner. Add one, or move the file "
         "to docs/ if it is a current guide -- and add it to the allow-list here "
