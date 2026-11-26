@@ -50,13 +50,11 @@ package wb_dma_env_pkg;
     // from peakrdl-fw-hdl, `_s` from peakrdl-pss.
     import pssc_reg_pkg::*;
     import wb_dma_c_pkg::*;
-    // pssc-debug: the pyvm engine behind `+pss_impl=vm` (see the adapter),
-    // or, in the `native` build (`PSSVM_DPI`), the C engine behind
-    // `+pss_impl=native`, which pssvm_pkg holds itself.
+    // pssc-debug: the engine behind `+pss_impl=vm` (see the adapter):
+    // pyvm, or in the `native` build the C engine -- whichever
+    // zsp_rt_bc_pkg variant the build compiled.
+    import zsp_rt_bc_pkg::*;
     import pssvm_pkg::*;
-`ifndef PSSVM_DPI
-    import pssvm_hif_pkg::*;
-`endif
     // Re-exported, following the same convention wb_dma_spl_pkg uses for the
     // register model: the scenario sequences in wb_dma_tests_pkg name
     // wb_dma_status_e and the WB_DMA_* enum items, and a wildcard import does

@@ -210,11 +210,11 @@ Per-target options (contributed by each target's `add_args`):
 |---|---|---|
 | `python` | `--emit {none,repr,pickle}` | on-disk artifact: none (in-memory only), `repr` (class-name manifest `pss_classes.txt`), `pickle` (`pss_classes.pkl`). Default `none`. |
 | `sv` | `--projection {oo_api,harness}` | package shape: `oo_api` (export API + factory, default) or `harness` (standalone `zsp_test_top`). See [exported-actions-sv.md](exported-actions-sv.md) |
-| `sv` | `--export-action NAME` | expose `NAME` on `export_api_if` (repeatable; default: auto-detected root) |
+| `sv` | `--export-action PATTERN` | expose the action on `export_api_if` (repeatable; default: auto-detected root). A name, or a glob over qualified names (`*` within one `::` segment, `**` across); see [`pssc image`](#pssc-image) |
 | `sv` | `--package-name NAME` | generated package name (default `zsp_gen_pkg`) |
 | `sv` | `--no-rt-pkg` | do not emit the bundled `zsp_rt_pkg.sv` runtime package |
 | `sv` | `--single-file` | emit one `zsp_pkg.sv` instead of one file per type |
-| `sv-dpi-bridge` | `--export-action NAME` | action to expose as a DPI bridge entry point (repeatable; shared with `sv`) |
+| `sv-dpi-bridge` | `--export-action PATTERN` | action to expose as a DPI bridge entry point (repeatable; shared with `sv`) |
 | `sv-dpi-bridge` | `--runtime-solve` | solve rand fields per-spawn from the seed (dv-solve linked into the `.so`); default bakes a constant |
 | `sv-dpi-bridge` | *(imports)* | package-scope imports become a `pssc_import_if` the testbench implements + registers (`pssc_set_imports`): **solve** imports are synchronous `export "DPI-C"` functions; **target** imports are blocking SV **tasks** (may consume time) serviced via the request-mailbox + fork trampoline. Build the simulator with `-Wl,--export-dynamic` |
 | `op-model-sv` | `--root COMP` | root component type to generate the API for (required) |
@@ -355,6 +355,53 @@ $ pssc model explain 0x88 <wb_dma sources> --root wb_dma_c
   written by  ch[3].transfer_single, ch[3].configure_channel, ch[3].transfer_single_start
 ```
 
+## `pssc image`
+
+```
+pssc build --image OUT.zbc --root COMP [--root COMP ...] [--export-action PATTERN ...] [SRC-SPEC...]
+pssc image ls IMAGE [--json]
+```
+
+An image may hold several root candidates, one of which a host picks at run
+time: `--root` is repeatable, and a glob (as below) selects every component
+it matches. The first candidate is the image's own root; each other one is
+built the same way and nested in it, with its own API hash.
+
+An image's exported actions are its PSS `export` statements' plus those
+`--export-action` names. A name is qualified as the linker resolved it
+(`dma_c::xfer_a`, `dma_pkg::dma_c::xfer_a`) or is a unique `::`-aligned
+suffix of one (`xfer_a`), among the actions under the root candidates: an
+action of a component no candidate instantiates does not make a suffix
+ambiguous. A pattern is a glob over qualified names: `*`
+matches within one `::` segment and `**` across segments, and it may match a
+`::`-aligned suffix, so `'*'` is every action, `'dma_c::*'` every action of
+`dma_c` and `'dma_pkg::**'` everything in `dma_pkg`. A pattern that matches
+nothing is an error; a match that is abstract, or whose component is not
+instantiated under any `--root`, is skipped and reported (`skipped` in
+`--json`). A plain name that cannot be exported is an error. Exporting
+removes nothing from the image: every action keeps its entry, and the
+exported ones are flagged on it.
+
+`pssc image ls` prints the catalog from the image alone: each root
+candidate with its API hash and constructor, and each exported action with
+the roots it runs under and its fixed parameters (an `export` statement's
+parameter list; none for a pattern export). `--json` prints one document
+(schema `pssc.image-catalog/1`).
+
+```
+$ pssc image ls dma.zbc
+roots:
+  dma_c                      (api 36ce83b6)   initialize(chandle base)
+exported actions:
+  dma_c::xfer_a              roots: dma_c     fixed: sz
+  dma_c::par_xfer_a          roots: dma_c     fixed: total
+```
+
+A host looks an exported action up by its qualified name or by a unique
+`::`-aligned suffix, case-sensitively and with no patterns. A suffix that is
+unique today can become ambiguous when the model grows, so checked-in
+regression lists should use the qualified names `pssc image ls` prints.
+
 ## `pssc daemon`
 
 `pssc test` and `pssc model` are served by a per-workspace daemon (`pssd`)
@@ -434,18 +481,22 @@ pssc sv-core-path [--file]
 
 ## `pssc sv-pssvm-path`
 
-Print the install path of the bundled SystemVerilog engine package
-(`pssvm_pkg`), which runs a `pssc build --image` image inside a simulation:
-the testbench extends `pssvm_platform_if` (bus accesses, imports, time) and
-`pssvm_ctxt::call` drives the engine. Compile with `+define+PSSVM_DPI` for the
-native (C) engine over DPI-C, link the library `--lib` prints, and create the
-engine with `pssvm_engine_dpi::new("x.zbc")`; no Python runs in the simulator.
+Print the install path of the bundled SystemVerilog runtime, which runs a
+`pssc build --image` image inside a simulation. It is two packages:
+`zsp_rt_bc_pkg`, the generic runtime -- the testbench extends
+`zsp_rt_bc_platform_if` (bus accesses, imports, time) and
+`zsp_rt_bc_ctxt::call` drives the engine -- and `pssvm_pkg`, its PSS face
+(the test runner, bench reports). Put this directory on `+incdir`.
 
-For pyvm (pssc's Python VM) inside the simulator, through pyhdl-if, compile
-pyhdl-if's `pyhdl_if.sv`, then `pssvm_pkg.sv`, `pssvm_hif_api_pkg.sv` and
-`pssvm_hif_pkg.sv` from this directory, create the engine with
-`pssvm_hif_pkg::pssvm_engine_hif::create("x.zbc")`, and run the simulation
-with `PYTHONPATH` set to the output of `--py`.
+`zsp_rt_bc_pkg` comes in two variants with one interface; the one you
+compile chooses the interpreter (`--rt-bc py|c` prints its path), and the SV
+that uses it is the same: `zsp_rt_bc::load("x.zbc", opts)` returns the
+engine. For pyvm (pssc's Python VM) inside the simulator, through pyhdl-if,
+compile pyhdl-if's `pyhdl_if.sv`, then the `py` variant, and run the
+simulation with `PYTHONPATH` set to the output of `--py`. For the native (C)
+engine over DPI-C, compile the `c` variant (it ships with zuspec-rt-eng) and
+link the library `--lib` prints; no Python runs in the simulator. Then
+compile `pssvm_pkg.sv` from this directory.
 
 To run the image's tests, give the context to a `pssvm_runner` and call its
 `run` task. It runs the tests `+pssunit=SEL` selects (comma-separated globs
@@ -459,20 +510,21 @@ With `+pssvm_dbg_on_fail` a failing test holds the simulation
 (`PSSVM-DBG: held <test> @<time>`) until `pssc sim resume [--rerun]`.
 
 ```systemverilog
-pssvm_ctxt   ctxt   = new(pssvm_engine_hif::create("x.zbc"), my_platform);
-pssvm_runner runner = new(ctxt);
+zsp_rt_bc_ctxt ctxt   = new(zsp_rt_bc::load("x.zbc"), my_platform);
+pssvm_runner   runner = new(ctxt);
 int failed;
 runner.run(failed);
 ```
 
 ```
-pssc sv-pssvm-path [--file | --py | --lib]
+pssc sv-pssvm-path [--file | --rt-bc {py,c} | --py | --lib]
 ```
 
 | Option | Description |
 |---|---|
 | (none) | print the directory (`.../zuspec/be/bc/share/sv`, shipped by zuspec-be-bc) |
 | `--file` | print the path to `pssvm_pkg.sv` |
+| `--rt-bc py\|c` | print the path to that interpreter's `zsp_rt_bc_pkg.sv` variant: `py` (pyvm, zuspec-be-bc) or `c` (the C engine, zuspec-rt-eng) |
 | `--py` | print the `PYTHONPATH` the pyvm engine needs (pssc and `pssvm_dpi_shim.py`) |
 | `--lib` | print the path to the C engine's shared library (`libpssvm-solve.so` with dv-solve linked when installed, else `libpssvm.so`; built on first use) |
 
@@ -481,7 +533,7 @@ pssc sv-pssvm-path [--file | --py | --lib]
 Write a SystemVerilog package with one task per action entry of a
 `pssc build --image` image, so a testbench calls an exported action with
 typed arguments instead of `+pssvm_args`. The task for `pss_top::X` is
-`pss_top_X(pssvm_ctxt ctxt, <parameters>, output bit ok)`: one input per
+`pss_top_X(zsp_rt_bc_ctxt ctxt, <parameters>, output bit ok)`: one input per
 parameter of the action's `export` (`export X(bit[8] mode);` gives
 `input bit [7:0] mode`; a signed parameter is `bit signed`), which fixes that
 field while the others are solved around it. An action without parameters

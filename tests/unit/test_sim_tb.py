@@ -164,6 +164,12 @@ def _tb_files():
     return [str(d / "pssvm_pkg.sv"), str(tb / "pssvm_tb_pkg.sv"), str(tb / "pssvm_tb.sv")]
 
 
+def _rt_bc(impl):
+    """What compiles zsp_rt_bc_pkg's `impl` variant: the include directory
+    and the package; the variant chooses the engine, the bench is the same."""
+    return [f"+incdir+{cli.sv_pssvm_dir()}", str(cli.sv_rt_bc_pkg(impl))]
+
+
 def _verilate(tmp_path, args, top="pssvm_tb", mdir="obj", timescale="1ns/1ns"):
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "--timescale", timescale, "-Wno-fatal",
@@ -178,7 +184,7 @@ def _build_dpi(tmp_path, tb=None, **kw):
     assert r.returncode == 0, r.stderr
     lib = Path(r.stdout.strip())
     files = _tb_files()
-    _verilate(tmp_path, ["+define+PSSVM_DPI", *files[:2], *(tb or files[2:]),
+    _verilate(tmp_path, [*_rt_bc("c"), *files[:2], *(tb or files[2:]),
                          "-LDFLAGS", str(lib), "-LDFLAGS", f"-Wl,-rpath,{lib.parent}"],
               **kw)
 
@@ -193,8 +199,7 @@ def _build_hif(tmp_path, tb=None, **kw):
         "-LDFLAGS", f"-L{lib}", "-LDFLAGS", "-lpyhdl_if",
         "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
         "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
-        str(share / "dpi" / "pyhdl_if.sv"), pkg,
-        str(d / "pssvm_hif_api_pkg.sv"), str(d / "pssvm_hif_pkg.sv"), tb_pkg,
+        str(share / "dpi" / "pyhdl_if.sv"), *_rt_bc("py"), pkg, tb_pkg,
         *(tb or [tb_top])], **kw)
 
 
@@ -403,33 +408,23 @@ def _check_args(tmp_path, dpi):
 ENTRIES_TB = """\
 `timescale 1ns/1ns
 module entries_tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-`ifndef PSSVM_DPI
-  import pssvm_hif_pkg::*;
-`endif
   import pssvm_tb_pkg::*;
   import act_entries_pkg::*;
   initial begin : run
-    pssvm_engine  eng;
+    zsp_rt_bc  eng;
     pssvm_tb_out  out;
     pssvm_tb_plat plat;
-    pssvm_ctxt    ctxt;
+    zsp_rt_bc_ctxt    ctxt;
     string        img;
     int           mode;
     bit           ok;
-`ifdef PSSVM_DPI
-    pssvm_engine_dpi dpi;
-`endif
     out  = new;
     plat = new(out);
     void'($value$plusargs("img=%s", img));
     void'($value$plusargs("mode=%d", mode));
-`ifdef PSSVM_DPI
-    dpi = new(img, "", "");
-    eng = dpi;
-`else
-    eng = pssvm_engine_hif::create(img, "", "fake");
-`endif
+    eng = zsp_rt_bc::load(img);
     ctxt = new(eng, plat);
     pss_top_X(ctxt, 8'(mode), ok);
     $display("ENTRIES-TB: %s", ok ? "PASS" : "FAIL");
@@ -449,7 +444,7 @@ def _check_entries(tmp_path, dpi):
          "--package", "act_entries_pkg", "-o", str(pkg)],
         capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr
-    assert "task automatic pss_top_X(pssvm_ctxt ctxt, input bit [7:0] mode, " \
+    assert "task automatic pss_top_X(zsp_rt_bc_ctxt ctxt, input bit [7:0] mode, " \
            "output bit ok);" in pkg.read_text()
     top = tmp_path / "entries_tb.sv"
     top.write_text(ENTRIES_TB)
@@ -697,7 +692,7 @@ def test_sim_run_hooks_once_per_run(tmp_path, capfd):
         e.call_end(h)
 
     e = shim.Engine()
-    assert e.load(str(img), "", "") == 0, e.error(0)
+    assert e.load(str(img)) == 0, e.error(0)
     for _ in range(2):          # a second run after the bench's fresh()
         capfd.readouterr()
         call(e, "pss_top::A")
@@ -732,13 +727,13 @@ component pss_top {
 BENCH_TB = """\
 `timescale 1ns/1ns
 module bench_tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_hif_pkg::*;
   import pssvm_tb_pkg::*;
   class sb_plat extends pssvm_tb_plat;
     int n;
     function new(pssvm_tb_out out); super.new(out); endfunction
-    virtual task call_import(pssvm_req req, output longint unsigned ret);
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
       string keys[string];
       ret = 0;
       if (++n == 2) begin
@@ -748,10 +743,10 @@ module bench_tb;
     endtask
   endclass
   initial begin : run
-    pssvm_engine     eng;
+    zsp_rt_bc     eng;
     pssvm_tb_out     out;
     sb_plat          plat;
-    pssvm_ctxt       ctxt;
+    zsp_rt_bc_ctxt       ctxt;
     string           img, dir, f;
     longint unsigned none[$];
     longint unsigned ret;
@@ -761,8 +756,7 @@ module bench_tb;
     plat = new(out);
     void'($value$plusargs("img=%s", img));
     void'($value$plusargs("pssvm_trace=%s", dir));
-    eng = pssvm_engine_hif::create(img, "", "fake");
-    pssvm_set_default_engine(eng);
+    eng = zsp_rt_bc::load(img);
     ctxt = new(eng, plat);
     bench = eng.bench_failed();
     f = eng.trace(dir, "top_a");
@@ -911,23 +905,21 @@ component pss_top {
 ROUTE_TB = """\
 `timescale 1ns/1ns
 module route_tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-`ifndef PSSVM_DPI
-  import pssvm_hif_pkg::*;
-`endif
   class agent;
     string name;
     int    lat;
     function new(string name, int lat); this.name = name; this.lat = lat; endfunction
-    task write(pssvm_req req);
+    task write(zsp_rt_bc_req req);
       #(lat);
       $display("PSSVM-AGENT: %s %0t %0h %0h", name, $time, req.addr, req.data);
     endtask
   endclass
-  class route_plat extends pssvm_platform_if;
-    pssvm_engine eng;
+  class route_plat extends zsp_rt_bc_platform_if;
+    zsp_rt_bc eng;
     agent        agents[string];
-    virtual task access(pssvm_req req, output longint unsigned rdata);
+    virtual task access(zsp_rt_bc_req req, output longint unsigned rdata);
       string p = eng.exec_path(req.executor);
       rdata = 0;
       if (!agents.exists(p)) $display("PSSVM-ERROR: no agent for '%s'", p);
@@ -935,24 +927,15 @@ module route_tb;
     endtask
   endclass
   initial begin : run
-    pssvm_engine     eng;
+    zsp_rt_bc     eng;
     route_plat       plat;
-    pssvm_ctxt       ctxt;
+    zsp_rt_bc_ctxt       ctxt;
     string           img;
     longint unsigned none[$];
     longint unsigned ret;
     bit              ok;
     void'($value$plusargs("img=%s", img));
-`ifdef PSSVM_DPI
-    begin
-      pssvm_engine_dpi e;
-      e = new(img, "", "");
-      eng = e;
-    end
-`else
-    eng = pssvm_engine_hif::create(img, "", "fake");
-`endif
-    pssvm_set_default_engine(eng);
+    eng = zsp_rt_bc::load(img);
     plat = new;
     plat.eng = eng;
     plat.agents["d0.core"] = new("d0", 10);
@@ -1031,32 +1014,22 @@ component pss_top {
 CHAN_TB = """\
 `timescale 1ns/1ns
 module chan_tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-`ifndef PSSVM_DPI
-  import pssvm_hif_pkg::*;
-`endif
   import pssvm_tb_pkg::*;
   initial begin : run
-    pssvm_engine     eng;
+    zsp_rt_bc     eng;
     pssvm_tb_out     out;
     pssvm_tb_plat    plat;
     pssvm_tb_obs     obs;
-    pssvm_ctxt       ctxt;
+    zsp_rt_bc_ctxt       ctxt;
     string           img;
     longint unsigned none[$];
     longint unsigned ret;
     bit              ok;
     int              chan;
     void'($value$plusargs("img=%s", img));
-`ifdef PSSVM_DPI
-    begin
-      pssvm_engine_dpi e;
-      e = new(img, "", "");
-      eng = e;
-    end
-`else
-    eng = pssvm_engine_hif::create(img, "", "fake");
-`endif
+    eng = zsp_rt_bc::load(img);
     out  = new;
     plat = new(out);
     ctxt = new(eng, plat);
@@ -1114,8 +1087,233 @@ def test_sim_bench_put_wakes_a_get_dpi_native(tmp_path):
     _chan(tmp_path, dpi=True)
 
 
+# pssvm-plan step 7: a call waiting on EVENT runs again when another call
+# makes progress mid-way (zsp_rt_bc_ctxt asks the engine's `progress()`):
+# function `feed` puts on the channel, then blocks in an import the bench
+# holds for 1000 ns; traversal T, waiting in get(), ends at once, not when
+# feed does. A traversal started from inside the active one's import (the
+# same SV process serves it) is a self-wait: an error, not a hang.
+PROG_PSS = """\
+import std_pkg::*;
+import sync_pkg::*;
+import target function void host_hold(int x);
+component pss_top {
+    channel_c<bit[8], 2> c;
+    int got;
+    function void feed(bit[8] v) {
+        c.put(v);
+        host_hold(1);
+    }
+    action T {
+        exec body {
+            comp.got = comp.c.get();
+            message(NONE, "got=%d", comp.got);
+        }
+    }
+    action T2 { exec body { message(NONE, "T2 ran"); } }
+    action H { exec body { host_hold(2); } }
+}
+"""
+
+PROG_TB = """\
+`timescale 1ns/1ns
+module prog_tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  class hold_plat extends zsp_rt_bc_platform_if;
+    zsp_rt_bc_ctxt ctxt;
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
+      longint unsigned none[$];
+      longint unsigned r;
+      bit ok;
+      ret = 0;
+      if (req.args[0] == 1) #1000;
+      else begin
+        // from inside H's request: T2 would wait for H, which waits here
+        ctxt.call("pss_top::T2", "", none, r, ok);
+        $display("PROG-T2 ok=%0d %s", ok, ctxt.last_error);
+      end
+    endtask
+  endclass
+  initial begin : run
+    zsp_rt_bc        eng;
+    hold_plat        plat;
+    zsp_rt_bc_ctxt   ctxt;
+    string           img;
+    longint unsigned none[$], args[$];
+    longint unsigned ret, ret2;
+    bit              ok, ok2;
+    void'($value$plusargs("img=%s", img));
+    eng  = zsp_rt_bc::load(img);
+    plat = new;
+    ctxt = new(eng, plat);
+    plat.ctxt = ctxt;
+    args.push_back(5);
+    fork
+      begin
+        ctxt.call("pss_top::T", "", none, ret, ok);
+        $display("PROG-T ok=%0d @%0t", ok, $time);
+      end
+      begin
+        #10;
+        ctxt.call("pss_top::feed", "", args, ret2, ok2);
+        $display("PROG-FEED ok=%0d @%0t", ok2, $time);
+      end
+    join
+    ctxt.call("pss_top::H", "", none, ret, ok);
+    $display("PROG-H ok=%0d @%0t", ok, $time);
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_progress_wakes_a_waiting_call_pyvm(tmp_path):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "p.pss").write_text(PROG_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "p.pss")]), "pss_top",
+                             functions=["*"], debug=True)
+    img = tmp_path / "p.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "prog_tb.sv"
+    top.write_text(PROG_TB)
+    _build_hif(tmp_path, tb=[str(top)], top="prog_tb", mdir="obj_prog")
+    r = subprocess.run([str(tmp_path / "obj_prog" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                       env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "got=5" in out, out
+    # T ends when feed puts (t=10), not when feed's import returns (1010)
+    assert "PROG-T ok=1 @10" in out, out
+    assert "PROG-FEED ok=1 @1010" in out, out
+    # the self-wait ends T2 in ERROR and H then ends
+    assert re.search(r"PROG-T2 ok=0 .*self-wait: traversal \S*T2 was "
+                     r"started inside request \d+ \(host_hold\) of the active "
+                     r"traversal", out), out
+    assert "PROG-H ok=1" in out, out
+
+
+# pssvm-plan step 7: the step-6 host ABI in SV (pyvm's variant): object
+# handles, links and link_check, step and pending.
+OBJ_PSS = """\
+import std_pkg::*;
+import addr_reg_pkg::*;
+import function void host_note(int x);
+component sub_c {
+    function int add(int a, int b) { return a + b; }
+}
+component pss_top {
+    sub_c s;
+    int n;
+    action A {
+        rand bit[8] x;
+        constraint { x == 7; }
+        exec body { write32(make_handle_from_handle(0, 0x100), x); }
+    }
+    action N { exec body { host_note(3); } }
+}
+"""
+
+OBJ_TB = """\
+`timescale 1ns/1ns
+module obj_tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  class tag_plat extends zsp_rt_bc_platform_if;
+    string tag;
+    function new(string t); tag = t; endfunction
+    virtual task write32(longint unsigned addr, bit [31:0] data);
+      #5; $display("OBJ-ACC %s %0h %0h", tag, addr, data);
+    endtask
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
+      $display("OBJ-IMP %s %s %0d", tag, req.name, req.args[0]);
+      ret = 0;
+    endtask
+  endclass
+  initial begin : run
+    zsp_rt_bc        eng;
+    tag_plat         plat, memh;
+    zsp_rt_bc_ctxt   ctxt;
+    string           img;
+    longint unsigned none[$], args[$];
+    longint unsigned ret;
+    bit              ok;
+    int              root, s, a, h, rid;
+    void'($value$plusargs("img=%s", img));
+    eng  = zsp_rt_bc::load(img);
+    plat = new("plat");
+    memh = new("mem");
+    ctxt = new(eng, plat);
+    $display("OBJ-CHECK0 %0d %s", eng.link_check(), eng.error(0));
+    $display("OBJ-LINK %0d %0d", eng.link("mem", "*", memh), eng.link("nope", "*", memh));
+    void'(eng.link("*", "*", plat));
+    $display("OBJ-CHECK1 %0d", eng.link_check());
+    root = eng.new_obj("pss_top", 0);
+    s = eng.sub(root, "s");
+    args.push_back(2);
+    args.push_back(3);
+    ctxt.call_obj(s, "add", args, ret, ok);
+    $display("OBJ-ADD %0d %0d", ok, ret);
+    a = eng.new_obj("pss_top::A", root);
+    ctxt.call_obj(a, "", none, ret, ok);
+    $display("OBJ-A %0d x=%0d @%0t", ok, eng.field(a, "x"), $time);
+    $display("OBJ-REL %0d", eng.release_obj(a));
+    void'(eng.field(a, "x"));
+    $display("OBJ-DEAD %s", eng.error(0));
+    ctxt.call("pss_top::N", "", none, ret, ok);
+    // step and pending: a call by handle, driven by step, its request
+    // taken and completed by hand
+    a = eng.new_obj("pss_top::A", root);
+    h = eng.call_obj(a, "", none);
+    $display("OBJ-STEP %0d pend=%0d", eng.step(0), eng.pending());
+    rid = eng.take(h);
+    void'(eng.complete(h, rid, 0));
+    $display("OBJ-STEP2 %0d pend=%0d x=%0d", eng.step(0), eng.pending(), eng.field(a, "x"));
+    eng.call_end(h);
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_handles_links_and_step_pyvm(tmp_path):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "o.pss").write_text(OBJ_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "o.pss")]), "pss_top",
+                             functions=["*"], debug=True)
+    img = tmp_path / "o.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "obj_tb.sv"
+    top.write_text(OBJ_TB)
+    _build_hif(tmp_path, tb=[str(top)], top="obj_tb", mdir="obj_obj")
+    r = subprocess.run([str(tmp_path / "obj_obj" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                       env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    # nothing linked: both APIs named, the memory's with its builtin
+    assert re.search(r"OBJ-CHECK0 -1 .*no handler linked for mem: write", out), out
+    assert "host_note" in out.split("OBJ-CHECK0", 1)[1].split("\n", 1)[0], out
+    # "nope" is no API of the image
+    assert "OBJ-LINK 0 -1" in out and "OBJ-CHECK1 0" in out, out
+    assert "OBJ-ADD 1 5" in out, out
+    # the access went to the handler linked for mem, the import to "*"
+    assert "OBJ-ACC mem 100 7" in out and "OBJ-ACC plat" not in out, out
+    assert "OBJ-A 1 x=7 @5" in out, out
+    assert "OBJ-REL 0" in out and re.search(r"OBJ-DEAD .*was released", out), out
+    assert "OBJ-IMP plat host_note 3" in out, out
+    assert "OBJ-STEP 1 pend=2" in out and "OBJ-STEP2 1 pend=0 x=7" in out, out
+
+
 # F5.6: after an action runs, the bench reads its solved fields by name, in a
-# pssvm_ctxt `done` hook (standalone: tests/unit/integration/test_bc_obj_field.py).
+# zsp_rt_bc_ctxt `done` hook (standalone: tests/unit/integration/test_bc_obj_field.py).
 FIELD_PSS = """\
 component pss_top {
     action T {
@@ -1129,13 +1327,11 @@ component pss_top {
 FIELD_TB = """\
 `timescale 1ns/1ns
 module field_tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-`ifndef PSSVM_DPI
-  import pssvm_hif_pkg::*;
-`endif
   import pssvm_tb_pkg::*;
-  class field_ctxt extends pssvm_ctxt;
-    function new(pssvm_engine eng, pssvm_platform_if platform);
+  class field_ctxt extends zsp_rt_bc_ctxt;
+    function new(zsp_rt_bc eng, zsp_rt_bc_platform_if platform);
       super.new(eng, platform);
     endfunction
     virtual function void done(int h, string entry);
@@ -1145,7 +1341,7 @@ module field_tb;
     endfunction
   endclass
   initial begin : run
-    pssvm_engine     eng;
+    zsp_rt_bc     eng;
     pssvm_tb_out     out;
     pssvm_tb_plat    plat;
     field_ctxt       ctxt;
@@ -1154,15 +1350,7 @@ module field_tb;
     longint unsigned ret;
     bit              ok;
     void'($value$plusargs("img=%s", img));
-`ifdef PSSVM_DPI
-    begin
-      pssvm_engine_dpi e;
-      e = new(img, "", "");
-      eng = e;
-    end
-`else
-    eng = pssvm_engine_hif::create(img, "", "fake");
-`endif
+    eng = zsp_rt_bc::load(img);
     out  = new;
     plat = new(out);
     ctxt = new(eng, plat);
@@ -1215,39 +1403,29 @@ def test_sim_bench_reads_solved_fields_dpi_native(tmp_path):
 # entry is hand-built IR (one ScWait) in an image with time_exp = -9 (ns).
 WAIT_TB = """\
 module wait_tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-`ifndef PSSVM_DPI
-  import pssvm_hif_pkg::*;
-`endif
   import pssvm_tb_pkg::*;
   initial begin : run
-    pssvm_engine     eng;
+    zsp_rt_bc     eng;
     pssvm_tb_out     out;
     pssvm_tb_plat    plat;
-    pssvm_ctxt       ctxt;
+    zsp_rt_bc_ctxt       ctxt;
     string           img;
     longint unsigned none[$];
     longint unsigned ret;
     longint unsigned t0;
     bit              ok;
     void'($value$plusargs("img=%s", img));
-`ifdef PSSVM_DPI
-    begin
-      pssvm_engine_dpi e;
-      e = new(img, "", "");
-      eng = e;
-    end
-`else
-    eng = pssvm_engine_hif::create(img, "", "fake");
-`endif
+    eng = zsp_rt_bc::load(img);
     out  = new;
     plat = new(out);
     ctxt = new(eng, plat);
     #3;
-    t0 = pssvm_now_fs();
+    t0 = zsp_rt_bc_now_fs();
     ctxt.call("pss_top::T", "", none, ret, ok);
     $display("PSSVM-WAIT: %s exp=%0d fs=%0d", ok ? "PASS" : "FAIL", eng.time_exp(),
-             pssvm_now_fs() - t0);
+             zsp_rt_bc_now_fs() - t0);
     out.close();
     $finish;
   end

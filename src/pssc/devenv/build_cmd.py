@@ -20,8 +20,14 @@ the bytecode to list and run the tests rides in the image's ``META`` section
   specifies an encoding; :func:`read` refuses one from another be-bc ABI.
   An image file is a trusted build output: reading one unpickles it.
 
-One image holds one root component; with several in the sources,
-``--root`` picks one.
+The exported actions (PSS ``export`` statements and ``--export-action``
+patterns, :func:`mark_exports`) are flagged on their ENTRY rows
+(``ZBC_ENTRY_F_EXPORTED``, with the fields they fix), and the root
+candidates are the image's ROOT rows, each with its API hash and
+constructor (zbc-format.md). ``--root`` may be given several times (or as a
+pattern): the first candidate is the image's own root, and each other one's
+image is built the same way and nested in the first's (ROOTIMG). With one
+root in the sources, ``--root`` may be left out.
 """
 
 from __future__ import annotations
@@ -45,9 +51,10 @@ REGISTERS = "pssc.registers"
 PYVM = "pssc.pyvm"
 PYVM_SCHEMA = "pssc.pyvm/1"
 #: ``ZbcModel`` side channels the image's sections already carry
-#: (ENTRY, SRC, META, LAYOUT, REGMAP, IMPORT, IDENT)
+#: (ENTRY, SRC, META, LAYOUT, REGMAP, IMPORT, IDENT, API, CLASS, ROOT)
 _SERIALIZED = ("entries", "sources", "meta", "obj_layouts", "components",
-               "registers", "import_names", "api_hash", "generation")
+               "registers", "import_names", "imports", "api_hash", "generation",
+               "apis", "classes", "roots")
 #: side channels the ``pssc.registers`` document carries
 _IN_META = ("checks", "hooks")
 
@@ -69,37 +76,102 @@ def _jsonable(v):
     raise TypeError(f"not JSON-serializable: {type(v).__name__}")
 
 
-def build(coll, root: Optional[str] = None, generation: int = 0,
-          sources: bool = True, api: bool = False):
-    """Lower the root of ``coll`` (``testing.cmd.Collection``) to a debug
-    model carrying its catalog, register map and identity; returns
-    ``(model, root)``. Raises :class:`BuildError`, or what the lowering
-    raised.
+def build(coll, root=None, generation: int = 0,
+          sources: bool = True, api: bool = False,
+          export_actions: Optional[List[str]] = None,
+          report: Optional[Dict[str, Any]] = None):
+    """Lower the root candidates of ``coll`` (``testing.cmd.Collection``) to
+    a debug model carrying its catalog, register map and identity; returns
+    ``(model, root)``, ``root`` the image's own (first) candidate. Raises
+    :class:`BuildError`, or what the lowering raised.
 
-    ``api``: ``root`` is any component (an op-model root, say) and every
+    ``root``: a component name, a pattern (``pssc.qnames``), or a list of
+    them (``--root`` repeated); None takes the one root in the sources that
+    holds tests. Each candidate's image is built alone; the first is the
+    image, and the others are nested in it (its ROOT rows).
+
+    ``api``: a root is any component (an op-model root, say) and every
     function in its tree gets an entry, for a facade that calls them by
-    symbol (target ``op-model-sv-vm``); it need not hold tests."""
-    from pssc.testing import catalog, runner
-    from pssc.testing import vm as _vm
+    symbol (target ``op-model-sv-vm``); it need not hold tests.
+
+    ``export_actions``: the ``--export-action`` names and patterns; with the
+    PSS ``export`` statements they flag the exported ENTRY rows
+    (:func:`mark_exports`). They select nothing out of the image: every
+    action keeps its ENTRY row, which pssunit runs by. ``report``, when
+    given, gets ``exports`` (the exported actions) and ``skipped``."""
+    from zuspec.be.bc.model import api_hash_of
+
+    names = _root_candidates(coll, root, api)
+    models = {r: _build_root(coll, r, generation, sources, api) for r in names}
+    tm = getattr(coll.ctx, "type_map", None) or {}
+    exported, skipped = mark_exports(coll.ctx, models, export_actions or [])
+    rows = []
+    for r, m in models.items():
+        m.api_hash = api_hash_of(m.entries, m.imports)
+        rows.append({"type": r, "ctor": _ctor(tm.get(r)),
+                     "api_hash": m.api_hash, "image": None})
+        m.roots = [dict(rows[-1])]
+    model = models[names[0]]
+    for row, r in zip(rows[1:], names[1:]):
+        row["image"] = models[r].to_bytes()
+    model.roots = rows
+    if report is not None:
+        report.update({"exports": exported, "skipped": skipped,
+                       "roots": names})
+    return model, names[0]
+
+
+#: library packages whose components are never root candidates
+_LIBRARY_SCOPES = ("std_pkg", "pssunit_pkg", "addr_reg_pkg", "executor_pkg")
+
+
+def _root_candidates(coll, root, api: bool) -> List[str]:
+    """The root candidates ``root`` names (see :func:`build`), in order."""
+    from pssc import qnames
 
     roots: List[str] = []
     for it in coll.items:
         if it.comp not in roots:
             roots.append(it.comp)
-    if api:
-        if root is None:
+    specs = (list(root) if isinstance(root, (list, tuple))
+             else [root] if root is not None else [])
+    if not specs:
+        if api:
             raise BuildError("--api needs --root")
-    elif root is not None:
-        if root not in roots:
-            raise BuildError(f"--root {root}: no tests under it; roots: "
-                             + (", ".join(roots) or "none"))
-    elif len(roots) == 1:
-        root = roots[0]
-    elif not roots:
-        raise BuildError("no tests found")
-    else:
+        if len(roots) == 1:
+            return roots
+        if not roots:
+            raise BuildError("no tests found")
         raise BuildError("several roots, pick one with --root: "
                          + ", ".join(roots))
+    tm = getattr(coll.ctx, "type_map", None) or {}
+    comps = sorted(q for q, dt in tm.items()
+                   if type(dt).__name__ == "DataTypeComponent"
+                   and q.split("::", 1)[0] not in _LIBRARY_SCOPES)
+    out: List[str] = []
+    for spec in specs:
+        if qnames.is_pattern(spec):
+            pool = comps if api else roots
+            hits = qnames.glob(spec, pool)
+            if not hits:
+                raise BuildError(f"--root '{spec}' matches no "
+                                 + ("component" if api else "root with tests")
+                                 + "; " + ("components" if api else "roots")
+                                 + ": " + (", ".join(pool) or "none"))
+        elif api or spec in roots:
+            hits = [spec]
+        else:
+            raise BuildError(f"--root {spec}: no tests under it; roots: "
+                             + (", ".join(roots) or "none"))
+        out += [h for h in hits if h not in out]
+    return out
+
+
+def _build_root(coll, root: str, generation: int, sources: bool, api: bool):
+    """The debug model of root candidate ``root`` alone."""
+    from pssc.testing import catalog, runner
+    from pssc.testing import vm as _vm
+
     items = [it for it in coll.items if it.comp == root]
     functions = [it.decl for it in items if it.kind == "function"]
     if api:
@@ -134,7 +206,113 @@ def build(coll, root: Optional[str] = None, generation: int = 0,
               for it in items if it.kind != "function"}
     model.meta[PYVM] = _pyvm_doc(model, items, fields)
     model.meta[NATIVE] = _native_doc(model, items, session, setup, teardown)
-    return model, root
+    return model
+
+
+def mark_exports(ctx, models: Dict[str, Any], specs: List[str]):
+    """Flag the exported actions' ENTRY rows in each root candidate's model
+    (``models``: root -> model; docs/design/pssvm-in-practice.md §3.0.7);
+    return ``(exported, skipped)``: the exported actions' qualified names,
+    in the order they were named, and the matches that cannot be exported.
+
+    The exported actions are the PSS ``export`` statements' and those
+    ``specs`` (``--export-action``) name. A spec is a pattern
+    (``pssc.qnames``: ``*`` within a ``::`` segment, ``**`` across) or a
+    name, resolved (exact, or a unique ``::``-aligned suffix) among the
+    actions under the root candidates only, so an action of a component no
+    candidate instantiates cannot make a name ambiguous. Only an action that
+    can be traversed is exported: not abstract, and with an entry under at
+    least one candidate; it is flagged in every candidate where it has one.
+    A pattern's match that is not exportable is skipped and reported
+    (``skipped``), and so is an ``export`` statement's (one source file may
+    serve several roots). A pattern that matches nothing, or a name that
+    resolves to no action or to an action that cannot be exported, is a
+    :class:`BuildError`. An exported action fixes its ``export`` statement's
+    parameters, else none."""
+    from pssc import qnames
+
+    parents = getattr(ctx, "parent_comp_names", None) or {}
+    tm = getattr(ctx, "type_map", None) or {}
+    names = list(parents)
+    entries: Dict[str, List[Any]] = {}
+    for m in models.values():
+        for e in (m.entries or {}).values():
+            if getattr(e, "kind", None) == "action" and e.qname:
+                entries.setdefault(e.qname, []).append(e)
+    under = [q for q in names if q in entries]
+    fixed_of = dict(getattr(ctx, "export_params", None) or {})
+    where = ", ".join(models)
+    where = f"root{'s' if len(models) > 1 else ''} {where}"
+
+    def why_not(q: str) -> Optional[str]:
+        if getattr(tm.get(q), "is_abstract", False):
+            return "abstract"
+        if q not in entries:
+            return f"not under {where}"
+        return None
+
+    exported: List[str] = []
+    skipped: List[Dict[str, Any]] = []
+
+    def add(q: str, fixed: List[str]) -> None:
+        for e in entries[q]:
+            e.exported = True
+            if fixed and not e.fixed:
+                e.fixed = list(fixed)
+        if q not in exported:
+            exported.append(q)
+
+    for q in getattr(ctx, "export_actions", None) or []:
+        reason = why_not(q)
+        if reason:
+            skipped.append({"name": q, "by": "export", "reason": reason})
+        else:
+            add(q, fixed_of.get(q, []))
+    for spec in specs:
+        if qnames.is_pattern(spec):
+            hits = qnames.glob(spec, names)
+            if not hits:
+                raise BuildError(
+                    f"--export-action '{spec}' matches no action; actions: "
+                    + (", ".join(sorted(names)) or "none"))
+            for q in hits:
+                reason = why_not(q)
+                if reason:
+                    skipped.append({"name": q, "by": spec, "reason": reason})
+                else:
+                    add(q, [])
+            continue
+        try:
+            q = qnames.lookup(spec, under, what="action")
+        except qnames.NameLookupError as e:
+            # a name only an action not under the roots has is that error
+            # ("not under root"), not "not found"
+            if e.kind != "not_found":
+                raise BuildError(f"--export-action: {e}") from None
+            try:
+                q = qnames.lookup(spec, names, what="action")
+            except qnames.NameLookupError:
+                raise BuildError(f"--export-action: {e}") from None
+        reason = why_not(q)
+        if reason:
+            raise BuildError(f"--export-action {spec}: {q} cannot be "
+                             f"exported: {reason}")
+        add(q, [])
+    return exported, skipped
+
+
+def _ctor(comp) -> Optional[Dict[str, Any]]:
+    """The constructor of component type ``comp`` (the ``solve function``
+    op-model targets take as one: ``initialize``, ``init`` or ``ctor``) as
+    ``{"name", "params": [{"name", "type"}]}``, or None. Types are spelled as
+    the op-model manifest spells them (``addr_handle_t`` is ``chandle``)."""
+    from pssc.targets.manifest import _params
+
+    fns = {f.name: f for f in (getattr(comp, "functions", None) or [])}
+    for name in ("initialize", "init", "ctor"):
+        if name in fns:
+            return {"name": name, "params": _params(fns[name])}
+    return None
 
 
 def _native_doc(model, items, session, setup, teardown) -> str:
@@ -302,9 +480,14 @@ def load(path: str):
     return image, state["items"], meta
 
 
-def summary(model, root: str, path: str) -> Dict[str, Any]:
+def summary(model, root: str, path: str,
+            report: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     tests = json.loads(model.meta[CATALOG])["tests"]
+    report = report or {}
     return {"schema": SCHEMA, "image": path, "root": root,
+            "roots": list(report.get("roots") or [root]),
+            "exports": list(report.get("exports") or []),
+            "skipped": list(report.get("skipped") or []),
             "tests": [t["id"] for t in tests],
             "entries": sorted(model.entries),
             "api_hash": f"{model.api_hash:016x}",
@@ -318,9 +501,12 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     try:
         coll = _cmd.collect(args.sources or ["."])
+        report: Dict[str, Any] = {}
         model, root = build(coll, root=args.root,
                             generation=args.generation,
-                            sources=args.sources_in_image, api=args.api)
+                            sources=args.sources_in_image, api=args.api,
+                            export_actions=args.export_actions,
+                            report=report)
     except BuildError as e:
         print(f"pssc: error: {e}", file=sys.stderr)
         return 2
@@ -333,7 +519,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         print(f"pssc: error: {e}", file=sys.stderr)
         return 2
     except Exception as e:
-        print(f"pssc: error: cannot lower {args.root or 'the model'}: "
+        print(f"pssc: error: cannot lower {', '.join(args.root or []) or 'the model'}: "
               f"{type(e).__name__}: {e}", file=sys.stderr)
         return 1
     if args.native:
@@ -360,13 +546,19 @@ def cmd_build(args: argparse.Namespace) -> int:
     data = model.to_bytes()
     with open(out, "wb") as f:
         f.write(data)
-    s = summary(model, root, out)
+    s = summary(model, root, out, report)
     if args.json:
         print(json.dumps(s, indent=2))
     else:
-        print(f"wrote {out}: {root}, {len(s['tests'])} test(s), "
-              f"{len(s['entries'])} entries, api hash {s['api_hash']}, "
+        more = (f" (+{len(s['roots']) - 1} more root candidate(s): "
+                + ", ".join(s["roots"][1:]) + ")") if len(s["roots"]) > 1 else ""
+        print(f"wrote {out}: {root}{more}, {len(s['tests'])} test(s), "
+              f"{len(s['entries'])} entries, {len(s['exports'])} exported "
+              f"action(s), api hash {s['api_hash']}, "
               f"generation {model.generation}, {len(data)} bytes")
+        for sk in s["skipped"]:
+            print(f"pssc: note: {sk['name']}: matched by {sk['by']}, not "
+                  f"exportable: {sk['reason']}", file=sys.stderr)
     return 0
 
 
@@ -379,13 +571,27 @@ def add_parser(sub) -> None:
                    "pssc test; default: the current directory")
     b.add_argument("--image", required=True, metavar="OUT",
                    help="the image file to write (e.g. out/model.zbc)")
-    b.add_argument("--root", metavar="COMP",
-                   help="the root component (suite or fixture) to build; "
-                   "needed when the sources have several")
+    b.add_argument("--root", metavar="COMP", action="append", default=None,
+                   help="a root candidate (suite or fixture) to build "
+                   "(repeatable; a glob as for --export-action selects "
+                   "several): the first is the image's root, and each other "
+                   "one's image is nested in it, chosen at run time (see "
+                   "pssc image ls); needed when the sources have several")
     b.add_argument("--api", action="store_true",
                    help="give every function under --root an entry, so a "
                    "generated facade (target op-model-sv-vm) can call it; "
                    "--root need not hold tests")
+    b.add_argument("--export-action", dest="export_actions",
+                   action="append", metavar="PATTERN", default=None,
+                   help="export the actions PATTERN names, beside the PSS "
+                   "export statements' (repeatable): a qualified name or a "
+                   "unique ::-aligned suffix of one, or a glob (* within "
+                   "one :: segment, ** across: dma_c::*, *::xfer_*, '*'). "
+                   "A pattern must match something; an abstract match, or "
+                   "one not under a --root, is skipped and reported; a name "
+                   "is resolved among the actions under the roots. Every "
+                   "action keeps its entry; the exported ones are flagged "
+                   "(see pssc image ls)")
     b.add_argument("--generation", type=int, default=0, metavar="N",
                    help="the build number recorded in the image (default 0 "
                    "= unset, so the image is reproducible)")

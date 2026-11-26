@@ -52,6 +52,7 @@ except ImportError:  # pragma: no cover
 TB = """\
 module tb;
   import pssc_reg_pkg::*;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
   import wb_dma_c_pkg::*;
   class mem_imp implements wb_dma_c_imp_if;
@@ -66,7 +67,7 @@ module tb;
   endclass
   initial begin
     mem_imp imp = new;
-    wb_dma_c_exp_if m = wb_dma_c_root_vm #(mem_imp)::create(imp, 'h1000);
+    wb_dma_c_exp_if m = wb_dma_c_root_vm #(mem_imp)::create(null, imp, 'h1000);
     wb_dma_status_e st;
     if (m != null) m.ch(0).wait_completion(st);
     $finish;
@@ -125,7 +126,9 @@ def test_calls_by_symbol_on_instance_path(outs):
     assert ch.index("64'(cfg.src)") < ch.index("64'(cfg.dst)")
     root = (vm / "wb_dma_c_root_vm.svh").read_text()
     assert 'call_start("wb_dma_c::initialize", "", pss_args)' in root
-    assert "pssvm_default_engine()" in root
+    # the engine is create's: whichever zsp_rt_bc_pkg variant loaded it
+    assert "create(zsp_rt_bc pss_eng, Timp pss_imp" in root
+    assert "default_engine" not in root
 
 
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
@@ -134,8 +137,8 @@ def test_verilator_lint(outs, tmp_path):
     (tmp_path / "tb.sv").write_text(TB)
     r = subprocess.run(
         [VERILATOR, "--lint-only", "--timing", "-Wno-fatal", f"-I{vm}",
-         str(vm / "pssc_reg_pkg.sv"),
-         str(cli.sv_pssvm_dir() / cli.SV_PSSVM_PKG),
+         f"+incdir+{cli.sv_pssvm_dir()}", str(vm / "pssc_reg_pkg.sv"),
+         str(cli.sv_rt_bc_pkg("c")), str(cli.sv_pssvm_dir() / cli.SV_PSSVM_PKG),
          str(vm / "wb_dma_c_pkg.sv"), str(tmp_path / "tb.sv"),
          "--top-module", "tb"],
         capture_output=True, text=True, cwd=tmp_path)
@@ -168,7 +171,7 @@ def _py_calls(image):
     sys.path.insert(0, str(Path(cli.sv_pssvm_pythonpath().split(os.pathsep)[1])))
     import pssvm_dpi_shim as shim
     eng = shim.Engine()
-    assert eng.load(str(image), "", "") == 0, eng.error(0)
+    assert eng.load(str(image)) == 0, eng.error(0)
     mem, seen, rets = {}, [], []
     for entry, path, args in (("wb_dma_c::initialize", "", [0x1000]),
                               ("wb_dma_c::pause_engine", "", [1]),
@@ -198,8 +201,8 @@ SIM_TB = """\
 `timescale 1ns/1ns
 module tb;
   import pssc_reg_pkg::*;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_hif_pkg::*;
   import wb_dma_c_pkg::*;
   class mem_imp implements wb_dma_c_imp_if;
     bit [31:0] mem[longint unsigned];
@@ -222,8 +225,7 @@ module tb;
     wb_dma_status_e st;
     string img;
     void'($value$plusargs("img=%s", img));
-    pssvm_set_default_engine(pssvm_engine_hif::create(img, "", ""));
-    m = wb_dma_c_root_vm #(mem_imp)::create(imp, 'h1000);
+    m = wb_dma_c_root_vm #(mem_imp)::create(zsp_rt_bc::load(img), imp, 'h1000);
     $display("CREATED %0d", m != null);
     m.pause_engine(1);
     m.ch(0).probe_status(st);
@@ -237,7 +239,7 @@ endmodule
 
 
 def _build_sim(tmp_path, pkg_dir, tb):
-    """A Verilator binary of `tb` over pssvm_pkg (+ the shim) and the
+    """A Verilator binary of `tb` over zsp_rt_bc_pkg (pyvm's) and pssvm_pkg and the
     generated package in `pkg_dir`: obj/simv."""
     (tmp_path / "tb.sv").write_text(tb)
     d = cli.sv_pssvm_dir()
@@ -250,8 +252,8 @@ def _build_sim(tmp_path, pkg_dir, tb):
          "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
          # pyhdl-if ahead of the model's archive, so its DPI exports link
          "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
-         str(share / "dpi" / "pyhdl_if.sv"), str(d / "pssvm_pkg.sv"),
-         str(d / "pssvm_hif_api_pkg.sv"), str(d / "pssvm_hif_pkg.sv"),
+         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{d}", str(cli.sv_rt_bc_pkg("py")),
+         str(d / "pssvm_pkg.sv"),
          str(pkg_dir / "pssc_reg_pkg.sv"), str(pkg_dir / "wb_dma_c_pkg.sv"),
          "tb.sv", "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
@@ -303,7 +305,7 @@ def test_with_gen_holds_both(outs, with_gen):
             assert (with_gen / f.name).read_text() == f.read_text(), f.name
     sel = (with_gen / "wb_dma_c_root_sel.svh").read_text()
     assert '$value$plusargs("pss_impl=%s"' in sel
-    assert "wb_dma_c_root_vm #(Timp)::create(pss_imp, base)" in sel
+    assert "wb_dma_c_root_vm #(Timp)::create(pss_eng, pss_imp, base)" in sel
     assert "wb_dma_c_root #(Timp)::create(pss_imp, base)" in sel
     assert not (vm / "wb_dma_c_root_sel.svh").exists()
 
@@ -327,8 +329,9 @@ def test_pss_impl_vm_and_gen_same_bus_trace(with_gen, api_image, tmp_path):
     # No +pss_impl: gen; anything else is refused.
     assert "CREATED 1" in _run_sim(simv, f"+img={api_image}")
     # (the testbench then calls through null: the sim stops)
-    out = _run_sim(simv, f"+img={api_image}", "+pss_impl=c", ok=False)
-    assert "+pss_impl=c: expected vm, native or gen" in out and "CREATED 0" in out, out
+    # `native` is gone: the build's zsp_rt_bc_pkg variant chooses the engine
+    out = _run_sim(simv, f"+img={api_image}", "+pss_impl=native", ok=False)
+    assert "+pss_impl=native: expected vm or gen" in out and "CREATED 0" in out, out
 
 
 def _spec(vm):
@@ -356,7 +359,7 @@ def test_api_check_on_image(outs, api_image):
     sys.path.insert(0, str(Path(cli.sv_pssvm_pythonpath().split(os.pathsep)[1])))
     import pssvm_dpi_shim as shim
     eng = shim.Engine()
-    assert eng.load(str(api_image), "", "") == 0, eng.error(0)
+    assert eng.load(str(api_image)) == 0, eng.error(0)
     spec = _spec(outs[1])
     assert eng.api_check(spec) == ""
     bad = eng.api_check(spec.replace("transfer_single(cfg.src,", "transfer_single(cfg.source,"))
@@ -372,6 +375,6 @@ def test_api_check_finds_other_config(api_image, tmp_path):
     sys.path.insert(0, str(Path(cli.sv_pssvm_pythonpath().split(os.pathsep)[1])))
     import pssvm_dpi_shim as shim
     eng = shim.Engine()
-    assert eng.load(str(api_image), "", "") == 0, eng.error(0)
+    assert eng.load(str(api_image)) == 0, eng.error(0)
     assert eng.api_check(_spec(tmp_path)) == \
         "wb_dma_c::notify_irq: not in the image"

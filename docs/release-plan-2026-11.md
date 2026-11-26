@@ -146,17 +146,17 @@ git-sync status <org>/<repo>                        # mirror aligned?
 
 | Repo | GitHub CI | Forgejo CI | Notes / fixes |
 |---|---|---|---|
-| dv-solve | ☐ | ☐ | |
-| zuspec-ir-core | ☐ | ☐ | |
-| zuspec-rt-core | ☐ | ☐ | |
-| pssparser | ☐ | ☐ | |
+| dv-solve | ⏳ | ☐ | `Test` was already failing before (8f87fee, 38901d2) |
+| zuspec-ir-core | ✅ | ☐ | |
+| zuspec-rt-core | ✅ | ☐ | |
+| pssparser | ⏳ | ☐ | |
 | pss-corpus | n/a | ☐ | |
-| zuspec-solver | ☐ | ☐ | |
-| zuspec-rt-eng | ☐ | ☐ | |
-| zuspec-be-py | ☐ | ☐ (new delegation check) | |
-| zuspec-be-bc | ☐ | ☐ | |
-| pssc | ☐ | ☐ | |
-| agent-skills-pss | ☐ | ☐ | |
+| zuspec-solver | ✅ | ☐ | |
+| zuspec-rt-eng | ✅ | ☐ | (local test_events.py fails; not run in CI?) |
+| zuspec-be-py | ✅ | ☐ (new delegation check; Actions unit not yet checked, needs an API token) | |
+| zuspec-be-bc | ⏳ | ☐ | previous commit 0576baa already failed |
+| pssc | ⏳ | ☐ | expect: 2 unit fails from this change + 212 compliance fails already present at base |
+| agent-skills-pss | ✅ | ☐ | 1a18804 was already on Forgejo; the packages/ clone tracks a local checkout |
 
 Exit criterion: every repo green on `main` on both forges.
 

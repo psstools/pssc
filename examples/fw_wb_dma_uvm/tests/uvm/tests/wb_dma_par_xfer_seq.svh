@@ -2,11 +2,11 @@
 //
 // pssc-debug (F2.9c): runs the PSS action entry `wb_dma_c::par_xfer_a`
 // (src/pss/wb_dma_c/actions/par_xfer_a.pss) in the engine behind
-// `+pss_impl=vm|native`. The engine picks each channel's cfg (addresses,
+// `+pss_impl=vm`. The engine picks each channel's cfg (addresses,
 // size, interfaces); this sequence only preloads the source windows and
 // remembers what the engine programmed, so the test can check both copies.
 //
-// The call runs on its own pssvm_ctxt over the bench's adapter. The env's
+// The call runs on its own zsp_rt_bc_ctxt over the bench's adapter. The env's
 // interrupt pump wakes the model's context, not this one, so a thread here
 // re-runs this call after every interrupt change.
 
@@ -59,7 +59,7 @@ class wb_dma_par_xfer_plat extends wb_dma_c_pkg::wb_dma_c_vm_plat #(wb_dma_c_pkg
     wb_dma_mem mems[2][$];
     int        n_poke;      // mem_poke calls served
 
-    virtual task call_import(pssvm_pkg::pssvm_req req, output longint unsigned ret);
+    virtual task call_import(zsp_rt_bc_pkg::zsp_rt_bc_req req, output longint unsigned ret);
         string n = req.name;
         ret = 0;
         if (n == "mem_poke" && req.args.size() == 3) begin
@@ -116,14 +116,14 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
     endfunction
 
     task body();
-        pssvm_pkg::pssvm_engine eng = pssvm_pkg::pssvm_default_engine();
+        zsp_rt_bc_pkg::zsp_rt_bc eng = wb_dma_pss_mem_adapter::engine;
         wb_dma_par_xfer_plat    plat;
-        pssvm_pkg::pssvm_ctxt   c;
+        zsp_rt_bc_pkg::zsp_rt_bc_ctxt c;
         longint unsigned        args[$];
         longint unsigned        ret;
 
         if (eng == null)
-            `uvm_fatal("PARXFER", "no PSS engine: run with +pss_impl=vm|native +pss_img=<image>")
+            `uvm_fatal("PARXFER", "no PSS engine: run with +pss_impl=vm +pss_img=<image>")
         model.irqc.reset();
         // +PARXFER_CLAIMED: the claimed variant (src/pss-env), whose buffers
         // the engine places and whose sources it fills itself (mem_poke).

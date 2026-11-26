@@ -136,7 +136,13 @@ def test_a_debug_image_carries_its_identity(ctx):
     assert again.api_hash == model.api_hash
     release = bc_session.lower(ctx, "dev_c", functions=["*"])
     assert release.api_hash == model.api_hash
-    assert ZbcModel.from_bytes(release.to_bytes()).api_hash == 0
+    # a release image has no IDENT (no generation), but its ROOT row
+    # carries its root's API hash (format 2.0)
+    from zuspec.be.bc.format import spec
+    assert spec.sec_kind("ZBC_SEC_IDENT") not in [
+        s.kind for s in release.to_container().sections]
+    back = ZbcModel.from_bytes(release.to_bytes())
+    assert (back.api_hash, back.generation) == (model.api_hash, 0)
 
 
 def test_the_api_hash_follows_signatures(ctx, tmp_path):

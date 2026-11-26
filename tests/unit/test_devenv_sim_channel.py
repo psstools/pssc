@@ -412,7 +412,7 @@ def test_shim_reload(pssd, tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("PSSC_SIM_SOCKET", pssd.sim_path)
     img = _rl_image(tmp_path, 4)
     eng = st.shim.Engine()
-    assert eng.load(str(img), "", "fake") == 0, eng.error(0)
+    assert eng.load(str(img), "platform=fake") == 0, eng.error(0)
     assert eng.serve("tbR", "top")
     st._call(eng, "tests_c::t_v", {})
     assert eng.checks_failed() == 1
@@ -502,7 +502,7 @@ def _serve_runs(st, eng, alive):
 
 def _sim_engine(st, img, name):
     eng = st.shim.Engine()
-    assert eng.load(str(img), "", "fake") == 0, eng.error(0)
+    assert eng.load(str(img), "platform=fake") == 0, eng.error(0)
     assert eng.serve(name, "top")
     return eng
 
@@ -791,7 +791,7 @@ def test_shim_trace(tmp_path):
     st = _shim_tests()
     img = _rl_image(tmp_path, 5)
     eng = st.shim.Engine()
-    assert eng.load(str(img), "", "fake") == 0, eng.error(0)
+    assert eng.load(str(img), "platform=fake") == 0, eng.error(0)
     eng.set_time(7000000)
     f = eng.trace(str(tmp_path / "tr"), "tests_c::t_v")
     assert f == str(tmp_path / "tr" / "tests_c.t_v.ndjson"), eng.error(0)
@@ -872,7 +872,7 @@ def test_verilator_dbgsig(tmp_path):
     assert cli.main(["build", str(tmp_path / "d.pss"), "--root", "tests_c",
                      "--image", str(img)]) == 0
     tb = st.RUNNER_TB.replace("  endclass", (
-        "    virtual task call_import(pssvm_req req, output longint unsigned ret);\n"
+        "    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);\n"
         "      #5; ret = 0;\n"
         "    endtask\n"
         "  endclass"), 1)

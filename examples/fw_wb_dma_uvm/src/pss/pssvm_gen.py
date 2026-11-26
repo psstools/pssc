@@ -7,21 +7,21 @@ both), on target `op-model-sv-vm --with-gen`. The package it writes holds the
 generated model AND the pyvm facade, and `<root>_root_sel::create` picks one
 at run time from `+pss_impl=gen|vm` (default gen).
 
-Output, in compile order: `pssvm_pkg.sv` (copied from pssc; pure SV unless
-`PSSVM_DPI` is defined), `pssc_reg_pkg.sv`, `<package>.sv`.
+Output, in compile order: `zsp_rt_bc_pkg.sv` (the generic runtime; one of
+its two variants, below) with the `.svh` files it includes, `pssvm_pkg.sv`
+(its PSS face), `pssvm_uvm_pkg.sv` (the report catcher that forwards
+uvm_error to the engine; the env compiles UVM first), `pssc_reg_pkg.sv`,
+`<package>.sv`. All are copied from this repo's be-bc (and rt-eng) into the
+run directory, which is the FileSet's include directory.
 
-With `dpi` on (the default), the image can also start the VM: pyhdl-if's
-`pyhdl_if.sv` and DPI library (from the `hdl_if` of the Python running
-dv-flow) come first, and the shim's `pssvm_hif_api_pkg.sv` /
-`pssvm_hif_pkg.sv` follow `pssvm_pkg.sv`. `pssvm_uvm_pkg.sv` (the report
-catcher that forwards uvm_error to the engine) comes after those: the env
-compiles UVM first. `PSSVM_DPI` stays undefined: it
-selects the native C engine, which the pyhdl-if one does not need (and whose
-open-array import Verilator 5.052 cannot compile).
+Which `zsp_rt_bc_pkg.sv` is copied chooses the interpreter (design
+pssvm-in-practice.md §2.1); the SV that uses it is the same. By default
+(`dpi` on) it is pyvm's variant: pyhdl-if's `pyhdl_if.sv` and DPI library
+(from the `hdl_if` of the Python running dv-flow) come first.
 
-With `native` on (dpi then off), the image runs the model on pssc's C engine
-instead and holds no Python: `PSSVM_DPI` is defined on the package, and the
-engine library (`pssc sv-pssvm-path --lib`) is linked in its place.
+With `native` on (dpi then off), it is the C engine's variant (zuspec-rt-eng)
+and the image holds no Python: the engine library (`pssc sv-pssvm-path
+--lib`) is linked in pyhdl-if's place.
 """
 import asyncio
 import hashlib
@@ -77,26 +77,27 @@ async def OpModelSvVm(ctxt, input):
     for f in srcs:
         with open(f, "rb") as fp:
             h.update(fp.read())
-    pssvm_sv = os.path.join(
-        root, "packages/zuspec-be-bc/src/zuspec/be/bc/share/sv/pssvm_pkg.sv")
-    with open(pssvm_sv, "rb") as fp:
-        h.update(fp.read())
-
+    share = os.path.join(root, "packages/zuspec-be-bc/src/zuspec/be/bc/share/sv")
     native = _params(input, "native", False)
     dpi = _params(input, "dpi", True) and not native
     h.update(b"dpi" if dpi else b"")
     h.update(b"native" if native else b"")
-    hif = ["pssvm_hif_api_pkg.sv", "pssvm_hif_pkg.sv"] if dpi else []
-    hif.append("pssvm_uvm_pkg.sv")
-    for f in hif:
-        with open(os.path.join(os.path.dirname(pssvm_sv), f), "rb") as fp:
+    # the runtime: (name in the run directory, source), in compile order
+    variant = (os.path.join(root, "packages/zuspec-rt-eng/src/zuspec/rt/eng/"
+                            "share/sv/zsp_rt_bc_pkg.sv") if native else
+               os.path.join(share, "zsp_rt_bc_pkg.sv"))
+    rt = [("zsp_rt_bc_pkg.sv", variant)]
+    rt += [(f, os.path.join(share, f)) for f in
+           ("zsp_rt_bc_common.svh", "zsp_rt_bc_if.svh", "zsp_rt_bc_defaults.svh",
+            "pssvm_pkg.sv", "pssvm_uvm_pkg.sv")]
+    for _, f in rt:
+        with open(f, "rb") as fp:
             h.update(fp.read())
     sig = h.hexdigest()
 
-    files = ["pssvm_pkg.sv", *hif, "pssc_reg_pkg.sv", pkg + ".sv"]
+    files = [n for n, _ in rt if n.endswith(".sv")] + ["pssc_reg_pkg.sv", pkg + ".sv"]
     out = [FileSet(src=input.name, filetype="systemVerilogSource",
-                   basedir=rundir, files=files, incdirs=[rundir],
-                   defines=["PSSVM_DPI"] if native else [])]
+                   basedir=rundir, files=files, incdirs=[rundir])]
     if native:
         lib = await _engine_lib(py, root)
         if lib is None:
@@ -105,10 +106,10 @@ async def OpModelSvVm(ctxt, input):
         out.append(ctxt.mkDataItem("hdlsim.SimElabArgs", dpilibs=[lib]))
     if dpi:
         import hdl_if
-        share = os.path.join(hdl_if.share(), "dpi")
+        hshare = os.path.join(hdl_if.share(), "dpi")
         lib = hdl_if.get_entry()
         out = [FileSet(src=input.name, filetype="systemVerilogSource",
-                       basedir=share, files=["pyhdl_if.sv"], incdirs=["."],
+                       basedir=hshare, files=["pyhdl_if.sv"], incdirs=["."],
                        defines=["HAVE_PYHDL_IF"]),
                *out]
         # The library rides an elab-args item, not a systemVerilogDPI
@@ -130,9 +131,8 @@ async def OpModelSvVm(ctxt, input):
     if rc != 0:
         print("pssvm_gen: pssc failed; see %s/pssc_compile.log" % rundir)
         return TaskDataResult(status=1, changed=True)
-    for f in ["pssvm_pkg.sv", *hif]:
-        shutil.copy(os.path.join(os.path.dirname(pssvm_sv), f),
-                    os.path.join(rundir, f))
+    for n, f in rt:
+        shutil.copy(f, os.path.join(rundir, n))
     return TaskDataResult(status=0, changed=True, output=out,
                           memento={"sig": sig})
 
@@ -141,8 +141,9 @@ async def PssvmImage(ctxt, input):
     """The pyvm image of the same sources (`pssc build --api --image`), for
     the `+pss_impl=vm` test cells. Output: an `hdlsim.SimRunArgs` item with
     `+pss_impl=vm +pss_img=<rundir>/<root>.zbc`, so a run task that needs
-    this one starts the model in pyvm with no other change. Param `impl`
-    (default `vm`; `native` for the C engine) sets `+pss_impl`."""
+    this one starts the model on the engine the image compiled with no
+    other change. Param `impl` (default `vm`; `native` for the C engine's
+    image) adds `--native` to the build: `+pss_impl` is `vm` either way."""
     from dv_flow.mgr import TaskDataResult
     root = os.environ.get("PSSC_ROOT")
     py = os.environ.get("PSSC_PYTHON")
@@ -166,7 +167,7 @@ async def PssvmImage(ctxt, input):
             h.update(fp.read())
     sig = h.hexdigest()
     out = [ctxt.mkDataItem("hdlsim.SimRunArgs",
-                           plusargs=["pss_impl=" + impl, "pss_img=" + img])]
+                           plusargs=["pss_impl=vm", "pss_img=" + img])]
     prev = input.memento or {}
     if not input.changed and prev.get("sig") == sig and os.path.isfile(img):
         return TaskDataResult(changed=False, output=out, memento=prev)

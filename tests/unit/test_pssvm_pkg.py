@@ -1,7 +1,8 @@
-"""pssvm_pkg (P3.3b): the SV engine package and `pssc sv-pssvm-path`.
+"""zsp_rt_bc_pkg and pssvm_pkg (P3.3b; pssvm-plan step 7): the SV runtime
+and `pssc sv-pssvm-path`.
 
-The run loop is checked under Verilator with a scripted SV engine (no
-pyhdl-if): ACCESS writes/reads go to the platform, IMPORT to
+The run loop (zsp_rt_bc_common.svh) is checked under Verilator with a
+scripted SV engine (no interpreter): ACCESS writes/reads go to the platform, IMPORT to
 `call_import`, WAIT TIME consumes sim time, WAIT EVENT waits for `notify`,
 an engine error is a located failure that leaves the simulation running.
 """
@@ -43,16 +44,49 @@ def test_sv_pssvm_path(capsys):
     assert cli.main(["sv-pssvm-path", "--file"]) == 0
     f = Path(capsys.readouterr().out.strip())
     assert f == d / "pssvm_pkg.sv" and f.is_file()
+    for impl in ("py", "c"):
+        assert cli.main(["sv-pssvm-path", "--rt-bc", impl]) == 0
+        f = Path(capsys.readouterr().out.strip())
+        assert f.name == "zsp_rt_bc_pkg.sv" and f.is_file()
+        assert f == cli.sv_rt_bc_pkg(impl)
+
+
+def _hdl_if_dpi():
+    try:
+        import hdl_if
+    except ImportError:  # pragma: no cover
+        return None
+    return Path(hdl_if.share()) / "dpi"
 
 
 @needs_verilator
-@pytest.mark.parametrize("defines", [[], ["+define+PSSVM_DPI"]], ids=["pyhdl", "dpi"])
-def test_lint(defines):
+@pytest.mark.parametrize("impl", ["py", "c"])
+def test_lint(impl):
+    """Each zsp_rt_bc_pkg variant, then pssvm_pkg over it, lints clean (the
+    warnings pyhdl-if's own files raise aside)."""
+    d = cli.sv_pssvm_dir()
+    pre = []
+    if impl == "py":
+        dpi = _hdl_if_dpi()
+        if dpi is None:
+            pytest.skip("pyhdl-if not found")
+        pre = [f"+incdir+{dpi}", str(dpi / "pyhdl_if.sv")]
     r = subprocess.run(
-        [VERILATOR, "--lint-only", "--timing", *defines, str(cli.sv_pssvm_dir() / cli.SV_PSSVM_PKG)],
+        [VERILATOR, "--lint-only", "--timing", "-Wno-fatal", f"+incdir+{d}", *pre,
+         str(cli.sv_rt_bc_pkg(impl)), str(d / cli.SV_PSSVM_PKG)],
         capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr
-    assert "%Warning" not in r.stderr and "%Error" not in r.stderr, r.stderr
+    ours = [ln for ln in r.stderr.splitlines()
+            if ("%Warning" in ln or "%Error" in ln) and "hdl_if" not in ln]
+    assert not ours, r.stderr
+
+
+# zsp_rt_bc_pkg with only the shared part: the run loop over a scripted
+# engine, no interpreter.
+COMMON_PKG = """package zsp_rt_bc_pkg;
+`include "zsp_rt_bc_common.svh"
+endpackage
+"""
 
 
 # A scripted engine: each call replays a list of (status, req fields) and
@@ -61,46 +95,47 @@ def test_lint(defines):
 TB = r"""
 `timescale 1ns/1ns
 module tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
 
   class step_t;
-    pssvm_status_e st;
+    zsp_rt_bc_status_e st;
     bit w; longint unsigned addr; int size; longint unsigned data;
-    string name; pssvm_wait_on_e on; longint unsigned delay; int api;
+    string name; zsp_rt_bc_wait_on_e on; longint unsigned delay; int api;
   endclass
 
-  class script_engine extends pssvm_engine;
+  class script_engine extends zsp_rt_bc_base;
     step_t steps[$];
     int pos;
     int taken;
     longint unsigned got[$];
     longint unsigned notified_v;
-    function void add(pssvm_status_e st, bit w = 0, longint unsigned addr = 0,
+    function void add(zsp_rt_bc_status_e st, bit w = 0, longint unsigned addr = 0,
                       int size = 4, longint unsigned data = 0, string name = "",
-                      pssvm_wait_on_e on = PSSVM_WAIT_TIME, longint unsigned delay = 0,
+                      zsp_rt_bc_wait_on_e on = ZSP_RT_BC_WAIT_TIME, longint unsigned delay = 0,
                       int api = 0);
       step_t s = new;
       s.st = st; s.w = w; s.addr = addr; s.size = size; s.data = data;
       s.name = name; s.on = on; s.delay = delay; s.api = api;
       steps.push_back(s);
-      if (st == PSSVM_REQS) add(PSSVM_WAIT, .on(PSSVM_WAIT_REQS));
+      if (st == ZSP_RT_BC_REQS) add(ZSP_RT_BC_WAIT, .on(ZSP_RT_BC_WAIT_REQS));
     endfunction
     virtual function int call_start(string entry, string comp_path, longint unsigned args[$]);
       if (entry == "bad") return 0;
       pos = -1;
       return 1;
     endfunction
-    virtual function pssvm_status_e run(int h);
+    virtual function zsp_rt_bc_status_e run(int h);
       pos++;
       taken = 0;
       return steps[pos].st;
     endfunction
     virtual function int take(int h);
-      if (steps[pos].st != PSSVM_REQS || taken) return -1;
+      if (steps[pos].st != ZSP_RT_BC_REQS || taken) return -1;
       taken = 1;
       return pos;
     endfunction
-    virtual function void request(int h, int rid, pssvm_req req);
+    virtual function void request(int h, int rid, zsp_rt_bc_req req);
       step_t s = steps[rid < 0 ? pos : rid];
       req.req_id = rid; req.api = s.api; req.executor = -1;
       req.write = s.w; req.addr = s.addr; req.size = s.size;
@@ -123,7 +158,7 @@ module tb;
     endfunction
   endclass
 
-  class mem_plat extends pssvm_platform_if;
+  class mem_plat extends zsp_rt_bc_platform_if;
     bit [31:0] mem[longint unsigned];
     virtual task write32(longint unsigned addr, bit [31:0] data);
       #10; mem[addr] = data;
@@ -131,7 +166,7 @@ module tb;
     virtual task read32(longint unsigned addr, output bit [31:0] data);
       #10; data = mem.exists(addr) ? mem[addr] : 32'h0;
     endtask
-    virtual task call_import(pssvm_req req, output longint unsigned ret);
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
       ret = req.args[0] + 1;
     endtask
   endclass
@@ -139,23 +174,23 @@ module tb;
   initial begin
     script_engine eng = new;
     mem_plat plat = new;
-    pssvm_ctxt ctxt = new(eng, plat);
+    zsp_rt_bc_ctxt ctxt = new(eng, plat);
     longint unsigned ret;
     bit ok;
     longint unsigned none[$];
-    eng.add(PSSVM_REQS, 1, 'h100, 4, 'hcafe);
-    eng.add(PSSVM_REQS, 0, 'h100, 4);
-    eng.add(PSSVM_REQS, .name("tb_fn"), .api(1));
-    eng.add(PSSVM_WAIT, .on(PSSVM_WAIT_TIME), .delay(100));
-    eng.add(PSSVM_WAIT, .on(PSSVM_WAIT_EVENT));
-    eng.add(PSSVM_DONE);
+    eng.add(ZSP_RT_BC_REQS, 1, 'h100, 4, 'hcafe);
+    eng.add(ZSP_RT_BC_REQS, 0, 'h100, 4);
+    eng.add(ZSP_RT_BC_REQS, .name("tb_fn"), .api(1));
+    eng.add(ZSP_RT_BC_WAIT, .on(ZSP_RT_BC_WAIT_TIME), .delay(100));
+    eng.add(ZSP_RT_BC_WAIT, .on(ZSP_RT_BC_WAIT_EVENT));
+    eng.add(ZSP_RT_BC_DONE);
     fork
       ctxt.call("dev_c::op", "top.dev", none, ret, ok);
       begin #500; ctxt.notify(1, 2, 3); end
     join
     $display("RUN ok=%0d ret=%0h t=%0t got=%p", ok, ret, $time, eng.got);
     eng.steps.delete();
-    eng.add(PSSVM_ERROR);
+    eng.add(ZSP_RT_BC_ERROR);
     ctxt.call("dev_c::op", "top.dev", none, ret, ok);
     $display("ERR ok=%0d n=%0d last=%s", ok, ctxt.n_errors, ctxt.last_error);
     ctxt.call("bad", "", none, ret, ok);
@@ -170,10 +205,12 @@ endmodule
 @needs_verilator
 def test_run_loop(tmp_path):
     (tmp_path / "tb.sv").write_text(TB)
-    pkg = cli.sv_pssvm_dir() / cli.SV_PSSVM_PKG
+    (tmp_path / "rt.sv").write_text(COMMON_PKG)
+    d = cli.sv_pssvm_dir()
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
-         str(pkg), "tb.sv", "--top-module", "tb"],
+         f"+incdir+{d}", "rt.sv", str(d / cli.SV_PSSVM_PKG), "tb.sv",
+         "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr[-3000:]
     r = subprocess.run([str(tmp_path / "obj" / "simv")], cwd=tmp_path,
@@ -187,3 +224,91 @@ def test_run_loop(tmp_path):
     assert "BAD ok=0 n=2 last={\"message\": \"no entry\"}" in out, out
     assert "PSSVM-ERROR: dev_c::op:" in out
     assert "ALIVE" in out
+
+
+# Listeners and the fatal (pssvm-plan step 7): a call's error goes to
+# on_error; when the engine stopped on a fatal (`fatal()`), the listeners
+# hear it once, however many calls it ends; with no listener, it ends the
+# simulation through $fatal.
+FATAL_TB = r"""
+`timescale 1ns/1ns
+module tb;
+  import zsp_rt_bc_pkg::*;
+  class fatal_engine extends zsp_rt_bc_base;
+    string f;
+    int    next = 1;
+    virtual function int call_start(string entry, string comp_path,
+                                    longint unsigned args[$]);
+      return next++;
+    endfunction
+    virtual function zsp_rt_bc_status_e run(int h);
+      return ZSP_RT_BC_ERROR;
+    endfunction
+    virtual function string error(int h);
+      return (f != "") ? f : "call failed";
+    endfunction
+    virtual function string fatal();
+      return f;
+    endfunction
+    virtual function void call_end(int h);
+    endfunction
+  endclass
+  class rec_listener implements zsp_rt_bc_listener;
+    int    n_err, n_fatal;
+    string last;
+    virtual function void on_error(zsp_rt_bc_event e);
+      n_err++;
+      last = $sformatf("error %s %0d %s", e.entry, e.call_id, e.msg);
+    endfunction
+    virtual function void on_fatal(zsp_rt_bc_event e);
+      n_fatal++;
+      last = $sformatf("fatal %0d %s", e.sev, e.msg);
+    endfunction
+  endclass
+  class nop_plat extends zsp_rt_bc_platform_if;
+  endclass
+  initial begin
+    fatal_engine     eng  = new;
+    nop_plat         plat = new;
+    zsp_rt_bc_ctxt   ctxt = new(eng, plat);
+    rec_listener     l    = new;
+    longint unsigned none[$];
+    longint unsigned ret;
+    bit              ok1, ok2;
+    if (!$test$plusargs("nolisten")) eng.add_listener(l);
+    ctxt.call("a", "", none, ret, ok1);
+    $display("REC1 err=%0d fatal=%0d %s", l.n_err, l.n_fatal, l.last);
+    eng.f = "engine lost";
+    fork
+      ctxt.call("b", "", none, ret, ok1);
+      ctxt.call("c", "", none, ret, ok2);
+    join
+    $display("REC2 err=%0d fatal=%0d %s", l.n_err, l.n_fatal, l.last);
+    $finish;
+  end
+endmodule
+"""
+
+
+@needs_verilator
+def test_listeners_and_the_default_fatal(tmp_path):
+    (tmp_path / "tb.sv").write_text(FATAL_TB)
+    (tmp_path / "rt.sv").write_text(COMMON_PKG)
+    d = cli.sv_pssvm_dir()
+    r = subprocess.run(
+        [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
+         f"+incdir+{d}", "rt.sv", "tb.sv", "--top-module", "tb"],
+        cwd=tmp_path, capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stderr[-3000:]
+    r = subprocess.run([str(tmp_path / "obj" / "simv")], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "REC1 err=1 fatal=0 error a 1 call failed" in out, out
+    # two calls end on the fatal: it is heard once, and no error of theirs
+    assert "REC2 err=1 fatal=1 fatal 2 engine lost" in out, out
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), "+nolisten"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    out = r.stdout + r.stderr
+    assert r.returncode != 0, out
+    assert "PSSVM FATAL: engine lost" in out and "REC2" not in out, out

@@ -42,8 +42,8 @@ compile PSS sources to a target
 ``--keep-detached-comments``
    also carry the comments a blank line detaches from a statement in a function or exec body; file-scope and declaration comments stay dropped
 
-``--export-action NAME``
-   action to expose as an export entry point (repeatable; default: the auto-detected single root action)
+``--export-action PATTERN``
+   action to expose as an export entry point (repeatable; default: the auto-detected single root action). A qualified name or a unique ::-aligned suffix of one, or a glob over qualified names: \* matches within one :: segment, \*\* across segments (dma_c::\*, \*::xfer\_\*, dma_pkg::\*\*); abstract matches are skipped
 
 ``--target-cfg NAME=VALUE``
    override a target_cfg_pkg constant, e.g. HAVE_EVENT_WAIT=false (repeatable; see ``pssc targets``)
@@ -154,7 +154,7 @@ compile PSS sources to a target
    sv-progseq: name an enum item <ENUM>\_<ITEM> ('prefixed', default: ``op_e { RD }`` is OP_RD) or as written ('verbatim'; two enums' items of one name are refused) (one of ``prefixed``, ``verbatim``)
 
 ``--with-gen``
-   op-model-sv-vm: also hold op-model-sv's generated implementation, and <root>_root_sel::create, which +pss_impl=vm\|native\|gen (default gen) steers at run time
+   op-model-sv-vm: also hold op-model-sv's generated implementation, and <root>_root_sel::create, which +pss_impl=vm\|gen (default gen) steers at run time
 
 ``--emit EMIT``
    python target: on-disk artifact to write (none: in-memory only; repr: class-name manifest; pickle: pickled class-name manifest). Default: none. (one of ``none``, ``repr``, ``pickle``)
@@ -444,10 +444,13 @@ write a model image (.zbc) a test run or a simulation can load
    the image file to write (e.g. out/model.zbc) (required)
 
 ``--root COMP``
-   the root component (suite or fixture) to build; needed when the sources have several
+   a root candidate (suite or fixture) to build (repeatable; a glob as for --export-action selects several): the first is the image's root, and each other one's image is nested in it, chosen at run time (see pssc image ls); needed when the sources have several
 
 ``--api``
    give every function under --root an entry, so a generated facade (target op-model-sv-vm) can call it; --root need not hold tests
+
+``--export-action PATTERN``
+   export the actions PATTERN names, beside the PSS export statements' (repeatable): a qualified name or a unique ::-aligned suffix of one, or a glob (\* within one :: segment, \*\* across: dma_c::\*, \*::xfer\_\*, '\*'). A pattern must match something; an abstract match, or one not under a --root, is skipped and reported; a name is resolved among the actions under the roots. Every action keeps its entry; the exported ones are flagged (see pssc image ls)
 
 ``--generation N``
    the build number recorded in the image (default 0 = unset, so the image is reproducible)
@@ -468,6 +471,26 @@ Machine-readable output:
 
 - ``--image``: ``zbc-debug`` (zbc-file)
 - ``--json``: ``pssc.image/1`` (json)
+
+``pssc image``
+--------------
+
+inspect a model image (.zbc) written by pssc build --image
+
+``pssc image ls``
+~~~~~~~~~~~~~~~~~
+
+the image's catalog: its roots (API hash, constructor) and exported actions (roots, fixed parameters), from the image alone
+
+``IMAGE``
+   the .zbc image (required)
+
+``--json``
+   print one JSON document (schema pssc.image-catalog/1)
+
+Machine-readable output:
+
+- ``--json``: ``pssc.image-catalog/1`` (json), schema ``docs/schemas/pssc.image-catalog-1.json``
 
 ``pssc dbg``
 ------------
@@ -1311,16 +1334,19 @@ print the path to the bundled SV core package (pssc_reg_pkg)
 ``pssc sv-pssvm-path``
 ----------------------
 
-print the directory of the bundled SV engine package (pssvm_pkg), which runs a ``pssc build --image`` image in a simulation
+print the directory of the bundled SV runtime (zsp_rt_bc_pkg, pssvm_pkg), which runs a ``pssc build --image`` image in a simulation; put it on +incdir
 
 ``--file``
    print the path to pssvm_pkg.sv instead of its directory
 
+``--rt-bc IMPL``
+   print the path to the zsp_rt_bc_pkg.sv variant to compile: py (pyvm over pyhdl-if) or c (the C engine over DPI-C); the one compiled chooses the interpreter (one of ``py``, ``c``)
+
 ``--py``
-   print the PYTHONPATH the simulation needs for the pyvm engine (pssvm_hif_pkg over pyhdl-if: pssc and pssvm_dpi_shim)
+   print the PYTHONPATH the simulation needs for the pyvm engine (zsp_rt_bc_pkg's py variant over pyhdl-if: pssc and pssvm_dpi_shim)
 
 ``--lib``
-   print the path to the C engine's shared library (built on first use) that a simulation links for the native engine (+define+PSSVM_DPI, class pssvm_engine_dpi); it links dv-solve when installed, so actions can randomize
+   print the path to the C engine's shared library (built on first use) that a simulation links for zsp_rt_bc_pkg's c variant; it links dv-solve when installed, so actions can randomize
 
 ``pssc sv-entries``
 -------------------

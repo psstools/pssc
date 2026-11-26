@@ -387,3 +387,24 @@ def test_action_functions_run_on_op_model_sv(tmp_path):
         lines=th._sv_lines)
     assert th.finish(build) == [
         "arrange", "more", "act 4", "twice 8", "fact 120"]
+
+
+# --- patterns (pssc.qnames; docs/design/pssvm-in-practice.md §3.0.7) ------
+
+def test_an_export_pattern_expands_to_the_actions_it_matches(src, tmp_path):
+    ns = argparse.Namespace(progseq_root=None, output_dir=str(tmp_path),
+                            export_actions=["pss_top::*"])
+    driver.compile([src], target="op-model-py", opts=ns)
+    text = (tmp_path / "pss_top.py").read_text()
+    assert "def A(self):" in text and "def B(self):" in text
+    # the caller's options are not rewritten
+    assert ns.export_actions == ["pss_top::*"]
+
+
+def test_an_export_pattern_that_matches_nothing_is_an_error(src, tmp_path):
+    ns = argparse.Namespace(progseq_root=None, output_dir=str(tmp_path),
+                            export_actions=["nope_c::*"])
+    with pytest.raises(driver.CompileError,
+                       match=r"'nope_c::\*' matches no action"):
+        driver.compile([src], target="op-model-py", opts=ns,
+                       raise_on_error=True)

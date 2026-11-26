@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pssc.image-catalog/1",
+  "title": "pssc image ls --json",
+  "description": "What a host can name in a pssc build --image image (docs/design/pssvm-in-practice.md section 3.0.7): its root candidates and its exported actions, read from the image alone. Names are qualified as the linker resolved them. Fields not listed here may be added; readers ignore them.",
+  "type": "object",
+  "required": ["schema", "image", "roots", "actions"],
+  "properties": {
+    "schema": {"const": "pssc.image-catalog/1"},
+    "image": {"type": "string", "description": "The image path as given."},
+    "roots": {
+      "type": "array",
+      "description": "The root candidates (one per image until the format carries several).",
+      "items": {
+        "type": "object",
+        "required": ["name", "api_hash", "ctor"],
+        "properties": {
+          "name": {"type": "string", "description": "The component type's qualified name."},
+          "api_hash": {"type": "string", "description": "The API hash, 16 hex digits."},
+          "ctor": {
+            "description": "The root's constructor (initialize, init or ctor), or null when it has none or the image does not record it.",
+            "oneOf": [
+              {"type": "null"},
+              {"type": "object", "required": ["name", "params"],
+               "properties": {
+                 "name": {"type": "string"},
+                 "params": {"type": "array", "items": {
+                   "type": "object", "required": ["name", "type"],
+                   "properties": {"name": {"type": "string"},
+                                  "type": {"type": "string", "description": "A PSS type, as the op-model manifest spells it (addr_handle_t is chandle)."}}}}}}
+            ]
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "description": "The exported actions: PSS export statements and --export-action patterns, each once.",
+      "items": {
+        "type": "object",
+        "required": ["name", "roots", "fixed"],
+        "properties": {
+          "name": {"type": "string", "description": "The action's qualified name."},
+          "roots": {"type": "array", "items": {"type": "string"}, "description": "The roots it runs under."},
+          "fixed": {"type": "array", "items": {"type": "string"}, "description": "Its fixed parameters, from an export statement's parameter list; empty for a pattern export."}
+        }
+      }
+    }
+  }
+}

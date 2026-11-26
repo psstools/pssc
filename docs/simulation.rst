@@ -34,8 +34,10 @@ for text, and a facade in place of the generated classes:
   engine by its ``comp::fn`` name on the instance it stands for;
 - ``<root>_vm_plat``: the platform that sends the engine's bus accesses to
   your ``<root>_imp_if``;
-- ``<root>_root_vm #(Timp)::create(imp, <ctor args>)``: as
-  ``<root>_root``'s, over the engine ``pssvm_default_engine()`` returns.
+- ``<root>_root_vm #(Timp)::create(eng, imp, <ctor args>)``: as
+  ``<root>_root``'s ``create(imp, <ctor args>)``, over engine ``eng``
+  (``zsp_rt_bc::load(img)``; the runtime's package variant you compiled
+  decides whether that is pyvm or the C engine).
 
 .. code-block:: text
 
@@ -54,12 +56,12 @@ Choosing the implementation at run time: ``+pss_impl``
 -------------------------------------------------------
 
 ``--with-gen`` puts op-model-sv's whole package and the facade in one
-package, and adds ``<root>_root_sel #(Timp)::create(imp, <ctor args>)``. It
-builds the model the ``+pss_impl`` plusarg names:
+package, and adds ``<root>_root_sel #(Timp)::create(eng, imp, <ctor args>)``.
+It builds the model the ``+pss_impl`` plusarg names:
 
 =====================  ================================================
 ``+pss_impl=gen``      ``<root>_root::create`` (also with no plusarg)
-``+pss_impl=vm``       ``<root>_root_vm::create``, over the engine
+``+pss_impl=vm``       ``<root>_root_vm::create``, over ``eng``
 anything else          an error message; ``create`` returns null
 =====================  ================================================
 
@@ -68,18 +70,25 @@ anything else          an error message; ``create`` returns null
    $ pssc compile <model .pss files> -t op-model-sv-vm --with-gen --root wb_dma_c \
        --target-cfg HAVE_EVENT_WAIT=false --target-cfg HAVE_RUNTIME_SOLVER=false -o gen/
 
-The testbench sets the engine (for ``vm``) and calls ``_root_sel``:
+The testbench loads the engine (for ``vm``; ``gen`` ignores it, and it may
+be null) and calls ``_root_sel``:
 
 .. code-block:: systemverilog
 
+   import zsp_rt_bc_pkg::*;
+   import zsp_rt_bc_pkg::*;
    import pssvm_pkg::*;
-   import pssvm_hif_pkg::*;
    import wb_dma_c_pkg::*;
    ...
    string img;
+   zsp_rt_bc eng;
    if ($value$plusargs("img=%s", img))
-     pssvm_set_default_engine(pssvm_engine_hif::create(img));
-   m = wb_dma_c_root_sel #(my_imp)::create(imp, 'h1000);
+     eng = zsp_rt_bc::load(img);
+   m = wb_dma_c_root_sel #(my_imp)::create(eng, imp, 'h1000);
+
+``+pss_impl`` chooses between the engine and the generated code only: which
+engine runs under ``vm`` is the ``zsp_rt_bc_pkg`` variant the build compiled
+(below), so ``+pss_impl=native`` is gone.
 
 One binary then runs ``+pss_impl=gen`` and ``+pss_impl=vm +img=wb_api.zbc``;
 pssc's own test checks that the two make the same bus accesses at the same
@@ -88,20 +97,21 @@ times (``tests/unit/test_sv_vm_target.py``).
 Building with Verilator
 -----------------------
 
-``pssc sv-pssvm-path`` prints the directory of ``pssvm_pkg.sv``,
-``pssvm_hif_api_pkg.sv`` and ``pssvm_hif_pkg.sv``; ``--py`` prints the
+``pssc sv-pssvm-path`` prints the directory of the runtime (``pssvm_pkg.sv``
+and the ``.svh`` files ``zsp_rt_bc_pkg`` includes: put it on ``+incdir``);
+``--rt-bc py`` prints pyvm's ``zsp_rt_bc_pkg.sv``, and ``--py`` the
 ``PYTHONPATH`` the engine's Python side needs. Compile them before the
 generated package, with pyhdl-if's ``pyhdl_if.sv`` and its library:
 
 .. code-block:: text
 
-   $ D=$(pssc sv-pssvm-path)
-   $ verilator --binary --timing +incdir+<pyhdl-if share>/dpi -Igen \
+   $ D=$(pssc sv-pssvm-path); P=$(pssc sv-pssvm-path --rt-bc py)
+   $ verilator --binary --timing +incdir+<pyhdl-if share>/dpi +incdir+$D -Igen \
        -LDFLAGS -L<pyhdl-if lib dir> -LDFLAGS -lpyhdl_if \
        -LDFLAGS -Wl,--export-dynamic \
        -MAKEFLAGS LDFLAGS=-Wl,--no-as-needed,-L<pyhdl-if lib dir>,-lpyhdl_if \
-       <pyhdl-if share>/dpi/pyhdl_if.sv $D/pssvm_pkg.sv $D/pssvm_hif_api_pkg.sv \
-       $D/pssvm_hif_pkg.sv gen/pssc_reg_pkg.sv gen/wb_dma_c_pkg.sv tb.sv
+       <pyhdl-if share>/dpi/pyhdl_if.sv $P $D/pssvm_pkg.sv \
+       gen/pssc_reg_pkg.sv gen/wb_dma_c_pkg.sv tb.sv
    $ PYTHONPATH=$(pssc sv-pssvm-path --py) obj_dir/Vtb +pss_impl=vm +img=wb_api.zbc
 
 (``python -c "import hdl_if; print(hdl_if.share(), hdl_if.libs())"`` prints
@@ -124,19 +134,21 @@ spy), since nothing could run it in the simulator:
    $ pssc build <model .pss files> --root wb_dma_c --api --image wb_api.zbc --native
 
 ``pssc sv-pssvm-path --lib`` prints the C engine's DPI library (built and
-cached on first use, with dv-solve linked when it is installed). Compile ``pssvm_pkg.sv`` with ``+define+PSSVM_DPI``
-and link the library; pyhdl-if is not needed:
+cached on first use, with dv-solve linked when it is installed). Compile the
+C engine's variant of ``zsp_rt_bc_pkg`` (``--rt-bc c``; it ships with
+zuspec-rt-eng) in place of pyvm's and link the library; pyhdl-if is not
+needed, and the testbench does not change:
 
 .. code-block:: text
 
-   $ D=$(pssc sv-pssvm-path); L=$(pssc sv-pssvm-path --lib)
-   $ verilator --binary --timing +define+PSSVM_DPI $D/pssvm_pkg.sv \
+   $ D=$(pssc sv-pssvm-path); C=$(pssc sv-pssvm-path --rt-bc c)
+   $ L=$(pssc sv-pssvm-path --lib)
+   $ verilator --binary --timing +incdir+$D $C $D/pssvm_pkg.sv \
        gen/pssc_reg_pkg.sv gen/wb_dma_c_pkg.sv tb.sv \
        -LDFLAGS $L -LDFLAGS -Wl,-rpath,$(dirname $L)
    $ obj_dir/Vtb +img=wb_api.zbc        # PYTHONPATH not needed
 
-The testbench's engine is ``pssvm_engine_dpi``: ``new(img)`` loads the
-image and constructs the root. Imports reach a subclass's ``call_import``
+``zsp_rt_bc::load(img)`` loads the image and constructs the root. Imports reach a subclass's ``call_import``
 task by name (``req.name``), as on the default engine; an import that
 returns a struct has ``req.nret`` fields, which ``call_import`` pushes on
 ``req.rets`` in declaration order. A string argument arrives as an index into
@@ -157,9 +169,9 @@ an upgrade.
 The C engine stops a call frame that runs more than 10 million bytecode
 steps (about 20 ms) with ``step limit exhausted``, so that a broken loop
 ends instead of hanging the simulation. The Python engine has no such limit,
-and ``pssc test --engine c`` runs without it. ``new``'s ``opts`` sets it:
-``pssvm_engine_dpi::new(img, "", "step_limit=0")`` turns it off, and
-``step_limit=N`` sets it to ``N``.
+and ``pssc test --engine c`` runs without it. ``load``'s ``opts`` sets it:
+``zsp_rt_bc::load(img, "step_limit=0")`` turns it off, and
+``step_limit=N`` sets it to ``N`` (pyvm ignores the option and says so).
 
 In a dv-flow flow: ``pssc.Image`` and ``pssc.Test``
 ---------------------------------------------------
@@ -197,7 +209,7 @@ Several tests in one simulation
 ``pssvm_runner`` runs the image's tests (those ``+pssunit=GLOBS`` selects)
 one after the other in one simulation, and each starts as it would under
 ``pssc test``: before every test but the first, the runner builds the
-component tree again (``pssvm_engine::fresh``) and calls the platform's
+component tree again (``zsp_rt_bc::fresh``) and calls the platform's
 ``reset()`` task, which should put the design back in its reset state. The
 default ``reset()`` does nothing.
 
@@ -205,7 +217,7 @@ A platform whose design cannot be reset says so:
 
 .. code-block:: systemverilog
 
-   class my_plat extends pssvm_platform_if;
+   class my_plat extends zsp_rt_bc_platform_if;
      virtual function bit can_reset();
        return 0;
      endfunction
@@ -230,10 +242,10 @@ those of different executors overlap:
 
 .. code-block:: systemverilog
 
-   class my_plat extends pssvm_platform_if;
-     pssvm_engine eng;
+   class my_plat extends zsp_rt_bc_platform_if;
+     zsp_rt_bc eng;
      my_agent     agents[string];   // keyed by executor path, e.g. "d0.core"
-     virtual task access(pssvm_req req, output longint unsigned rdata);
+     virtual task access(zsp_rt_bc_req req, output longint unsigned rdata);
        agents[eng.exec_path(req.executor)].access(req, rdata);
      endtask
    endclass
@@ -256,14 +268,14 @@ Putting on a full channel is an error in the call that waits on it.
    join
 
 To read the values an action was solved with, override ``done`` in a
-``pssvm_ctxt`` subclass; it runs after each call, and
+``zsp_rt_bc_ctxt`` subclass; it runs after each call, and
 ``engine.obj_field(h, name)`` gives a field's value (0, with
 ``engine.error(h)`` set, for an unknown name):
 
 .. code-block:: systemverilog
 
-   class my_ctxt extends pssvm_ctxt;
-     function new(pssvm_engine eng, pssvm_platform_if platform);
+   class my_ctxt extends zsp_rt_bc_ctxt;
+     function new(zsp_rt_bc eng, zsp_rt_bc_platform_if platform);
        super.new(eng, platform);
      endfunction
      virtual function void done(int h, string entry);
@@ -272,7 +284,7 @@ To read the values an action was solved with, override ``done`` in a
    endclass
 
 An image says how long one engine tick is: ``engine.time_exp()`` (one tick
-is ``10**time_exp`` s; -12 by default). ``pssvm_ctxt`` copies it into the
+is ``10**time_exp`` s; -12 by default). ``zsp_rt_bc_ctxt`` copies it into the
 platform before each call, and the platform's ``wait_time(ticks)`` waits that
 real time whatever ``timescale`` the package and the bench are compiled
 under. A platform that overrides ``wait_time`` should do the same.
@@ -347,10 +359,10 @@ object (not versioned): ``ok`` and ``error``, and ``sessions`` (``list``),
 ``image`` (``attach``), ``why`` and ``rerun`` (``resume``, below).
 
 Every event a simulation sends carries the sim time it was sent at as
-``t``, in femtoseconds whatever the timescale (``pssvm_now_fs()``): the
+``t``, in femtoseconds whatever the timescale (``zsp_rt_bc_now_fs()``): the
 ``test`` events of ``run``, ``held`` and ``resumed``, and the debugger's
 ``stopped`` and ``output``. The SV side tells the engine the time
-(``pssvm_engine::set_time``) before each step of a call, so an event from
+(``zsp_rt_bc::set_time``) before each step of a call, so an event from
 inside a call has the time of the bus access or wait that led to it.
 
 Hot reload
@@ -446,7 +458,7 @@ and only the last run of a test counts in the summary:
 
 While held, ``pssc sim run`` is refused. A testbench can hold the
 simulation itself with ``pssvm_dbg_wait("why")`` (package ``pssvm_pkg``,
-on the default engine; 1 = run again, 0 = go on, -1 = no daemon). Long
+on the first engine loaded; 1 = run again, 0 = go on, -1 = no daemon). Long
 holds can trip a simulator's watchdog or licence heartbeat.
 
 Holding at start
@@ -456,8 +468,8 @@ A testbench that makes its own calls (a UVM bench, with no runner) never
 waits for a debugger. With ``+pssvm_dbg_start`` the engine holds as soon as
 it is created: it prints ``PSSVM-DBG: held start @0`` and waits in
 ``pssvm_dbg_wait("start")`` until ``pssc sim resume``, so breakpoints can
-be set before the first call. It works on both engines: the default one
-and the C engine (``pssvm_engine_dpi``, no Python in the simulator).
+be set before the first call. It works on both engines: pyvm and the C
+engine (its ``zsp_rt_bc_pkg`` variant, no Python in the simulator).
 
 The C engine cannot start the workspace daemon, so start it first; without
 one, the hold returns at once:
@@ -524,7 +536,7 @@ a time read off a waveform maps to the PSS line that was running:
    $ pssc trace show tr/tests_c.t_v.ndjson --at 1.234us
 
 A test run again after ``pssc sim resume --rerun`` rewrites its file. The
-engine traces through ``pssvm_engine::trace(dir, name)`` ("" ``name`` ends
+engine traces through ``zsp_rt_bc::trace(dir, name)`` ("" ``name`` ends
 the trace); an engine of your own may leave it out (no trace).
 
 The traces are also the simulation's coverage: ``pssc cov from-trace tr
@@ -545,8 +557,8 @@ waveform beside the bus. Instantiate module ``pssvm_dbg`` (in
 ``cur_file`` (string) and ``cur_line`` (int) the statement it last stopped
 at to wait for SV: a bus access or a target import. A statement the engine
 runs without SV (a check, arithmetic) takes no sim time, so it never shows.
-``seq`` counts the updates. ``pssvm_ctxt::call`` sets them after each
-``run`` step, from ``pssvm_engine::cur_op/cur_file/cur_line(h)`` (""/0 in
+``seq`` counts the updates. ``zsp_rt_bc_ctxt::call`` sets them after each
+``run`` step, from ``zsp_rt_bc::cur_op/cur_file/cur_line(h)`` (""/0 in
 an engine of your own that leaves them out); without the plusarg they stay
 still. The string signals show in a waveform where the dump format and
 viewer carry strings; otherwise ``$display`` them on ``seq``.

@@ -297,8 +297,9 @@ fragment:
   #   dfm run uvm.tests-native            # 14 cases on the `native` images
   #
   # The images are the `native` build (sim-img.<view>.native: the model
-  # package with `PSSVM_DPI`, the engine library linked, no pyhdl-if);
-  # `pss.op-model-native-img` adds `+pss_impl=native +pss_img=...`. The stock
+  # package over the C engine's `zsp_rt_bc_pkg.sv`, the engine library
+  # linked, no pyhdl-if); `pss.op-model-native-img` adds `+pss_impl=vm
+  # +pss_img=...`. The stock
   # run task needs no environment.
   - name: uvm-universal-native
     strategy:

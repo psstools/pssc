@@ -1,7 +1,7 @@
-"""pssvm_dpi_shim -- pssc's engine behind pssvm_pkg's ``pssvm_engine``.
+"""pssvm_dpi_shim -- pssc's engine behind ``zsp_rt_bc`` (zsp_rt_bc_pkg's pyvm variant).
 
 The engine itself (``Engine``, the host ABI by int handles, and
-``make_api``, its pyhdl-if ``PssvmEngine``) is zuspec-be-bc's
+``make_api``, its pyhdl-if ``ZspRtBcPy``) is zuspec-be-bc's
 ``zuspec.be.bc.share.py.pssvm_dpi_shim``. This module adds what pssc's
 tests need: images ``pssc build --image`` writes (tests, hooks), pssc's
 ``Session`` (doubles, register fake, hot reload), pssunit_pkg's imports and
@@ -152,4 +152,4 @@ class Engine(_base.Engine):
 
 
 if hif is not None:
-    PssvmEngine = make_api(Engine)
+    ZspRtBcPy = make_api(Engine)

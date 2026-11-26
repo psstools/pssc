@@ -98,6 +98,8 @@ def test_the_archived_notes_say_they_are_archived():
                 if "Archived working note" not in p.read_text(encoding="utf-8")]
     # The notes written in place, as current documents, are not archives.
     allowed = {"dynamic-multi-actor-executors.md",
+               "pssvm-in-practice.md",
+               "pssvm-plan.md",
                "generic-constraints-system-tests.md",
                "activity-flow-resource-bc-design.md",
                "activity-p0-plan.md",

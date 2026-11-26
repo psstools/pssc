@@ -1,8 +1,9 @@
 """pssvm_dpi_shim (P3.3c): pyvm behind the host ABI, for pyhdl-if.
 
 `Engine` is checked in Python on the WB DMA image (no simulator); the SV
-side (`pssvm_hif_pkg::pssvm_engine_hif` under `pssvm_pkg::pssvm_ctxt`) runs
-the same tests under Verilator with an assoc-array memory as the bus.
+side (`zsp_rt_bc` of zsp_rt_bc_pkg's pyvm variant, under `zsp_rt_bc_ctxt`)
+runs the same tests under Verilator with an assoc-array memory as the bus;
+the same testbenches compile against the C engine's variant.
 """
 import json
 import re
@@ -64,7 +65,7 @@ def image(tmp_path_factory):
 
 
 def _call(eng, entry, mem):
-    """Drive one call the way pssvm_ctxt.call does; memory is a dict."""
+    """Drive one call the way zsp_rt_bc_ctxt.call does; memory is a dict."""
     h = eng.call_start(entry, "")
     assert h > 0, eng.error(0)
     seen = []
@@ -88,7 +89,7 @@ def _call(eng, entry, mem):
 
 def test_engine_runs_test(image):
     eng = shim.Engine()
-    assert eng.load(str(image), "", "fake") == 0
+    assert eng.load(str(image), "platform=fake") == 0
     mem = {}
     _call(eng, "wb_dma_fx_c::bind_dma", mem)
     _, seen = _call(eng, "wb_dma_fx_c::t_csr_prio_bits", mem)
@@ -98,7 +99,7 @@ def test_engine_runs_test(image):
 
 def test_engine_lists_tests(image):
     eng = shim.Engine()
-    assert eng.load(str(image), "", "fake") == 0
+    assert eng.load(str(image), "platform=fake") == 0
     names = []
     while eng.test_name(len(names)):
         names.append(eng.test_name(len(names)))
@@ -112,7 +113,7 @@ def test_engine_lists_tests(image):
 
 def test_engine_errors(image):
     eng = shim.Engine()
-    assert eng.load(str(image), "", "") == 0
+    assert eng.load(str(image)) == 0
     assert eng.call_start("wb_dma_fx_c::nope", "") == 0
     assert "message" in json.loads(eng.error(0))
     # No platform double: base() cannot be served -> located ERROR.
@@ -120,7 +121,7 @@ def test_engine_errors(image):
     assert h > 0
     assert eng.run(h) == -1
     assert json.loads(eng.error(h))["message"]
-    assert shim.Engine().load(str(image.parent / "missing.zbc"), "", "") == -1
+    assert shim.Engine().load(str(image.parent / "missing.zbc")) == -1
 
 
 def test_engine_bench_report(image):
@@ -128,7 +129,7 @@ def test_engine_bench_report(image):
     attributes it to the action in flight (none during a function test);
     an error or fatal counts in ``bench_failed``."""
     eng = shim.Engine()
-    assert eng.load(str(image), "", "fake") == 0
+    assert eng.load(str(image), "platform=fake") == 0
     _call(eng, "wb_dma_fx_c::bind_dma", {})
     h = eng.call_start("wb_dma_fx_c::t_csr_prio_bits", "")
     assert h > 0 and eng.run(h) == 1, eng.error(h)
@@ -173,29 +174,29 @@ def test_sv_pssvm_path_py(capsys):
     parts = capsys.readouterr().out.strip().split(os.pathsep)
     assert Path(parts[0]) == ROOT / "src"
     assert (Path(parts[1]) / "pssvm_dpi_shim.py").is_file()
-    for f in ("pssvm_hif_pkg.sv", "pssvm_hif_api_pkg.sv"):
+    for f in ("zsp_rt_bc_pkg.sv", "zsp_rt_bc_common.svh", "zsp_rt_bc_if.svh",
+              "zsp_rt_bc_defaults.svh"):
         assert (cli.sv_pssvm_dir() / f).is_file()
 
 
-def test_generated_api_pkg_is_current(tmp_path):
+def test_pssc_shim_has_the_generated_api():
+    """pssc's shim builds the pyhdl-if class from be-bc's method list, as
+    be-bc's does: the SV package generated from one serves the other."""
     if hdl_if is None:
         pytest.skip("pyhdl-if not found")
-    r = subprocess.run(
-        [sys.executable, "-m", "hdl_if", "api-gen-sv", "-m", "pssvm_dpi_shim",
-         "-p", "pssvm_hif_api_pkg", "-o", str(tmp_path / "api.sv")],
-        capture_output=True, text=True, env=_env())
-    assert r.returncode == 0, r.stderr
-    shipped = cli.sv_pssvm_dir() / "pssvm_hif_api_pkg.sv"
-    assert (tmp_path / "api.sv").read_text() == shipped.read_text()
+    from zuspec.be.bc.share import rt_bc_api
+    names = [n for n, *_ in rt_bc_api.transport()]
+    assert all(callable(getattr(shim.ZspRtBcPy, n, None)) for n in names)
+    assert all(callable(getattr(shim.Engine, n, None)) for n in names)
 
 
 TB = r"""
 `timescale 1ns/1ns
 module tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_hif_pkg::*;
 
-  class mem_plat extends pssvm_platform_if;
+  class mem_plat extends zsp_rt_bc_platform_if;
     bit [31:0] mem[longint unsigned];
     int n;
     virtual task write32(longint unsigned addr, bit [31:0] data);
@@ -207,15 +208,15 @@ module tb;
   endclass
 
   initial begin
-    pssvm_engine_hif eng;
+    zsp_rt_bc eng;
     mem_plat plat = new;
-    pssvm_ctxt ctxt;
+    zsp_rt_bc_ctxt ctxt;
     longint unsigned ret;
     bit ok;
     longint unsigned none[$];
     string img;
     void'($value$plusargs("img=%s", img));
-    eng = pssvm_engine_hif::create(img, "", "fake");
+    eng = zsp_rt_bc::load(img);
     ctxt = new(eng, plat);
     ctxt.call("wb_dma_fx_c::bind_dma", "", none, ret, ok);
     $display("BIND ok=%0d", ok);
@@ -232,10 +233,10 @@ endmodule
 RUNNER_TB = r"""
 `timescale 1ns/1ns
 module tb;
+  import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_hif_pkg::*;
 
-  class mem_plat extends pssvm_platform_if;
+  class mem_plat extends zsp_rt_bc_platform_if;
     bit [31:0] mem[longint unsigned];
     virtual task write32(longint unsigned addr, bit [31:0] data);
       #10; mem[addr] = data;
@@ -247,12 +248,12 @@ module tb;
 
   initial begin
     mem_plat plat = new;
-    pssvm_ctxt ctxt;
+    zsp_rt_bc_ctxt ctxt;
     pssvm_runner runner;
     string img;
     int failed;
     void'($value$plusargs("img=%s", img));
-    ctxt = new(pssvm_engine_hif::create(img, "", "fake"), plat);
+    ctxt = new(zsp_rt_bc::load(img), plat);
     runner = new(ctxt);
     runner.run(failed);
     $display("FAILED=%0d", failed);
@@ -274,8 +275,8 @@ def _build(tmp_path, tb):
          "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
          # pyhdl-if ahead of the model's archive, so its DPI exports link
          "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
-         str(share / "dpi" / "pyhdl_if.sv"), str(d / "pssvm_pkg.sv"),
-         str(d / "pssvm_hif_api_pkg.sv"), str(d / "pssvm_hif_pkg.sv"),
+         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{d}", str(cli.sv_rt_bc_pkg("py")),
+         str(d / "pssvm_pkg.sv"),
          "tb.sv", "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr[-3000:]
@@ -299,7 +300,7 @@ def test_verilator_runner(tmp_path, image):
     assert out.count("PSSVM-TEST: PASS") == 2, out
     out = _sim(tmp_path, f"+img={image}")
     eng = shim.Engine()
-    assert eng.load(str(image), "", "") == 0
+    assert eng.load(str(image)) == 0
     n = 0
     while eng.test_name(n):
         n += 1
@@ -322,11 +323,10 @@ def test_verilator(tmp_path, image):
 
 # ---- P4.9a: the C engine over DPI-C (no Python in the simulator) -----------
 
-# TB on pssvm_engine_dpi; imports are logged by name (the image's IMPORT table)
-DPI_TB = TB.replace("  import pssvm_hif_pkg::*;\n", "").replace(
-    "pssvm_engine_hif eng;", "pssvm_engine_dpi eng;").replace(
-    'eng = pssvm_engine_hif::create(img, "", "fake");', "eng = new(img);").replace(
-    "  endclass\n", """    virtual task call_import(pssvm_req req, output longint unsigned ret);
+# TB on the C engine's variant (the same SV); imports are logged by name (the
+# image's IMPORT table)
+DPI_TB = TB.replace(
+    "  endclass\n", """    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
       $display("IMPORT %s fn=%0d nargs=%0d", req.name, req.fn_id, req.args.size());
       ret = 0;
     endtask
@@ -344,7 +344,8 @@ def _build_dpi(tmp_path, tb):
     lib = Path(r.stdout.strip())
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
-         "+define+PSSVM_DPI", str(cli.sv_pssvm_dir() / "pssvm_pkg.sv"), "tb.sv",
+         f"+incdir+{cli.sv_pssvm_dir()}", str(cli.sv_rt_bc_pkg("c")),
+         str(cli.sv_pssvm_dir() / "pssvm_pkg.sv"), "tb.sv",
          "--top-module", "tb", "-LDFLAGS", str(lib),
          "-LDFLAGS", f"-Wl,-rpath,{lib.parent}"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
@@ -377,10 +378,7 @@ def test_verilator_dpi_native(tmp_path, image):
 
 # RUNNER_TB on the C engine: the image's test list and check ledger are read
 # from its plain-text META document (build_cmd.NATIVE)
-RUNNER_DPI_TB = RUNNER_TB.replace("  import pssvm_hif_pkg::*;\n", "").replace(
-    "    int failed;\n", "    int failed;\n    pssvm_engine_dpi eng;\n").replace(
-    'ctxt = new(pssvm_engine_hif::create(img, "", "fake"), plat);',
-    "eng = new(img);\n    ctxt = new(eng, plat);")
+RUNNER_DPI_TB = RUNNER_TB
 
 FAIL_PSS = """\
 import std_pkg::*;
@@ -502,7 +500,7 @@ def test_verilator_fresh_tree_and_reset_between_tests(tmp_path):
 
 def test_engine_fresh_rebuilds_the_tree(tmp_path):
     eng = shim.Engine()
-    assert eng.load(str(_image(tmp_path, "fresh", FRESH_PSS, "c_f")), "", "") == 0
+    assert eng.load(str(_image(tmp_path, "fresh", FRESH_PSS, "c_f"))) == 0
     assert eng.hook("session", 0) == ""
     for i in range(2):
         h = eng.call_start("c_f::t_a", "")
@@ -519,7 +517,7 @@ def test_engine_fresh_rebuilds_the_tree(tmp_path):
 
 def test_engine_maps_executor_ids_to_paths(tmp_path):
     """F5.4a2: a request's ``executor`` is an index into the image's
-    executors; ``exec_path``/``exec_id`` (SV ``pssvm_engine``) map it."""
+    executors; ``exec_path``/``exec_id`` (SV ``zsp_rt_bc``) map it."""
     from .integration.test_bc_exec_ids import _SRC
     init = "set_executor(core);"
     eng = shim.Engine()
@@ -529,7 +527,7 @@ def test_engine_maps_executor_ids_to_paths(tmp_path):
         "component pss_top : fixture_c {\n"
         "    @pssunit_pkg::test\n    function void t() { }")
     img = _image(tmp_path, "execs", src, "pss_top")
-    assert eng.load(str(img), "", "") == 0, eng.error(0)
+    assert eng.load(str(img)) == 0, eng.error(0)
     assert [eng.exec_path(i) for i in range(3)] == ["d0.core", "d1.core", ""]
     assert [eng.exec_id(p) for p in ("d0.core", "d1.core", "no.such")] == [0, 1, -1]
     assert eng.exec_path(-1) == ""
@@ -861,7 +859,7 @@ component c_tb : fixture_c {
 
 # call_import answers a string in `req.ret_s[leaf]`; a struct's other
 # fields go in `req.rets` as usual (named_t: leaf 0 name, leaf 1 id).
-STR_TB = RUNNER_TB.replace("  endclass\n", """    virtual task call_import(pssvm_req req, output longint unsigned ret);
+STR_TB = RUNNER_TB.replace("  endclass\n", """    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
       ret = 0;
       if (req.name == "host_name") req.ret_s[0] = $sformatf("dev%0d", req.args[0]);
       else if (req.name == "host_named") begin
@@ -886,7 +884,7 @@ def _str_image(tmp_path):
 
 def test_engine_string_ret_needs_a_call(tmp_path):
     eng = shim.Engine()
-    assert eng.load(str(_str_image(tmp_path)), "", "") == 0
+    assert eng.load(str(_str_image(tmp_path))) == 0
     assert eng.string_ret(99, 0, 0, "x") != 0       # no such call
 
 
@@ -897,3 +895,38 @@ def test_verilator_import_returns_string(tmp_path):
     out = _sim(tmp_path, f"+img={img}")
     assert "PSSVM-TEST: PASS c_tb::t_str" in out, out
     assert "PSSVM-SUMMARY: 1 passed, 0 failed" in out, out
+
+
+TWO_ACTIONS_PSS = """\
+import addr_reg_pkg::*;
+import pssunit_pkg::*;
+component pss_top : fixture_c {
+    @pssunit_pkg::test
+    function void t() { }
+    action a1 { exec body { write32(make_handle_from_handle(0, 0x100), 1); } }
+    action a2 { exec body { write32(make_handle_from_handle(0, 0x104), 2); } }
+}
+"""
+
+
+def test_engine_queues_a_second_traversal(tmp_path):
+    """pssvm-plan step 5: one traversal at a time on pyvm; a second one's
+    run says WAIT TURN (on 3) until the first ends, then it runs."""
+    eng = shim.Engine()
+    img = _image(tmp_path, "two", TWO_ACTIONS_PSS, "pss_top")
+    assert eng.load(str(img)) == 0, eng.error(0)
+    h1 = eng.call_start("pss_top::a1", "")
+    h2 = eng.call_start("pss_top::a2", "")
+    assert h1 > 0 and h2 > 0, eng.error(0)
+    assert eng.run(h1) == 1, eng.error(h1)
+    r1 = eng.take(h1)
+    assert eng.run(h2) == 3 and eng.req_int(h2, -1, "on") == 3
+    eng.complete(h1, r1, 0)
+    assert eng.run(h1) == 0, eng.error(h1)
+    eng.call_end(h1)
+    assert eng.run(h2) == 1, eng.error(h2)
+    r2 = eng.take(h2)
+    assert eng.req_u64(h2, r2, "addr") == 0x104
+    eng.complete(h2, r2, 0)
+    assert eng.run(h2) == 0, eng.error(h2)
+    eng.call_end(h2)

@@ -38,7 +38,7 @@ class wb_dma_par_xfer_err_test extends wb_dma_par_xfer_test;
     endfunction
 
     function void check_phase(uvm_phase phase);
-        pssvm_pkg::pssvm_engine eng = pssvm_pkg::pssvm_default_engine();
+        zsp_rt_bc_pkg::zsp_rt_bc eng = wb_dma_pss_mem_adapter::engine;
         super.check_phase(phase);
         if (wb_dma_par_xfer_err_plat::n_injected != 1 || expect_err.n_caught != 1)
             `uvm_error("PARXFER_ERR_T", $sformatf("injected %0d error(s), caught %0d",

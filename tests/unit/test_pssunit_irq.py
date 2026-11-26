@@ -1,7 +1,8 @@
 """P2.6a: interrupt delivery. ``ctx.raise_irq`` runs the root's interrupt
-handler (``notify_irq`` unless the run names another) as a thread of its
-own at the next scheduling point, so a test blocked on what the handler
-posts wakes up; the ``notify`` event says whether it was delivered.
+handler (``notify_irq`` unless the run names another), an exported function,
+as a call of its own alongside the running one (be-bc host-abi.md
+"Concurrent calls"), so a test blocked on what the handler posts wakes up;
+the ``notify`` event says whether it was delivered.
 """
 from __future__ import annotations
 

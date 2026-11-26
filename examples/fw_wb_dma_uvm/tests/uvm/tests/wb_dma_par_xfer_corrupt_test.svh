@@ -19,7 +19,7 @@ class wb_dma_par_xfer_corrupt_test extends wb_dma_par_xfer_test;
     endfunction
 
     function void check_phase(uvm_phase phase);
-        pssvm_pkg::pssvm_engine eng = pssvm_pkg::pssvm_default_engine();
+        zsp_rt_bc_pkg::zsp_rt_bc eng = wb_dma_pss_mem_adapter::engine;
         super.check_phase(phase);
         if (eng == null || eng.bench_failed() != 1)
             `uvm_error("PARXFER_CORRUPT", $sformatf("the PSS engine took %0d bench error(s), not 1",

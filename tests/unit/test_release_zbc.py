@@ -7,7 +7,11 @@ only difference from those images is the ENTRY section (kind 16) every image
 now carries, the COMP section (kind 21) of each model with components, and the
 MSG section (kind 22) of each model with messages or strings, and the IMPORT
 section (kind 26) of each model with imports, and the ACT section (kind 27) of
-each model with activations (P4.10a). Regenerate only
+each model with activations (P4.10a). Format 2.0 (pssvm plan step 4)
+renumbered the ``pss`` opcodes, set the header's extension bits and added the
+API, CLASS and ROOT sections and the IMPORT signatures; the snapshot was
+retaken then, after checking that every model decodes to the same coroutines,
+code (by opcode name), entries and tables as before. Regenerate only
 for an intentional change to release bytecode::
 
     PYTHONPATH=./src python tests/unit/release_zbc.py --write

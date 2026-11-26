@@ -45,8 +45,8 @@ pssc of this repository, not the one in the fw-wb-dma packages: `env.sh` sets
 the pyvm facade; the env creates the model with `wb_dma_c_root_sel::create`,
 which picks one at run time from `+pss_impl=gen|vm` (default `gen`).
 
-The image also compiles pyhdl-if's `pyhdl_if.sv` and pssc's
-`pssvm_hif_pkg.sv`, and links `libpyhdl_if.so`, so the VM path can start
+The image also compiles pyhdl-if's `pyhdl_if.sv` and be-bc's pyvm variant of
+`zsp_rt_bc_pkg.sv`, and links `libpyhdl_if.so`, so the VM path can start
 (task parameter `dpi`, default on). dv-flow does not rerun that task when only
 `pssvm_gen.py` changes: remove `rundir/fw-wb-dma.pss.op-model-sv` after editing it.
 

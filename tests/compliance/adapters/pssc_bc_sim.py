@@ -62,8 +62,10 @@ def verilator() -> Optional[str]:
 
 
 def _bench_args(d: Path, lib: Path) -> List[str]:
+    from pssc import cli
     return ["--binary", "--timing", "--timescale", "1ns/1ns", "-Wno-fatal",
-            "-o", "simv", "--Mdir", "obj", "+define+PSSVM_DPI", str(d / "pssvm_pkg.sv"),
+            "-o", "simv", "--Mdir", "obj", f"+incdir+{d}",
+            str(cli.sv_rt_bc_pkg("c")), str(d / "pssvm_pkg.sv"),
             str(d / "tb" / "pssvm_tb_pkg.sv"), str(d / "tb" / "pssvm_tb.sv"),
             "-LDFLAGS", str(lib), "-LDFLAGS", f"-Wl,-rpath,{lib.parent}",
             "--top-module", "pssvm_tb"]
@@ -79,6 +81,9 @@ def bench_key(tool: str, args: Sequence[str]) -> str:
     for a in args:
         if a.endswith(".sv"):
             h.update(Path(a).read_bytes())
+        elif a.startswith("+incdir+"):       # the runtime's .svh files
+            for f in sorted(Path(a[len("+incdir+"):]).glob("*.svh")):
+                h.update(f.read_bytes())
     return h.hexdigest()
 
 

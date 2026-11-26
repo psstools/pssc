@@ -836,8 +836,8 @@ frame's executor is set by `EXEC_SET` (a claim's pick, else the context's
 `set_executor`), inherited by `parallel` branches and calls, and copied into
 each request (be-bc `interp/host.py`, the C engine, the SV runtime). Hosts
 map ids to instance paths with `exec_path`/`exec_id`, never by guessing from
-order. In simulation `pssvm_platform_if::access(req)` routes on
-`engine.exec_path(req.executor)`; `pssvm_ctxt` keeps one FIFO per executor,
+order. In simulation `zsp_rt_bc_platform_if::access(req)` routes on
+`engine.exec_path(req.executor)`; `zsp_rt_bc_ctxt` keeps one FIFO per executor,
 so one executor's accesses stay in issue order while different executors
 overlap. Spec: be-bc `docs/spec/host-abi.md`; tests:
 `test_bc_exec_ids.py`, `test_sim_tb.py -k routes`.
@@ -847,7 +847,7 @@ A host-fed channel's id is its row in the image's EVENT section, looked up
 with `event_id(path)`; a notify for an unlisted id is refused, and a put on
 a full channel ends the call in ERROR. `WAIT TIME` delays are in ticks of
 `10**time_exp` s (IDENT; -12 by default), never in the simulator's unit: the
-SV `pssvm_platform_if::wait_time` converts with `1s`, so a run lasts the same
+SV `zsp_rt_bc_platform_if::wait_time` converts with `1s`, so a run lasts the same
 real time under any timescale. Tests: `test_bc_host_events.py`,
 `test_bc_time_exp.py`, `test_sim_tb.py -k "bench_put or wait_time"`.
 

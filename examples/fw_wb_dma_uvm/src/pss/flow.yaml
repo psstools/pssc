@@ -153,7 +153,8 @@ fragment:
   # pssc-debug: built by THIS repo's pssc (src/pss/pssvm_gen.py), target
   # `op-model-sv-vm --with-gen`: the generated model and the pyvm facade in one
   # package, picked at run time by `wb_dma_c_root_sel::create` from
-  # `+pss_impl=gen|vm` (default gen). `pssvm_pkg.sv` comes first in the output.
+  # `+pss_impl=gen|vm` (default gen). The runtime (`zsp_rt_bc_pkg.sv`, pyvm's
+  # variant, then `pssvm_pkg.sv`) comes first in the output.
   - root: op-model-sv
     shell: pytask
     run: pssvm_gen.OpModelSvVm
@@ -185,9 +186,9 @@ fragment:
       root: { type: str, value: wb_dma_c }
 
   # pssc-debug: the same package for the `native` build (pssc's C engine over
-  # DPI-C; `PSSVM_DPI` defined, the engine library linked, no pyhdl-if and so
-  # no Python in the simulator), and its image with `+pss_impl=native`
-  # (`dfm run uvm.tests-native`).
+  # DPI-C: the C engine's `zsp_rt_bc_pkg.sv` variant, the engine library
+  # linked, no pyhdl-if and so no Python in the simulator), and its image with
+  # `+pss_impl=vm` (`dfm run uvm.tests-native`).
   - root: op-model-sv-native
     shell: pytask
     run: pssvm_gen.OpModelSvVm

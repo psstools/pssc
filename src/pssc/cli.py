@@ -205,9 +205,12 @@ def build_parser() -> argparse.ArgumentParser:
     # targets can consume it without colliding in the single compile parser.
     c.add_argument(
         "--export-action", dest="export_actions", action="append",
-        metavar="NAME", default=None,
+        metavar="PATTERN", default=None,
         help="action to expose as an export entry point (repeatable; "
-        "default: the auto-detected single root action)",
+        "default: the auto-detected single root action). A qualified name "
+        "or a unique ::-aligned suffix of one, or a glob over qualified "
+        "names: * matches within one :: segment, ** across segments "
+        "(dma_c::*, *::xfer_*, dma_pkg::**); abstract matches are skipped",
     )
     # Override what the target publishes about itself in `target_cfg_pkg`, the
     # source unit injected ahead of the sources (see pssc/targets/target_cfg.py).
@@ -480,6 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_model_parser(sub)
     from .devenv.build_cmd import add_parser as _add_build_parser
     _add_build_parser(sub)
+    from .devenv.image_cmd import add_parser as _add_image_parser
+    _add_image_parser(sub)
     from .devenv.dbg_cmd import add_parser as _add_dbg_parser
     _add_dbg_parser(sub)
     from .devenv.sim_cmd import add_parser as _add_sim_parser
@@ -518,24 +523,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     spp = sub.add_parser(
         "sv-pssvm-path",
-        help="print the directory of the bundled SV engine package (pssvm_pkg), "
-             "which runs a `pssc build --image` image in a simulation",
+        help="print the directory of the bundled SV runtime (zsp_rt_bc_pkg, "
+             "pssvm_pkg), which runs a `pssc build --image` image in a "
+             "simulation; put it on +incdir",
     )
     spp.add_argument(
         "--file", action="store_true",
         help="print the path to pssvm_pkg.sv instead of its directory",
     )
     spp.add_argument(
+        "--rt-bc", choices=("py", "c"), metavar="IMPL",
+        help="print the path to the zsp_rt_bc_pkg.sv variant to compile: "
+             "py (pyvm over pyhdl-if) or c (the C engine over DPI-C); "
+             "the one compiled chooses the interpreter",
+    )
+    spp.add_argument(
         "--py", action="store_true",
         help="print the PYTHONPATH the simulation needs for the pyvm engine "
-             "(pssvm_hif_pkg over pyhdl-if: pssc and pssvm_dpi_shim)",
+             "(zsp_rt_bc_pkg's py variant over pyhdl-if: pssc and "
+             "pssvm_dpi_shim)",
     )
     spp.add_argument(
         "--lib", action="store_true",
         help="print the path to the C engine's shared library (built on first "
-             "use) that a simulation links for the native engine "
-             "(+define+PSSVM_DPI, class pssvm_engine_dpi); it links "
-             "dv-solve when installed, so actions can randomize",
+             "use) that a simulation links for zsp_rt_bc_pkg's c variant; "
+             "it links dv-solve when installed, so actions can randomize",
     )
     spp.set_defaults(func=_cmd_sv_pssvm_path)
 
@@ -721,7 +733,7 @@ def _cmd_sv_core_path(args: argparse.Namespace) -> int:
     return 0
 
 
-#: The SV engine package, shipped by be-bc (``zuspec/be/bc/share/sv``).
+#: The SV runtime's PSS face, shipped by be-bc (``zuspec/be/bc/share/sv``).
 SV_PSSVM_PKG = "pssvm_pkg.sv"
 
 
@@ -729,6 +741,19 @@ def sv_pssvm_dir() -> Path:
     """Return the directory of the SV engine package (be-bc ``share/sv``)."""
     from zuspec.be.bc.share import sv_dir
     return sv_dir()
+
+
+def sv_rt_bc_pkg(impl: str = "py") -> Path:
+    """The ``zsp_rt_bc_pkg.sv`` variant of interpreter ``impl``: "py"
+    (pyvm, be-bc ``share/sv``) or "c" (the C engine, rt-eng ``share/sv``).
+    Compile it with :func:`sv_pssvm_dir` on +incdir."""
+    if impl == "c":
+        from zuspec.rt.eng import sv_dir as c_sv_dir
+        return Path(c_sv_dir()) / "zsp_rt_bc_pkg.sv"
+    if impl != "py":
+        raise ValueError(f"no zsp_rt_bc_pkg variant '{impl}' (py or c)")
+    from zuspec.be.bc.share import SV_RT_BC_PKG
+    return sv_pssvm_dir() / SV_RT_BC_PKG
 
 
 def sv_pssvm_pythonpath() -> str:
@@ -749,6 +774,9 @@ def _cmd_sv_pssvm_path(args: argparse.Namespace) -> int:
         except ImportError:
             solver = False
         print(engine_lib(solver=solver))
+        return 0
+    if getattr(args, "rt_bc", None):
+        print(sv_rt_bc_pkg(args.rt_bc))
         return 0
     d = sv_pssvm_dir()
     print(d / SV_PSSVM_PKG if args.file else d)

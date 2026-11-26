@@ -1,11 +1,11 @@
 """The classes of the `op-model-sv-vm` facade: op-model-sv's API, run by a
-`pssvm_pkg` engine (design §10.2(b)).
+`zsp_rt_bc` engine (design §10.2(b)).
 
 Every method keeps op-model-sv's prototype, text for text (`_api_methods`), so
 code written against `<root>_exp_if` compiles against either. A method's body
 marshals its arguments by the value ABI (one 64-bit word per leaf, a struct in
 declaration order, as the image's `ENTRY.sig`), calls the function by its
-`comp::fn` symbol through `pssvm_ctxt.call` on the instance it stands for, and
+`comp::fn` symbol through `zsp_rt_bc_ctxt.call` on the instance it stands for, and
 casts the result back. The tree is the engine's: the facade holds only paths.
 
 Not carried yet (refused when the API needs them): a string argument or result,
@@ -92,7 +92,7 @@ def _spec_line(fn, symbol: str, type_map) -> str:
 
 
 def api_spec(model) -> str:
-    """What the facade calls in the engine, for `pssvm_engine::api_check`:
+    """What the facade calls in the engine, for `zsp_rt_bc::api_check`:
     sorted ``;``-joined ``comp::fn(p,s.f)`` lines (``->r`` when it returns
     a value) -- the root's constructor and every API type's functions."""
     type_map = getattr(model.ctx, "type_map", None) or {}
@@ -118,7 +118,7 @@ def _cast_back(dtype, word: str) -> str:
 
 
 def _call_body(fn, symbol: str, path: str, type_map, pad: str) -> List[str]:
-    """Marshal, `pssvm_ctxt.call`, cast back."""
+    """Marshal, `zsp_rt_bc_ctxt.call`, cast back."""
     what = f"{symbol}"
     lines = [f"{pad}longint unsigned pss_args[$];",
              f"{pad}longint unsigned pss_ret;",
@@ -183,10 +183,10 @@ def emit_vm_impl(model, api) -> str:
              f"run by the engine.",
              f"  class {vm_impl_name(api.comp)} implements "
              f"{exp_if_name(api.comp)};",
-             f"    protected pssvm_ctxt {CTXT};",
+             f"    protected zsp_rt_bc_ctxt {CTXT};",
              f"    protected string {PATH};"] + decls + [
              "",
-             f"    function new(pssvm_ctxt ctxt, string path);",
+             f"    function new(zsp_rt_bc_ctxt ctxt, string path);",
              f"      {CTXT} = ctxt;",
              f"      {PATH} = path;"] + [f"      {b}" for b in build] + [
              "    endfunction"]
@@ -219,14 +219,14 @@ def _import_case(fn, ctor_names, type_map) -> List[str]:
 
 
 def emit_vm_platform(model) -> str:
-    """``<root>_vm_plat #(Timp) extends pssvm_platform_if``: the engine's
+    """``<root>_vm_plat #(Timp) extends zsp_rt_bc_platform_if``: the engine's
     bus accesses and imports, on the user's import-API object."""
     root = model.root
     type_map = getattr(model.ctx, "type_map", None) or {}
     lines = [f"  // The engine's accesses and imports, on the platform "
              f"object.",
              f"  class {plat_name(root)} #(type Timp = {imp_if_name(root)}) "
-             f"extends pssvm_platform_if;",
+             f"extends zsp_rt_bc_platform_if;",
              "    Timp pss_imp;",
              "",
              "    function new(Timp imp);",
@@ -239,7 +239,7 @@ def emit_vm_platform(model) -> str:
                   f"    virtual task write{w}(longint unsigned addr, "
                   f"bit [{w - 1}:0] data); pss_imp.write{w}(addr, data); endtask"]
     lines += ["",
-              "    virtual task call_import(pssvm_req req, "
+              "    virtual task call_import(zsp_rt_bc_req req, "
               "output longint unsigned ret);",
               "      ret = 0;",
               "      case (req.name)"]
@@ -253,9 +253,10 @@ def emit_vm_platform(model) -> str:
 
 
 def emit_root_vm(model) -> str:
-    """``<root>_root_vm #(Timp)``: `create(imp, <ctor args>)` as
-    `<root>_root`'s, over the engine `pssvm_default_engine()` holds. The
-    root's constructor runs in the engine; it must not yield (host ABI
+    """``<root>_root_vm #(Timp)``: `create(eng, imp, <ctor args>)` --
+    `<root>_root`'s `create(imp, <ctor args>)` over engine `eng` (a
+    `zsp_rt_bc::load`ed image; either zsp_rt_bc_pkg variant). The root's
+    constructor runs in the engine; it must not yield (host ABI
     `construct-yield`), so `create` stays a function."""
     root = model.root
     name = root_vm_name(root)
@@ -269,22 +270,21 @@ def emit_root_vm(model) -> str:
     decls, build = _subs(model, rapi, PATH)
     lines = [f"  class {name} #(type Timp = {imp_if_name(root)}) implements "
              f"{exp_if_name(root)};",
-             f"    protected pssvm_ctxt {CTXT};",
+             f"    protected zsp_rt_bc_ctxt {CTXT};",
              f'    protected string {PATH} = "";'] + decls + [
              "",
              "    // Only create() builds a model.",
-             "    protected function new(pssvm_ctxt ctxt);",
+             "    protected function new(zsp_rt_bc_ctxt ctxt);",
              f"      {CTXT} = ctxt;"] + [f"      {b}" for b in build] + [
              "    endfunction",
              "",
-             f"    static function {exp_if_name(root)} create(Timp pss_imp"
-             f"{params});",
-             "      pssvm_engine pss_eng = pssvm_default_engine();",
+             f"    static function {exp_if_name(root)} create(zsp_rt_bc pss_eng, "
+             f"Timp pss_imp{params});",
              f"      {plat_name(root)} #(Timp) pss_plat;",
              "      string pss_bad;",
              "      if (pss_eng == null) begin",
              f'        $display("PSSVM-ERROR: {name}::create: no engine '
-             f'(pssvm_set_default_engine)");',
+             f'(zsp_rt_bc::load)");',
              "        return null;",
              "      end",
              "      // The image must hold what this facade calls.",
@@ -306,7 +306,7 @@ def emit_root_vm(model) -> str:
         lines += [f"        pss_args.push_back(64'({e}));" for e in words]
         lines += [f'        pss_h = pss_eng.call_start("{rtype}::{ctor.name}", '
                   f'"", pss_args);',
-                  "        if (pss_h == 0 || pss_eng.run(pss_h) != PSSVM_DONE) "
+                  "        if (pss_h == 0 || pss_eng.run(pss_h) != ZSP_RT_BC_DONE) "
                   "begin",
                   f'          $display("PSSVM-ERROR: {name}::create: %s", '
                   f"pss_eng.error(pss_h));",
@@ -316,7 +316,7 @@ def emit_root_vm(model) -> str:
                   "        pss_eng.call_end(pss_h);",
                   "      end"]
     lines += ["      begin",
-              "        pssvm_ctxt pss_c = new(pss_eng, pss_plat);",
+              "        zsp_rt_bc_ctxt pss_c = new(pss_eng, pss_plat);",
               f"        {name} #(Timp) pss_model = new(pss_c);",
               "        return pss_model;",
               "      end",
@@ -337,12 +337,13 @@ def root_sel_name(root) -> str:
 
 
 def emit_root_sel(model) -> str:
-    """``<root>_root_sel #(Timp)``, with `--with-gen` only: `create(imp,
-    <ctor args>)` builds the model `+pss_impl=vm|native|gen` names (default
-    `gen`) -- `<root>_root_vm`'s over the engine, or op-model-sv's
-    `<root>_root`. One testbench, compiled once, then runs either
-    implementation. `vm` and `native` build the same facade: which engine
-    sits under it (pyvm or the C engine) is the testbench's choice."""
+    """``<root>_root_sel #(Timp)``, with `--with-gen` only: `create(eng,
+    imp, <ctor args>)` builds the model `+pss_impl=vm|gen` names (default
+    `gen`) -- `<root>_root_vm`'s over engine `eng`, or op-model-sv's
+    `<root>_root` (which ignores `eng`; it may be null). One testbench,
+    compiled once, then runs either implementation. Which interpreter is
+    under `vm` (pyvm or the C engine) is the zsp_rt_bc_pkg variant the
+    build compiled (design pssvm-in-practice.md §2.1)."""
     from ..sv.lower_progseq import factory_name
     root = model.root
     name = root_sel_name(root)
@@ -353,23 +354,23 @@ def emit_root_sel(model) -> str:
     fwd = "".join(f", {mangle(a.arg)}" for a in args)
     return "\n".join([
         f"  class {name} #(type Timp = {imp_if_name(root)});",
-        "    // The implementation +pss_impl names: \"vm\", \"native\" (both the",
-        "    // facade over pssvm_default_engine()) or \"gen\" (default).",
+        "    // The implementation +pss_impl names: \"vm\" (the facade over the",
+        "    // engine) or \"gen\" (default).",
         "    static function string impl();",
         "      string pss_s;",
         '      if (!$value$plusargs("pss_impl=%s", pss_s)) pss_s = "gen";',
         "      return pss_s;",
         "    endfunction",
         "",
-        f"    static function {exp_if_name(root)} create(Timp pss_imp"
-        f"{params});",
+        f"    static function {exp_if_name(root)} create(zsp_rt_bc pss_eng, "
+        f"Timp pss_imp{params});",
         "      string pss_s = impl();",
-        '      if (pss_s == "vm" || pss_s == "native")',
-        f"        return {root_vm_name(root)} #(Timp)::create(pss_imp{fwd});",
+        '      if (pss_s == "vm")',
+        f"        return {root_vm_name(root)} #(Timp)::create(pss_eng, pss_imp{fwd});",
         '      if (pss_s == "gen")',
         f"        return {factory_name(root)} #(Timp)::create(pss_imp{fwd});",
         f'      $display("PSSVM-ERROR: {name}::create: +pss_impl=%s: '
-        f'expected vm, native or gen", pss_s);',
+        f'expected vm or gen", pss_s);',
         "      return null;",
         "    endfunction",
         "  endclass"])

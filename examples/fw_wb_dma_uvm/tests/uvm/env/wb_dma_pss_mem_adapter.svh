@@ -40,8 +40,12 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
     // The generated device handle. Built here because it is bound to THIS
     // import object for the life of the simulation.
     // pssc-debug: the facade both implementations share; `+pss_impl=gen|vm`
-    // (default gen) picks the generated model or the pyvm one at run time.
+    // (default gen) picks the generated model or the engine's at run time.
     wb_dma_c_exp_if                     dma;
+
+    // pssc-debug: the engine under `+pss_impl=vm` (null under gen), for the
+    // sequences that start calls on it themselves (wb_dma_par_xfer_seq).
+    static zsp_rt_bc                    engine;
 
     // Address of each channel's CSR, derived from the generated register model
     // rather than restated -- see note_hooks() below.
@@ -56,44 +60,35 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
     function new(wb_dma_model_base model, addr_handle_t base = 0);
         wb_dma_regs_c probe;
         this.model = model;
-        // pssc-debug: `+pss_impl=vm` runs the model in pyvm, and
-        // `+pss_impl=native` (the `native` build only) on pssc's C engine,
-        // loaded from the image `+pss_img=<file.zbc>` (`pssc build --api
-        // --root wb_dma_c`).
+        // pssc-debug: `+pss_impl=vm` runs the model on the engine this
+        // build compiled (zsp_rt_bc_pkg's pyvm variant, or the C engine's in
+        // the `native` build), loaded from the image `+pss_img=<file.zbc>`
+        // (`pssc build --api --root wb_dma_c`).
         begin
             string impl = wb_dma_c_root_sel #(wb_dma_c_imp_if)::impl();
-            if ((impl == "vm" || impl == "native") &&
-                    pssvm_default_engine() == null) begin
+            if (impl == "vm" && engine == null) begin
                 string img;
                 if (!$value$plusargs("pss_img=%s", img))
                     `uvm_fatal("PSSVM", {"+pss_impl=", impl, " needs +pss_img=<image.zbc>"})
-`ifdef PSSVM_DPI
-                if (impl != "native")
-                    `uvm_fatal("PSSVM", "this image is the native build: use +pss_impl=native|gen")
-                begin
-                    pssvm_engine_dpi eng = new(img);
-                    pssvm_set_default_engine(eng);
-                end
-`else
-                if (impl != "vm")
-                    `uvm_fatal("PSSVM", "+pss_impl=native needs the native build (uvm.tests-native)")
-                pssvm_set_default_engine(pssvm_engine_hif::create(img, "", "fake"));
+                engine = zsp_rt_bc::load(img);
+                if (engine == null)
+                    `uvm_fatal("PSSVM", {"cannot load ", img, " (see the PSSVM-ERROR above)"})
                 // `+pssvm_trace=DIR`: the whole run's events (`cov` samples
                 // too) go to DIR/<UVM_TESTNAME>.ndjson, for `pssc cov
-                // from-trace` (cov_merge.sh).
+                // from-trace` (cov_merge.sh). pyvm only: the C engine traces
+                // through its `trace=` load option.
                 begin
                     string dir, name, f;
                     if ($value$plusargs("pssvm_trace=%s", dir)) begin
                         if (!$value$plusargs("UVM_TESTNAME=%s", name)) name = "sim";
-                        f = pssvm_default_engine().trace(dir, name);
-                        if (f == "") `uvm_error("PSSVM", {"+pssvm_trace: ", pssvm_default_engine().error(0)})
+                        f = engine.trace(dir, name);
+                        if (f == "") `uvm_error("PSSVM", {"+pssvm_trace: ", engine.error(0)})
                         else `uvm_info("PSSVM", {"PSSVM-TRACE: ", f}, UVM_LOW)
                     end
                 end
-`endif
             end
         end
-        dma = wb_dma_c_root_sel #(wb_dma_c_imp_if)::create(this, base);
+        dma = wb_dma_c_root_sel #(wb_dma_c_imp_if)::create(engine, this, base);
         if (dma == null)
             `uvm_fatal("PSSVM", "no model (see the PSSVM-ERROR above)")
 

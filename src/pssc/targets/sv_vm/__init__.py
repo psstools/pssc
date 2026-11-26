@@ -1,4 +1,4 @@
-"""``op-model-sv-vm`` target: op-model-sv's API, run by a `pssvm_pkg` engine
+"""``op-model-sv-vm`` target: op-model-sv's API, run by a `zsp_rt_bc` engine
 (design §10.2(b)).
 
 The package keeps op-model-sv's API sections text for text -- the constants,
@@ -7,10 +7,10 @@ the context API -- so a testbench written against op-model-sv compiles
 against it unchanged. In place of the component classes, the package
 functions and the factory it holds the facade (`facade.py`): a
 `<type>_exp_vm` per sub-component type, the platform `<root>_vm_plat` and
-`<root>_root_vm::create`.
+`<root>_root_vm::create`, which takes the engine (`zsp_rt_bc::load`) first.
 
 `--with-gen` keeps op-model-sv's whole package instead, the facade beside it,
-and adds `<root>_root_sel::create`, which `+pss_impl=vm|native|gen` steers: one
+and adds `<root>_root_sel::create`, which `+pss_impl=vm|gen` steers: one
 testbench, compiled once, runs either implementation (plan T3.4).
 """
 from __future__ import annotations
@@ -73,6 +73,7 @@ def _backend_class():
         def emit_package_open(self, model) -> List[str]:
             return [f"package {self.package_name(model)};",
                     "  import pssc_reg_pkg::*;",
+                    "  import zsp_rt_bc_pkg::*;",
                     "  import pssvm_pkg::*;",
                     ""]
 
@@ -98,7 +99,7 @@ class SvVmTarget(ProgSeqTarget):
             "--with-gen", dest="sv_vm_with_gen", action="store_true",
             help="op-model-sv-vm: also hold op-model-sv's generated "
                  "implementation, and <root>_root_sel::create, which "
-                 "+pss_impl=vm|native|gen (default gen) steers at run time")
+                 "+pss_impl=vm|gen (default gen) steers at run time")
 
     def backend_for(self, opts: argparse.Namespace):
         backend = super().backend_for(opts)

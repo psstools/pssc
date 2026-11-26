@@ -72,6 +72,41 @@ def _normalize_opts(opts: Optional[argparse.Namespace],
     return opts
 
 
+def _expand_export_patterns(ctx, opts: argparse.Namespace
+                            ) -> argparse.Namespace:
+    """``opts`` with each ``--export-action`` pattern replaced by the actions
+    it matches (``pssc.qnames``; docs/design/pssvm-in-practice.md §3.0.7).
+
+    The names matched are the actions with a context component
+    (``parent_comp_names``), qualified as the linker resolved them. An
+    abstract action a pattern matches is skipped (it cannot be traversed); a
+    pattern that matches nothing is a ``ValueError``. Plain names pass
+    through unchanged, so each target keeps its own resolution (and its own
+    refusals) for them. Returns ``opts`` itself when there is no pattern,
+    else a copy."""
+    import copy
+    from . import qnames
+
+    specs = list(getattr(opts, "export_actions", None) or [])
+    if not any(qnames.is_pattern(s) for s in specs):
+        return opts
+    names = list((getattr(ctx, "parent_comp_names", None) or {}).keys())
+    tm = getattr(ctx, "type_map", None) or {}
+    out = []
+    for name, spec in qnames.expand(specs, names):
+        if (qnames.is_pattern(spec)
+                and getattr(tm.get(name), "is_abstract", False)):
+            continue
+        out.append(name)
+    if not out:
+        raise ValueError(
+            "--export-action: every action the patterns match is abstract: "
+            + ", ".join(s for s in specs if qnames.is_pattern(s)))
+    opts = copy.copy(opts)
+    opts.export_actions = out
+    return opts
+
+
 def _parse_error(e: ParseException,
                  prelude: Sequence[tuple] = ()) -> "CompileError":
     """Convert a front-end ``ParseException`` into a :class:`CompileError`.
@@ -296,6 +331,17 @@ def compile(
         return CompileResult(
             target=target, errors=list(ctx.errors), context=ctx.ir_context
         )
+
+    # `--export-action` patterns (`dma_c::*`, `**`; pssc.qnames) become the
+    # actions they match, here, once for every target; plain names are left
+    # to the target's own resolution, as before.
+    try:
+        opts = _expand_export_patterns(ctx, opts)
+    except ValueError as e:
+        if raise_on_error:
+            raise CompileError(str(e)) from None
+        return CompileResult(target=target, errors=[str(e)],
+                             context=ctx.ir_context)
 
     # A refused `--export-action` names the user's action, not a compiler bug.
     from .targets.export_action import ExportActionError

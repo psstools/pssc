@@ -168,10 +168,11 @@ class Ctx:
         ``platform.raise_irq(irq)`` if the platform has one.
 
         It is delivered when the session has an interrupt handler
-        (``Session.irq_entry``): the handler runs in the root component as
-        a thread of its own, at the next scheduling point -- after the
-        access or import that raised it returns and the running thread
-        yields, as an interrupt is taken between instructions."""
+        (``Session.irq_entry``): the host calls the handler, an exported
+        function, in the root component, as a call of its own alongside
+        the running one (be-bc host-abi.md "Concurrent calls"). It starts
+        once the access or import that raised it returns and the running
+        call yields, as an interrupt is taken between instructions."""
         s = self.session
         s.irqs.append(irq)
         delivered = False
@@ -180,13 +181,8 @@ class Ctx:
         if self.vm is not None:
             delivered = s.irq_entry is not None
             if delivered:
-                vm = self.vm
-                frame = vm.sched.new_frame(s.model.coros[s.irq_entry],
-                                           seed=s.seed,
-                                           obj=vm._new_obj(s.irq_entry))
-                frame.cobj = vm.cobj
-                vm.set_comp(frame, 0)
-                vm.sched.ready(frame)
+                from zuspec.be.bc.interp.host import calls_of
+                calls_of(self.vm).start_function(s.irq_entry, seed=s.seed)
             self.vm.host_event("notify", {"irq": irq, "delivered": delivered})
             if s.sanitizers is not None:
                 # a platform with ``raise_irq`` takes it itself

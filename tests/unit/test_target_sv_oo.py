@@ -48,6 +48,13 @@ def test_export_action_names_the_task(tmp_path):
     assert "pure virtual task Entry();" in pkg
 
 
+def test_export_action_pattern_names_the_tasks(tmp_path):
+    """A pattern (pssc.qnames) is expanded once, in the driver, for every
+    target that reads --export-action."""
+    out, pkg = _gen(tmp_path, "--export-action", "pss_top::*")
+    assert "pure virtual task Entry();" in pkg
+
+
 def test_custom_package_name(tmp_path):
     src = tmp_path / "m.pss"
     src.write_text(ATOMIC)
