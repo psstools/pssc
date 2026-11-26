@@ -59,7 +59,13 @@ def base_chain(ctx, dt) -> List[str]:
     location of the type whose base it is. Cycle-guarded.
     """
     chain: List[str] = []
+    generic = getattr(ctx, "generic_types", None) or ()
     while dt is not None:
+        if getattr(dt, "name", None) in generic:
+            # A generic template is never instantiated, and its base may be
+            # its own parameter (`W<component T> : T`): only a specialization
+            # (`W<base_c>`, based on `base_c`) has a chain.
+            break
         ref = getattr(dt, "super", None)
         ref_name = getattr(ref, "ref_name", None) if ref is not None else None
         if ref_name is None:

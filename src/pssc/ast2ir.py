@@ -548,8 +548,17 @@ class AstToIrContext:
         # DataTypeRef naming one of these is a parameter placeholder, not an
         # unresolved type, so the completeness check below must not report it.
         self.template_param_names: Set[str] = set()
+        # Generic (unspecialized) template components, by qualified and
+        # short name. Only a specialization is instantiated; a generic's base
+        # may be its own parameter (`component W<component T> : T`).
+        self.generic_types: Set[str] = set()
         # name -> struct, for each template specialization translated
         self.specialization_names: Dict[str, Any] = {}
+        # (template's qualified name, specialization scope's name, as the
+        # linker spells it: `w_c<base_c>`) -> the specialization's IR name
+        # (`w_c_base_c`), so a path through the specialization is named as
+        # the IR files its members (`_scope_qname`).
+        self.spec_scope_names: Dict[Tuple[str, str], str] = {}
         # Maps qualified action name ('MyC::MyA') -> parent component name ('MyC')
         self.parent_comp_names: Dict[str, str] = {}
         # `override { type T with T2; }` (LRM 20.5) by the qualified name of
@@ -1360,6 +1369,10 @@ class AstToIrTranslator:
         base_name = f"{prefix}::{short}" if prefix else short
         name = "_".join([base_name] + args)
         specs = ctx.specialization_names
+        try:
+            ctx.spec_scope_names.setdefault((base_name, spec.getName()), name)
+        except Exception:
+            pass
         existing = ctx.get_type(name)
         if existing is not None and specs.get(name) is not existing:
             where = (_ast_where(type_id)
@@ -2131,6 +2144,10 @@ class AstToIrTranslator:
         # *name*: a specialization's (`executor_c<t_s>` is
         # `executor_pkg::executor_c_t_s`, `_specialized_struct`).
         qualified_name = name or f"{namespace_prefix}{comp_name}"
+        params = component.getParams() if hasattr(component, "getParams") else None
+        if params is not None and not params.getSpecialized():
+            ctx.generic_types.add(qualified_name)
+            ctx.generic_types.add(comp_name)
 
         if self.debug:
             self.logger.debug(f"Translating component: {qualified_name}")
@@ -2200,6 +2217,7 @@ class AstToIrTranslator:
             comp.super = ir.DataTypeRef(
                 ref_name=(spec.name if spec is not None else None)
                 or self._linked_type_name(ctx, sup_t)
+                or self._bound_super_name(ctx, sup_t)
                 or super_name)
 
         # Translate children (fields, functions, nested types). Shared with
@@ -6294,6 +6312,14 @@ class AstToIrTranslator:
         kinds = [pe.kind for pe in ref.getPathList()] if ref is not None else []
         K = pss_ast.SymbolRefPathElemKind
         if kinds and kinds[-1] == K.ElemKind_This:
+            # A parameter is written `self.p` too, so `this.x` past a
+            # parameter `x` would read the parameter on every target.
+            if len(elems) > 1 and elems[1].getId().getId() in ctx.param_names:
+                ctx.add_error(f"{_ast_where(expr) or _ast_where(elems[1].getId())}"
+                              f"'this.{elems[1].getId().getId()}' "
+                              f"where parameter {elems[1].getId().getId()!r} "
+                              f"shadows the attribute is not supported")
+                return ir.ExprRefUnresolved(name="unknown")
             return self._translate_ref_chain(ctx, expr, elems[1:],
                                              ir.TypeExprRefSelf())
         if K.ElemKind_Inline in kinds:
@@ -6756,9 +6782,45 @@ class AstToIrTranslator:
         try:
             tid = node.getType().getType_id()
             ref = tid.getTarget() if hasattr(tid, "getTarget") else None
-            scope = (self._symbol_scope_at(ctx, ref, 0)
+            scope = (self._symbol_scope_at(ctx, ref, 0, specs=True)
                      if ref is not None else None)
             return scope.getTarget() if hasattr(scope, "getTarget") else scope
+        except Exception:
+            return None
+
+    @staticmethod
+    def _ref_unlinked(node) -> bool:
+        """True if the linker left a `ref T`'s `T` unresolved, as it does in
+        a generic template's dependent body."""
+        try:
+            tid = node.getType().getType_id()
+            return tid.getTarget() is None
+        except Exception:
+            return False
+
+    def _ref_reg_sized(self, ctx: AstToIrContext, decl, node) -> Optional[int]:
+        """``SZ`` of a ``ref reg_sized_c<SZ>`` (21.14.1), which refers to any
+        register of that width; None for a reference to anything else. The
+        IR names the target by its template, so the width is carried here."""
+        try:
+            if decl.getName().getId() != "reg_sized_c":
+                return None
+            up = decl.getParent()
+            if not isinstance(up, pss_ast.PackageScope) or "::".join(
+                    up.getId(i).getId() for i in range(up.numId())) != "addr_reg_pkg":
+                return None
+            tid = node.getType().getType_id()
+            elem = tid.getElem(tid.numElems() - 1)
+            params = elem.getParams()
+            if params is None or params.numValues() != 1:
+                return None
+            expr = params.getValue(0)
+            expr = expr.getValue() if hasattr(expr, "getValue") else expr
+            if isinstance(expr, pss_ast.DataTypeUserDefined):
+                expr = expr.getType_id()        # a bare name parses as a type
+            named = (self._linked_constant(ctx, expr)
+                     if isinstance(expr, pss_ast.TypeIdentifier) else None)
+            return named.value if named is not None else self._int_width(ctx, expr)
         except Exception:
             return None
 
@@ -6900,9 +6962,20 @@ class AstToIrTranslator:
         elif isinstance(dtype_node, pss_ast.DataTypeRef):
             # `ref C` to a component (F6.8b); other refs are refused by
             # `_translate_data_type`, named by `_ref_form`.
-            if isinstance(self._ref_decl(ctx, dtype_node), pss_ast.Component):
+            decl = self._ref_decl(ctx, dtype_node)
+            if isinstance(decl, pss_ast.Component):
                 target = self._translate_data_type_kind(ctx, dtype_node.getType())
                 if target is not None:
+                    return ir.DataTypeEntityRef(
+                        target=target,
+                        size_bits=self._ref_reg_sized(ctx, decl, dtype_node))
+            elif decl is None and self._ref_unlinked(dtype_node):
+                # A generic template's body (`component W<component T> : T
+                # { action A { ref reg_sized_c<32> r; } }`), which the linker
+                # leaves dependent: only its specializations are linked, and
+                # only they run. Named by its spelling, as other types there.
+                target = self._translate_data_type_kind(ctx, dtype_node.getType())
+                if isinstance(target, (ir.DataTypeComponent, ir.DataTypeRef)):
                     return ir.DataTypeEntityRef(target=target)
             return None
 
@@ -6927,6 +7000,31 @@ class AstToIrTranslator:
         ref = get_target() if get_target is not None else None
         return self._scope_qname(ctx, self._symbol_scope_at(ctx, ref, depth=0))
 
+    def _bound_super_name(self, ctx: AstToIrContext, type_id) -> Optional[str]:
+        """The base of a specialization of a generic that inherits from its
+        own type parameter (`component W<component T> : T`, used as
+        `W<base_c>`): the type the parameter is bound to, linked. The super
+        reference still spells `T`; the linker resolved it to the
+        specialization's parameter, whose default is the argument -- as
+        pssparser's `followBinding` reads it. None for any other base."""
+        K = pss_ast.SymbolRefPathElemKind
+        for _ in range(32):                 # a parameter bound to a parameter
+            get_target = getattr(type_id, "getTarget", None)
+            ref = get_target() if get_target is not None else None
+            path = list(ref.getPathList()) if ref is not None else []
+            if not path or path[-1].kind != K.ElemKind_ParamIdx:
+                return self._linked_type_name(ctx, type_id) if _ else None
+            scope = self._symbol_scope_at(ctx, ref, 0, drop=1, specs=True)
+            try:
+                param = scope.getPlist().getChild(path[-1].idx)
+                bound = param.getDflt()
+            except Exception:
+                return None
+            if not isinstance(bound, pss_ast.DataTypeUserDefined):
+                return None
+            type_id = bound.getType_id()
+        return None
+
     def _scope_qname(self, ctx: AstToIrContext, scope) -> Optional[str]:
         """The qualified name of a symbol TYPE scope, the key types are filed
         under; None for anything else (a field, say, which has no upper)."""
@@ -6936,7 +7034,15 @@ class AstToIrTranslator:
         s = scope
         while s is not None and s is not ctx.symbol_root \
                 and s.getUpper() is not None:
-            names.append(s.getName())
+            name = s.getName()
+            if "<" in name:
+                # A specialization's scope, under its template's: named as
+                # `_specialized_struct` named the type (`w_c_base_c`).
+                spec = ctx.spec_scope_names.get(
+                    (self._scope_qname(ctx, s.getUpper()), name))
+                if spec is not None:
+                    return "::".join([spec] + list(reversed(names)))
+            names.append(name)
             s = s.getUpper()
         return "::".join(reversed(names)) or None
 
@@ -6969,8 +7075,10 @@ class AstToIrTranslator:
                 ts = scope.getTarget() if hasattr(scope, "getTarget") else None
                 sup = ts.getSuper_t() if hasattr(ts, "getSuper_t") else None
                 sref = sup.getTarget() if hasattr(sup, "getTarget") else None
-                scope = self._symbol_scope_at(ctx, sref, depth + 1,
-                                              specs=specs)
+                # A base that is a specialization (`D : W<base_c>`) is that
+                # specialization, whatever *specs* says of the path's own
+                # steps: its members are the specialized ones.
+                scope = self._symbol_scope_at(ctx, sref, depth + 1, specs=True)
                 if scope is None:
                     return None
             else:

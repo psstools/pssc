@@ -186,7 +186,10 @@ def derives_from(ctx, dt, bases: Tuple[str, ...] = TEST_BASES) -> bool:
     upstream, but it must not be one that hangs the test runner.
     """
     seen = set()
+    generic = getattr(ctx, "generic_types", None) or ()
     while dt is not None:
+        if getattr(dt, "name", None) in generic:
+            return False            # see catalog.base_chain
         ref = getattr(dt, "super", None)
         if ref is None:
             return False

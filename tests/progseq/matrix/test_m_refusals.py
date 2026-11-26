@@ -523,7 +523,7 @@ component pss_top {""" + ONE + """
   list<ref sub_c> used;
   target function void clr(ref reg_sized_c<32> r) { r.write_val(0); }
   target function void run() { clr(a.STS); }
-}""", Refused([r"line \d+: parameter 'r' of 'clr' is a reference"]),
+}""", Refused([r"pss_top::clr: parameter 'r': a reference"]),
         covers=("DT-REF.7", "DT-REG.7")),
 
     # --- collections (ruling R4) ---

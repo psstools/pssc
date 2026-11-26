@@ -133,6 +133,7 @@ def test_the_archived_notes_say_they_are_archived():
                "pss-test-debug-env-plan.md",
                "c-engine-issues-plan.md",
                "bc-debugger-plan.md",
+               "pssunit-fix-requests-plan.md",
     "full-pss-on-bc-roadmap.md",
     "pss-as-test-language-vision.md",
     "bench-failure-attribution.md",
