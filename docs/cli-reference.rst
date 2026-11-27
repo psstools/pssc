@@ -253,6 +253,9 @@ discover and run pssunit tests
 ``--targets T1,T2``
    op-model targets whose gate the code under test must pass before tests run; default: [tool.pssunit].targets, else op-model-c; 'none' gates nothing
 
+``--pssunit-lib FILE``
+   the pssunit library's files, in order (a cfg file, pssunit_pkg.pss, pssunit_mock_pkg.pss), in place of the bundled pssunit_pkg; default: [tool.pssunit].library, else a pssunit_pkg given among the sources, else the bundled one. It takes every word after it: give the sources first
+
 ``--engine ENGINE``
    the engine the tests run on: py (the Python VM), c (the C engine; a test it cannot run yet is an ERROR that says why) or gen-py (the op-model-py generated code, on the fake, checked against a py run: a different bus access FAILs; a test that cannot be exported is SKIPped with the reason) or gen-sv (the op-model-sv generated code under Verilator, served the py run's reads and checked the same way); default: $PSSC_ENGINE, else py (one of ``py``, ``c``, ``gen-py``, ``gen-sv``)
 
@@ -1334,7 +1337,7 @@ print the path to the bundled SV core package (pssc_reg_pkg)
 ``pssc sv-pssvm-path``
 ----------------------
 
-print the directory of the bundled SV runtime (zsp_rt_bc_pkg, pssvm_pkg), which runs a ``pssc build --image`` image in a simulation; put it on +incdir
+print the directory of pssvm_pkg.sv (the PSS face of the SV runtime that runs a ``pssc build --image`` image in a simulation), pssvm_uvm_pkg.sv and the generic bench tb/
 
 ``--file``
    print the path to pssvm_pkg.sv instead of its directory
@@ -1342,16 +1345,19 @@ print the directory of the bundled SV runtime (zsp_rt_bc_pkg, pssvm_pkg), which 
 ``--rt-bc IMPL``
    print the path to the zsp_rt_bc_pkg.sv variant to compile: py (pyvm over pyhdl-if) or c (the C engine over DPI-C); the one compiled chooses the interpreter (one of ``py``, ``c``)
 
+``--rt-bc-incdir``
+   print the directory to put on +incdir for either zsp_rt_bc_pkg.sv variant (zsp_rt_bc_common.svh and friends)
+
 ``--py``
    print the PYTHONPATH the simulation needs for the pyvm engine (zsp_rt_bc_pkg's py variant over pyhdl-if: pssc and pssvm_dpi_shim)
 
 ``--lib``
    print the path to the C engine's shared library (built on first use) that a simulation links for zsp_rt_bc_pkg's c variant; it links dv-solve when installed, so actions can randomize
 
-``pssc sv-entries``
--------------------
+``pssc sv-api``
+---------------
 
-write an SV package with a task per action entry of a ``pssc build --image`` image: task <comp>\_<action>(ctxt, <exported parameters>, output bit ok) runs the action with those fields fixed
+write the typed SV package of a ``pssc build --image`` image, from the image alone: per root candidate T, T_imp_if (the imports), T_imp_base, T_exp_if (the exported actions and exported global functions) and T_rt::create(pssvm_if, imp, ctor args)
 
 ``IMAGE``
    the .zbc image (required)
@@ -1360,7 +1366,7 @@ write an SV package with a task per action entry of a ``pssc build --image`` ima
    write the package here (default: stdout)
 
 ``--package NAME``
-   the package name (default: pssvm_entries_pkg)
+   the package name (default: <first root>_rt_pkg)
 
 ``pssc c-core-path``
 --------------------

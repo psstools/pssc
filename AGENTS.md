@@ -13,6 +13,11 @@ It was previously `zuspec-fe-pss` (import root `zuspec.fe.pss`); see
 Layering: pssc is a front end over the Zuspec packages (`packages/zuspec-*`).
 No `zuspec.*` module imports `pssc`; code that runs, hosts or debugs an image
 belongs in be-bc. `tests/unit/test_layering.py` (and be-bc's own copy) checks it.
+In SystemVerilog the *generic* host is be-bc's (`zsp_rt_bc_pkg`, its
+`share/sv`) and the PSS face of it is pssc's (`share/sv/pssvm_pkg.sv`:
+`pssvm_if`, the runner, the generic bench `tb/`; and `pssc sv-api`, the
+per-image package); be-bc's SV never names pssc's
+(`test_layering.py::test_sv_runtime_names_no_pss_face`).
 
 # Build and run
 
@@ -523,8 +528,8 @@ unannotated one. A plug-in reads it with `pssc.annotations.of(node,
 never a spelling. The manifest reports it on components, functions and enums.
 
 A generic walk over IR nodes descends into `targets/ir_walk.children(node)`,
-never into every `dc.fields`: `loc`, `doc`, `doc_trailing`, `provenance` and
-`annotations` describe a node and are not its children
+never into every `dc.fields`: `loc`, `doc`, `doc_trailing`, `provenance`,
+`annotations` and `anchor` describe a node and are not its children
 (`ir_walk.NON_CHILD_FIELDS`; `tests/unit/test_ir_walk.py`). The exception is
 `comp_inherit._rewrite`, which copies a base's body and rewrites its
 provenance along with it.
@@ -776,6 +781,29 @@ of it (`ZBC_HDR_COMP_INIT`, the two ops). Spec: be-bc
 `docs/spec/components.md`. Tests: `test_component_tree.py`,
 `test_comp_choice.py`.
 
+**`pss_top` is the root, and an executor handle is an executor** (owner
+ruling, 2026-11-26; pssvm-plan 8e). Where nothing named `pss_top` is
+declared, a path starting with it is the root component instance, whatever
+type is the root: pssparser leaves it unlinked
+(`TaskResolveRefs::isRootMetaName`), ast2ir writes `ir.TypeExprRefRoot`
+(`_is_root_ref`; a component type `pss_top` read as a value too), and bc
+resolves the names after it against the root it lowers. It is how a package
+function, such as an interrupt handler the host calls, reaches the tree.
+Where the caller's instance is not known when lowering, bc CALLs the
+function in the root (`INSTR_F_AT`); a package function's entry runs in
+the root. `my_exec_c ex = executor(); ex.f()` dispatches over the executor
+instances of that type, each CALLed there (`INSTR_F_AT`). Every model has
+an executor: the root's `set_executor`, else one bc infers (EXEC row path
+`""`, `default_exec`; `procedural.default_exec_row`). Root frames start on
+it, components without one run on it, and a host call on the root's
+context (`create()`'s handle) runs on it; `executor()` is null only in
+`pre_solve`/`post_solve`. Other executors' contexts (`get_context()`) are
+to come.
+The C engine refuses `INSTR_F_AT`;
+the op-model targets refuse `TypeExprRefRoot` in the gate. Spec: be-bc
+`docs/spec/calls.md`; tests: `test_bc_pss_top.py`, pssparser
+`tests/python/linking/test_pss_top_root.py`.
+
 **A symbol call is its body** (LRM 11.7). ast2ir expands each call as a
 block of its own, translated afresh at each call, with each parameter the
 linker resolved replaced by the call's argument, translated where the call
@@ -837,9 +865,11 @@ frame's executor is set by `EXEC_SET` (a claim's pick, else the context's
 each request (be-bc `interp/host.py`, the C engine, the SV runtime). Hosts
 map ids to instance paths with `exec_path`/`exec_id`, never by guessing from
 order. In simulation `zsp_rt_bc_platform_if::access(req)` routes on
-`engine.exec_path(req.executor)`; `zsp_rt_bc_ctxt` keeps one FIFO per executor,
-so one executor's accesses stay in issue order while different executors
-overlap. Spec: be-bc `docs/spec/host-abi.md`; tests:
+`engine.exec_path(req.executor)`. An executor multitasks (owner ruling,
+2026-11-26): `zsp_rt_bc_ctxt` orders only its MEMORY accesses, the inferred
+default's included, into their handler in issue order (whether they then
+overlap is the handler's choice); imports are unordered, so a thread blocked
+in one never holds up another. Different executors overlap. Spec: be-bc `docs/spec/host-abi.md`; tests:
 `test_bc_exec_ids.py`, `test_sim_tb.py -k routes`.
 
 **Hosts find channels by path and time in image ticks** (plan F5.5, F5.7).

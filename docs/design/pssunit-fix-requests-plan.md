@@ -46,9 +46,9 @@ Files changed by this work:
 | D3.6 | bc: register methods through a reference (`_reg_addr`) | done (`_reg_of_instance`) |
 | D3.7 | Tests; regmem_fn experiment runs | tests done (`test_bc_action_ref_fields.py`, 10); experiment lowers and runs (see below) |
 | D4.1 | bc: member of a call's struct result (`f().x`, `r.read().done`) | done (`procedural._call_member`) |
-| D4.2 | bc: `this.x` is the attribute past a shadowing local | done (`procedural._this_lookup`); `this.x` past a function PARAMETER refused in ast2ir |
+| D4.2 | bc: `this.x` is the attribute past a shadowing local | done (`procedural._this_lookup`); `this.x` past a function PARAMETER still open (see D4) |
 | D4.3 | Tests | done (`test_bc_call_member_and_this.py`, 10, calibrated) |
-| D4.4 | Suites after D3+D4 | running (see Log) |
+| D4.4 | Suites after D3+D4 | done: see D4 "Suites" |
 | R | Report the commits back to pssunit-setup | todo |
 
 ---
@@ -359,10 +359,20 @@ Retest 2 confirmed D1-D3 and listed two pssc-side items, neither blocking:
   every open scope first. `_this_lookup` now gives: in action code, the
   action's attribute if it has one; in a function, only the frame's
   parameter scope, else the attribute. Every `self.x` lookup site uses it.
-- **`this.x` past a PARAMETER `x`** in a function is `self.x` both ways in
-  the IR, on every target. ast2ir now refuses it (`line N: 'this.x' where
-  parameter 'x' shadows the attribute is not supported`) instead of
-  reading the parameter. Telling them apart in the IR is a separate change.
+- **`this.x` past a PARAMETER `x`: open.** In a function it is `self.x`
+  both ways in the IR, and every consumer resolves a parameter first, so
+  `this.base = base` assigns the parameter to itself. A refusal in ast2ir
+  was tried and withdrawn: that idiom is common (the DMA model in
+  `test_build_exports` uses it; 17 unit tests failed). The fix is an IR
+  change -- spell `this.x` distinctly from a parameter and teach every
+  consumer -- and needs a ruling.
+- **Suites (working tree, D1-D4).** be-bc 644 passed. pssc unit: only the
+  two pre-existing failures (`test_doc_references`, other session's doc;
+  `test_release_zbc`). progseq: the HEAD baseline set only (the `this.x`
+  fix turned two pyvm/native xfails into XPASS; their `pyvm_xfail` marks
+  were removed: `test_m_control` "a local hiding a field", `test_m_names`
+  "names the generated code also uses"). Compliance: unchanged (212
+  op-model failures, pre-existing).
 - **Progseq triage (subagent, HEAD worktrees).** One regression was ours:
   `test_m_refusals` "a list of references and a register reference
   parameter". `ref reg_sized_c<32>` now translates, so the op-model gate
@@ -378,3 +388,7 @@ Retest 2 confirmed D1-D3 and listed two pssc-side items, neither blocking:
 
 - 2026-11-26: plan written. Implementation held for the other session.
 - 2026-11-26: D2 and D1 implemented and tested (see Status). Not committed.
+- 2026-11-26: D1-D4 committed (pssparser 00ff12b, ir-core 531f5d5, be-bc
+  c8506e9, pssc a768ec4), this work's hunks only. Follow-up in the working
+  tree: the `this.x`-past-a-parameter refusal withdrawn, two stale xfails
+  removed.

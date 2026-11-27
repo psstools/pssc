@@ -11,7 +11,10 @@ each model with activations (P4.10a). Format 2.0 (pssvm plan step 4)
 renumbered the ``pss`` opcodes, set the header's extension bits and added the
 API, CLASS and ROOT sections and the IMPORT signatures; the snapshot was
 retaken then, after checking that every model decodes to the same coroutines,
-code (by opcode name), entries and tables as before. Regenerate only
+code (by opcode name), entries and tables as before. pssvm plan step 8a
+added each import's declared ``params``/``returns`` to its IMPORT signature
+and an enum's name to its descriptor; retaken after checking that, with
+those two left out, all 688 models give the old bytes. Regenerate only
 for an intentional change to release bytecode::
 
     PYTHONPATH=./src python tests/unit/release_zbc.py --write

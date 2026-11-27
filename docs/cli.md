@@ -481,22 +481,39 @@ pssc sv-core-path [--file]
 
 ## `pssc sv-pssvm-path`
 
-Print the install path of the bundled SystemVerilog runtime, which runs a
-`pssc build --image` image inside a simulation. It is two packages:
-`zsp_rt_bc_pkg`, the generic runtime -- the testbench extends
-`zsp_rt_bc_platform_if` (bus accesses, imports, time) and
-`zsp_rt_bc_ctxt::call` drives the engine -- and `pssvm_pkg`, its PSS face
-(the test runner, bench reports). Put this directory on `+incdir`.
+Print the install path of the SystemVerilog runtime that runs a
+`pssc build --image` image inside a simulation. It is two layers:
+`zsp_rt_bc_pkg`, the generic runtime, shipped by zuspec-be-bc (and the C
+variant by zuspec-rt-eng) -- the testbench extends `zsp_rt_bc_platform_if`
+(bus accesses, imports, time) and `zsp_rt_bc_ctxt::call` drives the engine
+-- and `pssvm_pkg`, its PSS face, pssc's: `pssvm::load` and `pssvm_if`
+(root candidates, exported actions by name with field overrides,
+listeners), the test runner and bench reports. `pssc sv-api` writes the
+typed package a testbench uses on top of `pssvm_if`. With no option it
+prints the directory of `pssvm_pkg.sv`, `pssvm_uvm_pkg.sv` and the generic
+bench `tb/`; put `--rt-bc-incdir` on `+incdir`.
 
 `zsp_rt_bc_pkg` comes in two variants with one interface; the one you
 compile chooses the interpreter (`--rt-bc py|c` prints its path), and the SV
-that uses it is the same: `zsp_rt_bc::load("x.zbc", opts)` returns the
-engine. For pyvm (pssc's Python VM) inside the simulator, through pyhdl-if,
-compile pyhdl-if's `pyhdl_if.sv`, then the `py` variant, and run the
-simulation with `PYTHONPATH` set to the output of `--py`. For the native (C)
-engine over DPI-C, compile the `c` variant (it ships with zuspec-rt-eng) and
-link the library `--lib` prints; no Python runs in the simulator. Then
-compile `pssvm_pkg.sv` from this directory.
+that uses it is the same. For pyvm (pssc's Python VM) inside the simulator,
+through pyhdl-if, compile pyhdl-if's `pyhdl_if.sv`, then the `py` variant,
+and run the simulation with `PYTHONPATH` set to the output of `--py`. For
+the native (C) engine over DPI-C, compile the `c` variant (it ships with
+zuspec-rt-eng) and link the library `--lib` prints; no Python runs in the
+simulator. Then compile `pssvm_pkg.sv`.
+
+```systemverilog
+pssvm_if vm = pssvm::load("dma.zbc", "seed=7");
+dma_c_exp_if dma = dma_c_rt::create(vm, imp, 64'h4000_0000);   // pssc sv-api
+dma.xfer_a(16'd64);                                   // a typed export
+vm.traverse("xfer_a", '{'{"sz", "8"}, '{"mode", "MEM2PERIPH"}});   // by name
+```
+
+A failed call reaches the listeners `vm.add_listener(l)` registered
+(`pssvm_listener`: `on_error`, `on_fatal`), and `vm.status()`/`vm.error()`
+give the calling process's last outcome. With no listener a fatal ends the
+simulation. `pssvm_uvm_listener::get()` (in `pssvm_uvm_pkg`) reports them as
+`uvm_error`/`uvm_fatal`.
 
 To run the image's tests, give the context to a `pssvm_runner` and call its
 `run` task. It runs the tests `+pssunit=SEL` selects (comma-separated globs
@@ -517,43 +534,45 @@ runner.run(failed);
 ```
 
 ```
-pssc sv-pssvm-path [--file | --rt-bc {py,c} | --py | --lib]
+pssc sv-pssvm-path [--file | --rt-bc {py,c} | --rt-bc-incdir | --py | --lib]
 ```
 
 | Option | Description |
 |---|---|
-| (none) | print the directory (`.../zuspec/be/bc/share/sv`, shipped by zuspec-be-bc) |
+| (none) | print the directory of `pssvm_pkg.sv` (`.../pssc/share/sv`) |
 | `--file` | print the path to `pssvm_pkg.sv` |
 | `--rt-bc py\|c` | print the path to that interpreter's `zsp_rt_bc_pkg.sv` variant: `py` (pyvm, zuspec-be-bc) or `c` (the C engine, zuspec-rt-eng) |
+| `--rt-bc-incdir` | print the directory to put on `+incdir` for either variant (`zsp_rt_bc_common.svh`, zuspec-be-bc) |
 | `--py` | print the `PYTHONPATH` the pyvm engine needs (pssc and `pssvm_dpi_shim.py`) |
 | `--lib` | print the path to the C engine's shared library (`libpssvm-solve.so` with dv-solve linked when installed, else `libpssvm.so`; built on first use) |
 
-## `pssc sv-entries`
+## `pssc sv-api`
 
-Write a SystemVerilog package with one task per action entry of a
-`pssc build --image` image, so a testbench calls an exported action with
-typed arguments instead of `+pssvm_args`. The task for `pss_top::X` is
-`pss_top_X(zsp_rt_bc_ctxt ctxt, <parameters>, output bit ok)`: one input per
-parameter of the action's `export` (`export X(bit[8] mode);` gives
-`input bit [7:0] mode`; a signed parameter is `bit signed`), which fixes that
-field while the others are solved around it. An action without parameters
-gets a task with only `ctxt` and `ok`. Compile the package after
-`pssvm_pkg.sv`; it works on either engine.
+Write the typed SystemVerilog package of a `pssc build --image` image, from
+the image alone. For each root candidate `T` of the image it declares
+`T_imp_if extends pss_mem_if` (the imports reachable under `T`: a target
+import is a task, a solve import a function), `T_imp_base #(BaseT =
+pssvm_void)` (every import reports it is not implemented; extend it and
+override what the testbench has, with `BaseT` a `uvm_object` if you like;
+its `new(name)` passes the name on; `pssvm::stim_id()` names the action run
+behind the request being served),
+`T_exp_if` (a task per exported action, typed by its `export`'s
+parameters, and per exported global function -- `export target function
+f;` at package scope; a component function cannot be exported yet -- and
+`vm()`), and
+`T_rt::create(pssvm_if vm, T_imp_if imp, <constructor arguments>)`, which
+makes `T` the root of `vm`. `create` returns null, with an error event, when
+the image's API hash for `T` is not the one the package was generated from.
+Compile it after `zsp_rt_bc_pkg`, `pssvm_pkg.sv` and `pssc_reg_pkg.sv`.
 
-```systemverilog
-import pssvm_entries_pkg::*;
-bit ok;
-pss_top_X(ctxt, 8'd5, ok);
 ```
-
-```
-pssc sv-entries IMAGE.zbc [-o FILE] [--package NAME]
+pssc sv-api IMAGE.zbc [-o FILE] [--package NAME]
 ```
 
 | Option | Description |
 |---|---|
 | `-o FILE`, `--output FILE` | write the package to FILE (default: stdout) |
-| `--package NAME` | the package name (default `pssvm_entries_pkg`) |
+| `--package NAME` | the package name (default `<first root>_rt_pkg`) |
 
 ## `pssc c-core-path` / `pssc cpp-core-path`
 

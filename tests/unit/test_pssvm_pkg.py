@@ -40,7 +40,12 @@ def test_sv_pssvm_path(capsys):
     assert cli.main(["sv-pssvm-path"]) == 0
     d = Path(capsys.readouterr().out.strip())
     assert d.name == "sv" and d.is_dir()
-    assert d.parent.name == "share" and "pssc" not in d.parts
+    # pssvm_pkg is pssc's (the PSS face); the generic runtime is be-bc's
+    assert d.parent.name == "share" and d.parent.parent.name == "pssc"
+    assert (d / "tb" / "pssvm_tb.sv").is_file()
+    assert cli.main(["sv-pssvm-path", "--rt-bc-incdir"]) == 0
+    inc = Path(capsys.readouterr().out.strip())
+    assert (inc / "zsp_rt_bc_common.svh").is_file() and "bc" in inc.parts
     assert cli.main(["sv-pssvm-path", "--file"]) == 0
     f = Path(capsys.readouterr().out.strip())
     assert f == d / "pssvm_pkg.sv" and f.is_file()
@@ -72,7 +77,7 @@ def test_lint(impl):
             pytest.skip("pyhdl-if not found")
         pre = [f"+incdir+{dpi}", str(dpi / "pyhdl_if.sv")]
     r = subprocess.run(
-        [VERILATOR, "--lint-only", "--timing", "-Wno-fatal", f"+incdir+{d}", *pre,
+        [VERILATOR, "--lint-only", "--timing", "-Wno-fatal", f"+incdir+{cli.sv_rt_bc_dir()}", *pre,
          str(cli.sv_rt_bc_pkg(impl)), str(d / cli.SV_PSSVM_PKG)],
         capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr
@@ -83,8 +88,15 @@ def test_lint(impl):
 
 # zsp_rt_bc_pkg with only the shared part: the run loop over a scripted
 # engine, no interpreter.
+# The common part with the engine class every variant defines, loading
+# nothing (pssvm_pkg's PSS face names it).
 COMMON_PKG = """package zsp_rt_bc_pkg;
 `include "zsp_rt_bc_common.svh"
+  class zsp_rt_bc extends zsp_rt_bc_base;
+    static function zsp_rt_bc load(string img, string opts = "");
+      return null;
+    endfunction
+  endclass
 endpackage
 """
 
@@ -209,7 +221,7 @@ def test_run_loop(tmp_path):
     d = cli.sv_pssvm_dir()
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
-         f"+incdir+{d}", "rt.sv", str(d / cli.SV_PSSVM_PKG), "tb.sv",
+         f"+incdir+{cli.sv_rt_bc_dir()}", "rt.sv", str(d / cli.SV_PSSVM_PKG), "tb.sv",
          "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr[-3000:]
@@ -297,7 +309,7 @@ def test_listeners_and_the_default_fatal(tmp_path):
     d = cli.sv_pssvm_dir()
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
-         f"+incdir+{d}", "rt.sv", "tb.sv", "--top-module", "tb"],
+         f"+incdir+{cli.sv_rt_bc_dir()}", "rt.sv", "tb.sv", "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr[-3000:]
     r = subprocess.run([str(tmp_path / "obj" / "simv")], cwd=tmp_path,

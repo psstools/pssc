@@ -146,6 +146,10 @@ ROWS = {
                                     "ExprCall (string_methods.py)"),
     "ExprTuple": NotProduced("Python frontend only"),
     "ExprZext": NotProduced("Python frontend only"),
+    # `pss_top` (the root, owner ruling 2026-11-26): a package function
+    # reaching the component tree, which op-model's plain API has no tree
+    # for; the gate refuses it, located.
+    "TypeExprRefRoot": REFUSED,
     "TypeExprRefSelf": PART,
     "TypeExprRefSuper": PART,
     "TypeExprRefTraversed": NotProduced("an action's traversal `with` "

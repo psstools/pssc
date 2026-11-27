@@ -100,6 +100,7 @@ def test_the_archived_notes_say_they_are_archived():
     allowed = {"dynamic-multi-actor-executors.md",
                "pssvm-in-practice.md",
                "pssvm-plan.md",
+               "pss-mock-executor.md",
                "generic-constraints-system-tests.md",
                "activity-flow-resource-bc-design.md",
                "activity-p0-plan.md",
@@ -142,7 +143,9 @@ def test_the_archived_notes_say_they_are_archived():
     "dv-solve-gap-report.md",
     "address-space-bc-design.md",
     "simulation-entry-point.md",
-    "verification-engineer-value.md"}
+    "verification-engineer-value.md",
+    "chandle_and_sv.md",
+    "pssunit-lib-request-plan.md"}
     assert set(unmarked) <= allowed, (
         "docs/design/%s has no archived-note banner. Add one, or move the file "
         "to docs/ if it is a current guide -- and add it to the allow-list here "

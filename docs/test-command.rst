@@ -126,6 +126,13 @@ and ``-k``, ``-m``, ``--fixture``, ``--group``, ``--lf``, ``--collect-only``,
 replay line carries ``--image FILE``. The file's contents are in
 :doc:`test-internals`.
 
+``--pssunit-lib FILE...`` runs the tests against a pssunit library other than
+the one bundled with pssc: its files in order (a cfg file, ``pssunit_pkg.pss``,
+``pssunit_mock_pkg.pss``). Without it, the library is ``[tool.pssunit]
+library`` in ``./pyproject.toml``, else a ``pssunit_pkg`` given among the
+sources, else the bundled one. It takes every word after it, so give the
+sources first.
+
 ``--group`` matches **exactly**, not as a glob. A group is a name the author
 chose, and a fuzzy match would silently pull in a neighbouring group; selecting
 several groups at once is what ``-k`` is for.
@@ -586,6 +593,9 @@ option                  effect
 ``--base REV``          with ``--changed``: run tests whose slice differs at git ``REV``
 ``--watch``             run again with ``--changed`` on each save, until Ctrl-C
 ``--image FILE``        run the tests of image ``FILE`` (``pssc build --image``)
+``--pssunit-lib FILE``  the pssunit library's files, in order (cfg,
+                        ``pssunit_pkg.pss``, ``pssunit_mock_pkg.pss``), in place
+                        of the bundled ``pssunit_pkg``
 ``--fixture NAME``      run only tests rooted in component ``NAME``
 ``--group NAME``        run only tests in annotation group ``NAME``
 ``--noskip``            run tests annotated ``.skip = true`` anyway

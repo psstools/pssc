@@ -35,7 +35,12 @@ Rules that apply to every step:
 | 5 | Concurrency: one traversal slot per engine, FIFO queue of traversals; concurrent function calls; deadlock check across calls; IRQ folded into exported function calls; self-wait detection | be-bc, rt-eng | §4.1 | **done** (uncommitted), pyvm; C refuses a second traversal: see the log |
 | 6 | Host ABI: handle table, `new`/`release`, `link`/`link_check`, synchronous non-blocking imports (solve imports at construction), listeners (error/fatal; fatal ends sim by default, releases blocked and queued calls), `step`/`pending`, C completion object + `on_done`; per-engine DPI staging | be-bc, rt-eng | §3.2, §3.5, §4.3, §4.5, §3.0.6 n3 | **done** (uncommitted), pyvm; C: deferred, refuses a second DPI engine: see the log |
 | 7 | `zsp_rt_bc_pkg`: one interface, two variants chosen by compile (common `.svh` in be-bc `share/sv`, C variant in rt-eng); generated engine classes from one method list; C prefix `zbrt_` | be-bc, rt-eng | §2.1, §4.9 | **done** (uncommitted), pyvm; the C variant is the moved DPI code and refuses the step-6 surface; C ABI rename (`zbrt_`) deferred: see the log |
-| 8 | pssc: `pssvm_pkg` (`pssvm_if`, `pssvm::load`, listeners, by-name traverse with overrides and `comp=`), `pssc sv-api` generator from the image (imp_if over `pss_mem_if`, imp_base #(BaseT), exp_if, `<type>_rt::create(pssvm_if, imp, ctor)`); exported actions live; WB DMA bench moved over | pssc | §3.0.2–3.0.4 | todo |
+| 8 | pssc: `pssvm_pkg` (`pssvm_if`, `pssvm::load`, listeners, by-name traverse with overrides and `comp=`), `pssc sv-api` generator from the image (imp_if over `pss_mem_if`, imp_base #(BaseT), exp_if, `<type>_rt::create(pssvm_if, imp, ctor)`); exported actions live; WB DMA bench moved over | pssc | §3.0.2–3.0.4 | in progress: 8a–8d below |
+| 8a | pyvm + method list: field overrides on an action object (`pin(obj, path, value)`, value text parsed by the field's type, refused before anything runs); `comp=` (an action object under an instance handle); `new` of another root candidate switches to it; catalog queries (`root_candidate(i)`, `action_name(i)`, `action_field(a, i)`, `instance_path(i)`/`instance_type(i)`); the image names an enum field's type and each import's parameters | be-bc, ir-core | §3.0.3, §3.0.7 | **done** (uncommitted): see the log |
+| 8b | `pssvm_pkg` moves to pssc and gains the PSS face: `pssvm_if`, `pssvm::load`/`parse_overrides`/`parse_run`, `pssvm_action`, `pssvm_event`, `pssvm_listener` (default prints and `$fatal`s), `pssvm_void`; the runner and be-bc's `tb/` bench move with it; SV layering check (no `pssvm_` in be-bc `share/sv`) | pssc, be-bc | §3.0.3, §3.0.6 n7 | **done** (uncommitted): see the log |
+| 8c | `pssc sv-api IMAGE`: `<image>_rt_pkg` from the image alone (types, `<type>_imp_if extends pss_mem_if`, `<type>_imp_base #(BaseT)`, `<type>_exp_if` with `vm()`, `<type>_rt::create(pssvm_if, imp, ctor args)` per root candidate, api_hash check) | pssc | §3.0.1–3.0.2 | **done** (uncommitted): see the log |
+| 8d | WB DMA UVM bench on `pssc sv-api` + `pssvm_if`; count Python crossings per request batch and decide option 2 (fold `set_time`/`run`/`message_next`/`progress`) | pssc | §3.0.4 | **done**: see the log. Option 2 built into the pyvm transport only (`run_all`, `complete_at`; follow-up 2); `zsp_rt_bc_if` keeps its fine-grained methods |
+| 8e | The interrupt path (owner ruling 2026-11-26): an exported global function reaches the tree through `pss_top` (meta-name: the root, whatever its type is called) or `executor()` (a handle on the active executor). Today pssparser rejects `pss_top` unless the root is named so (PSS002), bc refuses a call through it from a global function, and bc refuses a component-typed local (`executor()`) | pssparser, be-bc | §3.0.2 rulings, §3.0.4 | **done** (uncommitted): see the log |
 | 9 | Python mirror: typed facade from the image; `pssvm.load`; `--engine` behind one Protocol | pssc, be-bc | §3.4 | todo |
 | 10 | Conformance: rt-bc image-level suite (no pssc); corpus runner presented as implementation-neutral | be-bc, pss-corpus | §2.1 | todo |
 | later | host constraints on traversals; returning chosen fields; native layout + AOT; multiple outstanding requests in C (M14); cocotb | | §4.7, §5.3, §6.2, §6.5 | — |
@@ -604,6 +609,404 @@ Open (not blocking): `zbrt` for the SV generic package as well (§8 Q4).
   - Performance: not measured. The added work is one counter increment
     per parked run in pyvm and one `progress()` call per `run` step in SV
     (a pyhdl-if round trip on pyvm).
+- 2026-11-26: steps 1-7 committed (be-bc `c0cbecd`, rt-eng `7846b94`,
+  pssc `621e35a`; not pushed). Then:
+  - The wake-up check asks `progress()` only while some call is asleep on
+    `notified` (EVENT/TURN; `zsp_rt_bc_ctxt.n_waiting`). A call that starts
+    waiting has run after any progress it could have missed, so nothing is
+    lost. One traversal with no IRQs makes no extra crossing. Still to
+    measure with the WB DMA bench (step 8): folding `set_time`, `run`,
+    `message_next` and `progress` into one crossing per yield, a change to
+    the method list (about 7 crossings per request today).
+  - The 3 failing unit tests are fixed; the tests were right. `ir-core`'s
+    `Base.anchor` is in `ir_walk.NON_CHILD_FIELDS`; `ast2ir._reads_uid` and
+    `testing/bc_session.py` (two walks; one skipped a misspelled
+    `annotation`) use that list. `be-bc-survey.md` and
+    `be-bc-sim-interface-review.md` carry the archived-note banner;
+    `pss-mock-executor.md`, an unimplemented draft, is on the allow-list.
+- 2026-11-26: step 8 split into 8a-8d (table). Step 8a (pyvm, the
+  method list; be-bc, ir-core):
+  - **Overrides.** `pin(obj, path, value)` fixes a field of an action
+    object (`sz`, `x1.sz`) in its later traversals, from the value's text
+    read by the field's type: an integer literal (`64`, `0x40`, `-1`,
+    `16'h40`, `1_0`), an enum item (by name, or a value that is one),
+    `true`/`false`. An unknown field (the message lists the fields), an
+    out-of-range value (with the range) or an unknown item (with the
+    items) is refused at `pin`, before anything runs. Handles, opaque and
+    `$` slots are not overridable. Pins join the export's arguments as
+    `arg_bounds` (`VM.root_frame(pins=...)`); a slot named by both is
+    refused. An unsat solve now ends its message with "fixed by the
+    caller: sz=200" (`Activation._unsat`).
+  - **`comp=`.** `new_obj(action, sub(root, path))` runs the traversal in
+    that instance: it must be one of the root node's candidates (refused
+    naming them), and with several, the node's `comp` slot is pinned.
+    (Step 6 refused an action object under a sub-instance.)
+  - **Root candidates.** `new_obj(type, 0)` of a candidate other than the
+    loaded one switches the session to it (`model.root_model`), while no
+    call is live and no root handle is held; `load(..., "root=T")` does
+    the same at load.
+  - **Catalog.** `root_candidate(i)`, `action_name(i)` (exported actions
+    under the current root, in name order), `action_field(a, i)` ("x1.sz
+    bit[16]", "mode enum mode_e"), `instance_path(i)`/`instance_type(i)`;
+    each "" past the last. The shim's attribute `root_type` kept the
+    method from being called `root_type`.
+  - **Image.** An enum field's descriptor names its type (`"enum":
+    "mode_e"`; the declared name, not qualified: `DataTypeEnum` has no
+    qname). Each import's IMPORT signature carries `params` (`[name,
+    descriptor]`) and `returns`, from ir-core `ScImportDecl.params`/
+    `returns`; not hashed (`arg_types` is the ABI). Images with an enum
+    parameter in an entry get a new api_hash.
+  - Not done: constructor arguments in `new` (the generated `create` calls
+    the constructor function, as `<root>_root_vm` does).
+  - Files: be-bc `interp/{handles,host,vm,activation}.py`,
+    `lower/{types,driver}.py`, `model.py`, `share/rt_bc_api.py` (6
+    methods) and the regenerated `share/sv/zsp_rt_bc_{if,defaults}.svh`,
+    `zsp_rt_bc_pkg.sv`, `share/py/pssvm_dpi_shim.py`; ir-core
+    `scenario.py`, `xf/pss_lower/lower.py`; pssc
+    `tests/unit/test_pssvm_overrides.py` (new, 18 tests).
+  - Suites: be-bc 623 passed (`-m "not sim"`); rt-eng 375 passed; pssc
+    `test_build_exports`, `test_pssvm_shim`, `test_pssvm_pkg`,
+    `test_qnames`, `tests/unit/integration`: 1248 passed, 4 skipped,
+    4 xfailed.
+- 2026-11-26: steps 8b and 8c (pssc, be-bc):
+  - **8b, `pssvm_pkg` is pssc's.** `pssvm_pkg.sv`, `pssvm_uvm_pkg.sv` and
+    the generic bench `tb/` moved from be-bc `share/sv` to pssc
+    `src/pssc/share/sv` (be-bc keeps `zsp_rt_bc_pkg` and its `.svh`).
+    `cli.sv_pssvm_dir()` is pssc's directory; the new `cli.sv_rt_bc_dir()`
+    (`pssc sv-pssvm-path --rt-bc-incdir`) is the `+incdir` for either
+    variant. `pssvm_pkg` gains the PSS face (§3.0.3): `pssvm::load`,
+    `parse_overrides`, `parse_run` (`dma_c::xfer_a:sz=64` splits at the
+    first `:` outside a `::`), `pssvm_if`, `pssvm_vm` (its implementation;
+    `make_root`, `call_now`, `call_fn`, `run_action` are for generated
+    packages), `pssvm_action`, `pssvm_event` (`located()`),
+    `pssvm_listener`, `pssvm_void`. `traverse` resolves the name (exact,
+    else a unique `::` suffix; ambiguity and not-found list the exported
+    actions), takes `comp=` as the instance, pins the rest, and refuses
+    before running anything; every failure is printed, reaches the
+    listeners and sets the calling process's `status()`/`error()`. With no
+    listener a fatal `$fatal`s. `pssvm_uvm_pkg` gains `pssvm_uvm_listener`
+    (uvm_error / uvm_fatal, id `PSSVM`, which the report catcher skips).
+    be-bc: `test_layering.py::test_sv_runtime_names_no_pss_face` (be-bc's
+    SV names no `pssvm_pkg`/`pssvm_if`/...); be-bc `test_sim_tb.py`
+    (ship + lint of the moved bench) deleted, pssc's `test_sim_tb.py`
+    covers it; `sv_entries.py` no longer imports `pssvm_pkg`; be-bc's
+    package data now lists `sv/*.svh` (it shipped none). AGENTS.md states
+    the SV split.
+  - **8c, `pssc sv-api IMAGE [-o F] [--package N]`** (`src/pssc/sv_api.py`):
+    per root candidate `T`, `T_imp_if extends pss_mem_if` (imports reachable
+    under `T`, named and typed from IMPORT `params`), `T_imp_base #(BaseT =
+    pssvm_void)` (backstops), `T_vm_plat` (requests to the import object),
+    `T_exp_if` (root's exported functions, a task per exported action;
+    qualified `a__b__c` names only on a clash) with `vm()`, `T_exp_vm`, and
+    `T_rt::create(pssvm_if, T_imp_if, ctor args)`; enum typedefs for the
+    enums in those signatures, items prefixed as op-model-sv's. `create`
+    checks the root's API hash (new engine method `api_hash()`), one root
+    per VM, and runs the constructor without letting time pass. Verilator
+    takes `extends BaseT` (§3.0.6 note 4's question). Refused with a
+    message: struct values (in any signature), a string result, a string
+    parameter of an export. Not done: sub-component handles on `T_exp_if`, the caller's
+    PSS location in a backstop's message, enum typedefs for action fields
+    that no signature uses.
+  - Shim: a host-ABI refusal's text is its message alone (no
+    `HostStateError:` prefix).
+  - Found, not fixed: on bc `this.base = base` with a parameter `base`
+    writes the parameter (wpk `d497acc4513a`); `test_sv_api.py` renames
+    the parameter.
+  - Tests: `tests/unit/test_sv_api.py` (new: the package's text, one
+    factory per root, enum typedefs, and a Verilator run on pyvm of
+    `create`, the typed methods, by-name traverse with overrides, unsat,
+    out of range, unknown action, listeners). Docs: `docs/cli.md`,
+    `docs/cli-reference.rst` (regenerated), `docs/simulation.rst`.
+  - `pssc sv-entries` (be-bc `sv_entries.py`) was superseded by `sv-api`:
+    removed (owner, 2026-11-26), with be-bc `test_sv_entries.py`, its
+    `docs/cli.md` section and `cli-reference.rst` entry. `test_sim_tb`'s
+    typed-task check now builds with `pssc build --api` and drives
+    `pss_top_rt::create` + `X(mode)` (`_check_sv_api`), on pyvm only: the C
+    engine does not serve the handle calls `pssvm_if` makes.
+  - **Owner ruling, 2026-11-26: `T_exp_if` holds only exported actions and
+    exported global functions; a context (component) function cannot be
+    exported yet.** `sv-api` leaves component functions out (the DMA
+    model's `ack_irq`); `pssc build` gives each package-scope `export
+    target function f;` an ENTRY row flagged exported
+    (`build_cmd.exported_functions`), lowered with no component (be-bc
+    `lower_entry_function`: a package function's qualified name), and
+    `call_obj` on any component handle reaches it (`Handles._function`).
+    Recorded in pssvm-in-practice §3.0.2; §3.0.4's interrupt path (it calls
+    `dma.ack_irq`) is open. op-model-sv's export API (root's instance
+    functions, PSS120) is unchanged.
+  - Release images: `tests/unit/data/release_zbc_sha256.json` retaken (26
+    models changed); with the two new image fields left out, all 688 models
+    give the old bytes.
+  - Suites: full pssc unit 5027 passed, 13 skipped, 4 xfailed, 0 failed
+    (after fixing what the first run found: a width warning in
+    `pssvm_pkg`, `test_pssvm_pkg`'s common-only package lacking a
+    `zsp_rt_bc` class, the release snapshot); be-bc 622 passed; rt-eng 375
+    passed. The SV suites (`test_sv_api`, `test_pssvm_shim`,
+    `test_pssvm_pkg`, `test_sv_vm_target`, `test_sim_tb`) 67 passed after
+    the last change. The WB DMA UVM flow was not run (8d).
+- 2026-11-26: owner rulings on the two points left open by 8b/8c
+  (recorded in pssvm-in-practice §3.0.2):
+  - **The interrupt path is an exported global function** that reaches the
+    tree through `pss_top` (a meta-name: the root component, whatever its
+    type is called) or `executor()` (a handle on the active executor).
+    Probed on pyvm: neither builds yet. pssparser rejects `pss_top` unless
+    the root is named so (PSS002); with root `pss_top`, bc refuses
+    `pss_top.sub.get(ch)` from a global function; bc refuses a
+    component-typed local (`my_exec_c ex = executor();`). Step 8e added.
+  - **op-model-sv is not bound by these rulings**: its output is projected
+    as plain SV, never treated as a full PSS test, so it keeps the root's
+    exported instance functions.
+  - Fix (be-bc `model.py` `_serialize_layout`): an image whose component
+    tree has no slots wrote no LAYOUT, so its instances' types read back as
+    `''`, and `create` of its root was refused ("the model's root component
+    is '', not 'pss_top'"). Found by the new `_check_sv_api`. LAYOUT is now
+    written whenever the tree has instances. The release snapshot was retaken
+    again: 153 models moved. With the old rule restored, all 688 match, and
+    the same 142 models do not lower.
+  - Suites: the pssc step-8 set (`test_sv_api`, `test_sim_tb`,
+    `test_build_exports`, `test_pssvm_overrides`, doc checks, `test_layering`,
+    `test_package_layout`, `test_release_zbc`, `test_pssvm_pkg`,
+    `test_pssvm_shim`, …) 980 passed, with the 1 failure above, then fixed:
+    `test_sim_tb_pyvm`, `test_release_zbc` and 62 others passed on the rerun.
+    be-bc 620 passed; rt-eng 375 passed.
+- 2026-11-26: step 8e (pssparser, ir-core, pssc, be-bc, rt-eng), done:
+  - pssparser: a path whose first name is an undeclared, unescaped `pss_top`
+    is left unlinked, with its arguments and subscripts resolved
+    (`TaskResolveRefs::isRootMetaName`); `TaskCheckRefsResolved` does not
+    report it. C++ only, no AST change. New
+    `tests/python/linking/test_pss_top_root.py` (5).
+  - ir-core: `TypeExprRefRoot`. pssc ast2ir `_is_root_ref` writes it for that
+    path and for a component type `pss_top` read as a value. The op-model
+    gate refuses it, located (registry row: REFUSED).
+  - be-bc: CALL flag `INSTR_F_AT` (0x80, `imm` the instance). `pss_top`
+    resolves against the root where the frame's instance is static, and
+    otherwise the package function is CALLed in the root. A package
+    function's entry runs in the root (`Handles.call` and the shim's
+    `call_start`). A component-typed variable is an executor handle
+    (`from_datatype`, kind `exec`), and `ex.f()` dispatches over the executor
+    instances of its type, each CALLed AT that instance. New method
+    Host function calls (`create()`'s handle, the root's context) run on the
+    default executor: the root's `set_executor` (21.7.2.6), in the EXEC
+    header's `default_exec` (the old `_pad`; rt-core `zbc_format.h`
+    regenerated). An interim `call_executor(id)` was replaced by this (owner
+    rulings below). Debug locals of kind `exec`/`compref` are
+    recorded as `int` (a `ref C` local crashed debug image writing). Spec:
+    `docs/spec/calls.md`, `host-abi.md`.
+  - rt-eng: `ZBC_F_AT`, refused before running.
+  - Tests: `tests/unit/integration/test_bc_pss_top.py` (10, with a
+    calibrated C-engine refusal). `test_sv_api.py` adds the global
+    `dma_pkg::irq(ch) { pss_top.ack_irq(ch); }`; Verilator drives `dma.irq(2)`
+    and sees `1<<2` written at base+0x10.
+  - Suites: pssparser 9332 passed; pssc unit 5038 passed, 13 skipped,
+    4 xfailed, 0 failed; be-bc 620 passed (after a fix: the root check ran
+    on models with no component tree); rt-eng 375 passed.
+  - **Owner correction (same day):** a host-started call has an executor:
+    the context it is called on, an interface class carrying the export
+    functions (pssvm-in-practice §3.0.2). Then: every model has at least
+    one executor, if only a default; `create()`'s handle is the engine API
+    for actions plus the default executor's API; `get_context()` contexts
+    come later. Done for `create()`'s handle. Then: with no executor
+    defined, one is inferred; `executor()` returns it, and every component
+    has it, as if `set_executor(executor())` were called. Done: an inferred
+    EXEC row (path `""`), root frames start on it (pyvm scheduler, C
+    `zbc_reader`/`zbc_interp`), components with none `EXEC_SET` it, and
+    `executor()` is null only in `pre_solve`/`post_solve`. Requests that
+    carried no executor carry the default's id; host routing by path is
+    unchanged (`""`).
+  - SV run loop (`zsp_rt_bc_common.svh`, `exec_key`): the inferred default
+    executor orders nothing and links as "no executor" (`-2`, `link(api,
+    "")`), so a bench behaves as before: accesses that carried no executor
+    still overlap (`test_sim_tb` M8d4 fuzz). A declared executor still
+    serializes its own. This is my choice, not a ruling (see the report).
+    Superseded by the multitasking ruling below.
+  - Verified: be-bc 620, rt-core 38, rt-eng 375, pssc unit 5034 passed with
+    5 failed, then fixed: the routing tests' paths, the M8d4 overlap, and
+    the snapshot. The remaining failure is the untracked
+    `chandle_and_sv.md` note. bc compliance 2592 passed, 0 failed.
+    `test_sim_tb` 20 passed. The release snapshot was retaken: 542 images
+    gained the inferred row. With the change undone in-process, all match
+    but the 4 already retaken for `default_exec`.
+  - After the default-executor change: be-bc 620, rt-core 38, rt-eng 375
+    passed. pssc (integration, SV, shim, docs, release and refusal tests)
+    2136 passed. The release snapshot was retaken: 4 images moved, and
+    with `default_exec` forced to 0, all 688 match. One doc check fails on
+    a new, untracked note that is not this step's
+    (`docs/design/chandle_and_sv.md` has no archived-note banner).
+    rt-core's `zbc_format.h` was regenerated from the spec.
+  - Failing, and failing the same way on a clean HEAD worktree (so not 8e):
+    `tests/compliance` op-model-py and op-model-sv, 106 each. A refusal comes
+    back as `compile_error` where `expected/*.toml` says UNSUPPORTED (the
+    adapter's "cannot be lowered" test). `test_emitter_kind_registry`:
+    `StmtDist`, `StmtFork`, `StmtSoft` have no row. 5 C goldens: the version
+    banner normalises to `<VERSION> version)`.
+- 2026-11-26, owner ruling: **an executor multitasks; only its memory
+  accesses are ordered** (pssvm-in-practice §3.0.2). The SV run loop had
+  served every request of a declared executor one at a time until it
+  completed, imports included: a thread blocked in an import (an interrupt
+  wait) held up the other threads' accesses on that executor, a deadlock
+  in an ordinary pattern.
+  - `zsp_rt_bc_ctxt` (`zsp_rt_bc_common.svh`): only memory requests
+    (`api == 0`) with an executor take a ticket, for every executor, the
+    inferred default included. The turn passes when an access ENTERS the
+    handler, so whether accesses overlap is the handler's choice. Imports
+    are unordered. `exec_key` now only maps the inferred default to `""`
+    for `link`.
+  - be-bc `host-abi.md` (Hosts, SV), AGENTS.md and the design doc state the
+    rule. The generic "per executor, issue order" rule already left serving
+    one at a time to the host.
+  - New `test_sim_tb.py::test_sim_executor_multitasks_imports_unordered_pyvm`:
+    one branch waits in a blocking import until the other writes "go" on the
+    same executor. It is calibrated: with the old serving restored it
+    deadlocks (MT-TIMEOUT).
+  - Verified: be-bc 644 passed. pssc `test_sim_tb`, `test_sv_api`,
+    `test_pssvm_*`, `test_layering`, `test_sv_vm_target`, `test_bc_exec_ids`,
+    `test_bc_pss_top` and doc checks: 921 passed. 1 failed: the untracked
+    `chandle_and_sv.md` note, as before.
+- 2026-11-26: step 8d (pssc, be-bc; the example `examples/fw_wb_dma_uvm`):
+  - **The par_xfer cells run on the image's typed API.** The image exports
+    `par_xfer_a`, `par_xfer_claimed_a`, `desc_claimed_a` and
+    `par_xfer_infer_a` (`PssvmImage` param `exports`). New task
+    `pss.op-model-rt-api` (`pssvm_gen.SvApi`) runs `pssc sv-api` on the
+    pyvm image and emits the model package's files followed by
+    `wb_dma_c_rt_pkg.sv` (dv-flow orders a consumer's inputs by its graph,
+    not by `needs`; the first try compiled the package before the runtime).
+    Every build compiles it (`-native` too). The adapter loads with
+    `pssvm::load`, adds `pssvm_uvm_listener`, and gives the generated
+    facade `vm.runtime()` (one engine). `wb_dma_par_xfer_seq` creates
+    `wb_dma_c_rt::create(vm, imp, .base(0))` and calls `dma.par_xfer_a()`
+    etc.; its import object `wb_dma_par_xfer_imp` extends
+    `wb_dma_c_imp_base #(uvm_object)`. The err and corrupt variants subclass
+    it.
+  - **Interrupts** go through an exported global function, `irq()` in
+    `src/pss-env/wb_dma_irq.pss` (`pss_top.notify_irq()`; image only, as
+    the op-model targets refuse `pss_top`). The env's pump calls it while
+    `rt` is set; the sequence's own wake-up thread is gone.
+  - The 14 regression cases stay on the generated model's facade: they
+    call component functions (`dma().ch(i)...`), which the typed API does
+    not export (ruling of 2026-11-26).
+  - Found and fixed in pssc: `T_imp_base` had no constructor, so a
+    `uvm_object` base got no name (§3.0.4's example could not compile); it
+    now takes `name` and passes it to `BaseT` (`pssvm_void::new(name)`).
+    The import object could not see the action run behind a request (the
+    err/corrupt tests need it): the generated platform sets
+    `pssvm::stim_id()` before each request. `test_sv_api.py` checks both.
+  - **Crossings.** be-bc's `make_api` counts SV's calls into the engine
+    under `ZSP_RT_BC_CROSSINGS=FILE` (`CrossingCount`, with Python-side
+    seconds per method; `test_rt_bc_api.py`); `crossings.py` runs built
+    cells with it. TLM, per test:
+
+    | case | crossings | requests | per request | `req_*` decode | `run`/`set_time`/`progress` | `take`/`complete` |
+    |---|---|---|---|---|---|---|
+    | sw_copy | 28554 | 574 | 49.7 | 75.3% | 12.6% | 6.0% |
+    | arb | 3975 | 77 | 51.6 | 75.6% | 12.6% | 5.8% |
+    | par_xfer | 992 | 21 | 47.2 | 78.0% | 12.5% | 6.2% |
+    | par_xfer_claim | 3971 | 102 | 38.9 | 82.7% | 9.7% | 6.8% |
+
+    The plan's "about 7 per request" was wrong: the pyvm variant's
+    `request()` makes 18 crossings, one per field (`req_int`/`req_u64`/
+    `req_str`, `req_nargs`, one per argument), and the run loop decodes a
+    whole request for every WAIT too (`request(h, -1, ...)`, which needs
+    `on`/`delay`): sw_copy decodes 1195 times for 574 requests.
+    `message_next` is not a crossing in this bench.
+  - **Time** (sw_copy, TLM, no counter): 0.98 s on pyvm, 0.075 s on the
+    generated model. Of the pyvm run, loading the image is 0.75 s and the
+    engine's own work about 0.13 s (`run` 0.11 s). That leaves about
+    0.02-0.05 s for the 28.5k crossings, 1-2 us each: per request, about
+    55 us of transport against about 190 us of engine `run`.
+  - **Option 2 (fold `set_time`/`run`/`message_next`/`progress` into one
+    crossing per yield): not recommended.** It removes at most 12.6% of the
+    crossings, about 3% of a request's cost. What would pay: decode a
+    request in one crossing, and a WAIT's in one (75-83% of the crossings,
+    about 15% of a request's cost). That changes the method list (both
+    variants). The larger levers are the engine itself (Performance notes
+    below) and the per-simulation load (0.75 s). Owner to rule.
+  - Example housekeeping: dv-flow does not rerun the model-package tasks
+    when the files they copy change; three stale outputs from 2026-11-22
+    (before the `zsp_rt_bc_pkg` move) failed the first runs. README says
+    to remove them.
+  - Verified: `dfm run tests` 14/14 (generated model), `uvm.tests-vm`
+    41/41 (tlm, wb, rtl), `uvm.tests-native` 14/14; baseline before the
+    change: `uvm.tests-vm -D images=tlm` 15/15. be-bc 645 passed. pssc
+    `test_sv_api`, `test_pssvm_*`, `test_sim_tb`, `test_sv_vm_target`,
+    `test_layering`, doc references, `test_bc_pss_top`, `test_bc_exec_ids`:
+    921 passed, 1 failed (the untracked `chandle_and_sv.md` note, as
+    before). The full pssc unit suite was not rerun.
+- 2026-11-26: 8d follow-up (owner: "proceed"), a request decoded in one
+  crossing. The pyvm variant's `request()` calls the new transport method
+  `req_all(h, rid)`, which returns a tuple (`rt_bc_api.REQ_FIELDS` in
+  order, then the arguments); SV unpacks it under the GIL with pyhdl-if's
+  C-API wrappers and releases it. `zsp_rt_bc_if` is unchanged, so the C
+  variant is untouched (correcting the entry above: this part does not
+  change the method list). `req_int`/`req_u64`/`req_str`/`req_nargs`/
+  `req_arg` leave the transport and stay on the shim's Engine.
+  - Crossings (TLM, `crossings.py`), before -> after: sw_copy 28554 ->
+    8239 (49.7 -> 14.4 per request), arb 3975 -> 1136, par_xfer 992 ->
+    261, par_xfer_claim 3971 -> 855. What remains is the run loop
+    (`run`/`set_time`/`progress`, about 45%) and `take`/`complete`
+    (20-30%); folding those is the method-list change, still owner to rule.
+  - Wall time is within run-to-run noise (sw_copy 1.02-1.22 s with the
+    counter on): the 0.75 s load dominates this bench.
+  - Verified: `uvm.tests-vm` 41/41, and 15/15 on TLM after the lint fix
+    (the loop index is `longint unsigned`, as `PyTuple_Size`); be-bc
+    `tests/unit` 621 passed; pssc `test_pssvm_shim` (now also checks
+    `req_all` against the per-field accessors, for a request and a WAIT),
+    `test_pssvm_pkg` (lint), `test_sim_tb`, `test_sv_api`,
+    `test_sv_vm_target`, `test_pssvm_overrides`: all passed.
+- 2026-11-27: 8d follow-up 2 (owner: "if we can see the optimal shape now,
+  might as well implement"), the run loop bundled. Decision: the bundling
+  stays in the pyvm TRANSPORT, and `zsp_rt_bc_if` keeps its fine-grained
+  methods. A crossing costs something only through pyhdl-if, while a C
+  variant's DPI call is cheap, and the fine-grained interface is what hosts
+  and `zsp_rt_bc_ctxt` program against. The C variant and the run loop in
+  `zsp_rt_bc_common.svh` are unchanged.
+  - New transport methods:
+    - `run_all(h, t_fs)` returns `(status, progress, result, reqs)`. `reqs`
+      holds every new request at REQS, already taken, each as
+      `(req_id,) + req_all`; at WAIT or STOP it holds the run status's
+      request.
+    - `complete_at(h, rid, data, t_fs)`.
+    - `call_start_at`/`call_obj_at(..., args, t_fs)` take the arguments as
+      one Python tuple that SV builds, so `push_arg` leaves the transport.
+    - `t_fs` -1 means the time is unchanged.
+  - The pyvm class serves from what `run_all` brought, with no crossing:
+    - `take` hands out the cached requests;
+    - `request` decodes the cached item (`decode`, shared with the
+      `req_all` fallback);
+    - `progress` is good until the next crossing;
+    - `result` is cached at DONE;
+    - `time_exp` is read once.
+  - `set_time` only records the time. A method that carries it (`run`,
+    `complete`, `call_start`, `call_obj`) sends it; every other forwarded
+    method first `sync()`s it, which is a crossing only if a time is
+    pending.
+  - `step` and `fresh` drop the cache, so `take` asks the engine again.
+  - The shim's `CrossingCount` counts `run_all`'s requests.
+  - Crossings (TLM, `crossings.py`), after follow-up 1 -> now:
+
+    | case | crossings | per request |
+    |---|---|---|
+    | sw_copy | 8239 -> 2353 | 14.4 -> 4.1 |
+    | arb | 1136 -> 315 | 14.8 -> 4.1 |
+    | par_xfer | 261 -> 92 | 12.4 -> 4.4 |
+    | par_xfer_claim | 855 -> 263 | 8.4 -> 2.6 |
+
+    Against the original 8d baseline (49.7 per request for sw_copy), that
+    is about 12x fewer. sw_copy's crossings are now `run_all` 1388,
+    `complete_at` 574, `call_start_at`/`call_end` 193 each, and 5 one-off
+    calls. About 2.4 runs per request is the loop's own shape: a run ends
+    in REQS, then WAIT REQS, then runs again after the completions.
+  - Fixed on the way: SV has no cast to `longint unsigned'(...)` (a
+    two-word type); `$unsigned` instead. Verilator's lint
+    (`test_pssvm_pkg::test_lint`) accepts it; the example bench's compile
+    refused it.
+  - Verified: `uvm.tests-vm` 41/41; be-bc `tests/unit` 621 passed (with a
+    new `CrossingCount` check for `run_all`); pssc
+    `test_pssvm_shim` (new `test_run_all_is_one_step_of_the_run_loop`),
+    `test_pssvm_pkg`, `test_sim_tb`, `test_sv_api`, `test_sv_vm_target`,
+    `test_pssvm_overrides`, be-bc `test_rt_bc_api`: 93 passed, 1 failed.
+    The failure, `test_verilator_dbg_on_fail_dpi_native` (the C engine,
+    untouched here), had the hold released early while the example built
+    alongside, and it passes when rerun alone.
 
 ## Performance notes (pyvm)
 

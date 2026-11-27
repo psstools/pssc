@@ -362,6 +362,15 @@ def build_parser() -> argparse.ArgumentParser:
         "'none' gates nothing",
     )
     te.add_argument(
+        "--pssunit-lib", dest="pssunit_lib", metavar="FILE", nargs="+",
+        default=None,
+        help="the pssunit library's files, in order (a cfg file, "
+        "pssunit_pkg.pss, pssunit_mock_pkg.pss), in place of the bundled "
+        "pssunit_pkg; default: [tool.pssunit].library, else a pssunit_pkg "
+        "given among the sources, else the bundled one. It takes every word "
+        "after it: give the sources first",
+    )
+    te.add_argument(
         "--engine", dest="engine", choices=("py", "c", "gen-py", "gen-sv"),
         default=None,
         help="the engine the tests run on: py (the Python VM), c (the C "
@@ -523,9 +532,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     spp = sub.add_parser(
         "sv-pssvm-path",
-        help="print the directory of the bundled SV runtime (zsp_rt_bc_pkg, "
-             "pssvm_pkg), which runs a `pssc build --image` image in a "
-             "simulation; put it on +incdir",
+        help="print the directory of pssvm_pkg.sv (the PSS face of the SV "
+             "runtime that runs a `pssc build --image` image in a "
+             "simulation), pssvm_uvm_pkg.sv and the generic bench tb/",
     )
     spp.add_argument(
         "--file", action="store_true",
@@ -536,6 +545,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the path to the zsp_rt_bc_pkg.sv variant to compile: "
              "py (pyvm over pyhdl-if) or c (the C engine over DPI-C); "
              "the one compiled chooses the interpreter",
+    )
+    spp.add_argument(
+        "--rt-bc-incdir", action="store_true",
+        help="print the directory to put on +incdir for either "
+             "zsp_rt_bc_pkg.sv variant (zsp_rt_bc_common.svh and friends)",
     )
     spp.add_argument(
         "--py", action="store_true",
@@ -551,19 +565,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     spp.set_defaults(func=_cmd_sv_pssvm_path)
 
-    sve = sub.add_parser(
-        "sv-entries",
-        help="write an SV package with a task per action entry of a "
-             "`pssc build --image` image: task <comp>_<action>(ctxt, "
-             "<exported parameters>, output bit ok) runs the action with "
-             "those fields fixed",
+    sva = sub.add_parser(
+        "sv-api",
+        help="write the typed SV package of a `pssc build --image` image, "
+             "from the image alone: per root candidate T, T_imp_if (the "
+             "imports), T_imp_base, T_exp_if (the exported actions and "
+             "exported global functions) and T_rt::create(pssvm_if, imp, "
+             "ctor args)",
     )
-    sve.add_argument("image", help="the .zbc image")
-    sve.add_argument("-o", "--output", metavar="FILE",
+    sva.add_argument("image", help="the .zbc image")
+    sva.add_argument("-o", "--output", metavar="FILE",
                      help="write the package here (default: stdout)")
-    sve.add_argument("--package", default="pssvm_entries_pkg", metavar="NAME",
-                     help="the package name (default: pssvm_entries_pkg)")
-    sve.set_defaults(func=_cmd_sv_entries)
+    sva.add_argument("--package", metavar="NAME",
+                     help="the package name (default: <first root>_rt_pkg)")
+    sva.set_defaults(func=_cmd_sv_api)
 
     # --- c-core-path / cpp-core-path --------------------------------------
     ccp = sub.add_parser(
@@ -733,12 +748,20 @@ def _cmd_sv_core_path(args: argparse.Namespace) -> int:
     return 0
 
 
-#: The SV runtime's PSS face, shipped by be-bc (``zuspec/be/bc/share/sv``).
+#: The SV runtime's PSS face (``pssc/share/sv``): ``pssvm_if``, the runner.
 SV_PSSVM_PKG = "pssvm_pkg.sv"
 
 
 def sv_pssvm_dir() -> Path:
-    """Return the directory of the SV engine package (be-bc ``share/sv``)."""
+    """The directory of ``pssvm_pkg.sv``, ``pssvm_uvm_pkg.sv`` and the
+    generic bench ``tb/`` (pssc ``share/sv``)."""
+    return Path(__file__).resolve().parent / "share" / "sv"
+
+
+def sv_rt_bc_dir() -> Path:
+    """The directory of the generic runtime's shared SV (be-bc
+    ``share/sv``: ``zsp_rt_bc_common.svh`` and friends), for +incdir with
+    either :func:`sv_rt_bc_pkg` variant."""
     from zuspec.be.bc.share import sv_dir
     return sv_dir()
 
@@ -746,14 +769,14 @@ def sv_pssvm_dir() -> Path:
 def sv_rt_bc_pkg(impl: str = "py") -> Path:
     """The ``zsp_rt_bc_pkg.sv`` variant of interpreter ``impl``: "py"
     (pyvm, be-bc ``share/sv``) or "c" (the C engine, rt-eng ``share/sv``).
-    Compile it with :func:`sv_pssvm_dir` on +incdir."""
+    Compile it with :func:`sv_rt_bc_dir` on +incdir."""
     if impl == "c":
         from zuspec.rt.eng import sv_dir as c_sv_dir
         return Path(c_sv_dir()) / "zsp_rt_bc_pkg.sv"
     if impl != "py":
         raise ValueError(f"no zsp_rt_bc_pkg variant '{impl}' (py or c)")
     from zuspec.be.bc.share import SV_RT_BC_PKG
-    return sv_pssvm_dir() / SV_RT_BC_PKG
+    return sv_rt_bc_dir() / SV_RT_BC_PKG
 
 
 def sv_pssvm_pythonpath() -> str:
@@ -778,21 +801,22 @@ def _cmd_sv_pssvm_path(args: argparse.Namespace) -> int:
     if getattr(args, "rt_bc", None):
         print(sv_rt_bc_pkg(args.rt_bc))
         return 0
+    if getattr(args, "rt_bc_incdir", False):
+        print(sv_rt_bc_dir())
+        return 0
     d = sv_pssvm_dir()
     print(d / SV_PSSVM_PKG if args.file else d)
     return 0
 
 
-def _cmd_sv_entries(args: argparse.Namespace) -> int:
-    from zuspec.be.bc import run, sv_entries
+def _cmd_sv_api(args: argparse.Namespace) -> int:
+    from . import sv_api
     try:
-        text = sv_entries.emit(run.load(args.image), args.package)
+        text = sv_api.write(args.image, args.output, args.package)
     except (OSError, ValueError) as e:
-        print(f"pssc: sv-entries: {e}", file=sys.stderr)
+        print(f"pssc: sv-api: {e}", file=sys.stderr)
         return 1
-    if args.output:
-        Path(args.output).write_text(text)
-    else:
+    if not args.output:
         sys.stdout.write(text)
     return 0
 

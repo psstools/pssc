@@ -44,8 +44,16 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
     wb_dma_c_exp_if                     dma;
 
     // pssc-debug: the engine under `+pss_impl=vm` (null under gen), for the
-    // sequences that start calls on it themselves (wb_dma_par_xfer_seq).
+    // tests that read its counters (bench errors taken).
     static zsp_rt_bc                    engine;
+
+    // pssc-debug (pssvm-plan 8d): the same engine as a PSS VM (`pssvm::load`),
+    // and the image's typed API on it (`pssc sv-api`: `wb_dma_c_rt_pkg`), which
+    // a sequence that runs exported actions creates (wb_dma_par_xfer_seq;
+    // one root per VM). While `rt` is set the env's interrupt pump calls its
+    // exported `irq()`, the interrupt path of an image (pss-env/wb_dma_irq.pss).
+    static pssvm_if                         vm;
+    static wb_dma_c_rt_pkg::wb_dma_c_exp_if rt;
 
     // Address of each channel's CSR, derived from the generated register model
     // rather than restated -- see note_hooks() below.
@@ -70,9 +78,13 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
                 string img;
                 if (!$value$plusargs("pss_img=%s", img))
                     `uvm_fatal("PSSVM", {"+pss_impl=", impl, " needs +pss_img=<image.zbc>"})
-                engine = zsp_rt_bc::load(img);
-                if (engine == null)
+                vm = pssvm::load(img);
+                if (vm == null)
                     `uvm_fatal("PSSVM", {"cannot load ", img, " (see the PSSVM-ERROR above)"})
+                // A failed call is a uvm_error (a fatal a uvm_fatal), id PSSVM.
+                vm.add_listener(pssvm_uvm_pkg::pssvm_uvm_listener::get());
+                // The generated model's facade (below) runs on the same engine.
+                engine = vm.runtime();
                 // `+pssvm_trace=DIR`: the whole run's events (`cov` samples
                 // too) go to DIR/<UVM_TESTNAME>.ndjson, for `pssc cov
                 // from-trace` (cov_merge.sh). pyvm only: the C engine traces

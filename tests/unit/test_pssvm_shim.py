@@ -176,7 +176,7 @@ def test_sv_pssvm_path_py(capsys):
     assert (Path(parts[1]) / "pssvm_dpi_shim.py").is_file()
     for f in ("zsp_rt_bc_pkg.sv", "zsp_rt_bc_common.svh", "zsp_rt_bc_if.svh",
               "zsp_rt_bc_defaults.svh"):
-        assert (cli.sv_pssvm_dir() / f).is_file()
+        assert (cli.sv_rt_bc_dir() / f).is_file()
 
 
 def test_pssc_shim_has_the_generated_api():
@@ -275,7 +275,7 @@ def _build(tmp_path, tb):
          "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
          # pyhdl-if ahead of the model's archive, so its DPI exports link
          "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
-         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{d}", str(cli.sv_rt_bc_pkg("py")),
+         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{cli.sv_rt_bc_dir()}", str(cli.sv_rt_bc_pkg("py")),
          str(d / "pssvm_pkg.sv"),
          "tb.sv", "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
@@ -344,7 +344,7 @@ def _build_dpi(tmp_path, tb):
     lib = Path(r.stdout.strip())
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
-         f"+incdir+{cli.sv_pssvm_dir()}", str(cli.sv_rt_bc_pkg("c")),
+         f"+incdir+{cli.sv_rt_bc_dir()}", str(cli.sv_rt_bc_pkg("c")),
          str(cli.sv_pssvm_dir() / "pssvm_pkg.sv"), "tb.sv",
          "--top-module", "tb", "-LDFLAGS", str(lib),
          "-LDFLAGS", f"-Wl,-rpath,{lib.parent}"],
@@ -909,6 +909,18 @@ component pss_top : fixture_c {
 """
 
 
+def _req_all(eng, h, rid):
+    """``req_all`` (one crossing for SV's ``request``) is the per-field
+    accessors' answers in ``REQ_FIELDS`` order, then the arguments."""
+    from zuspec.be.bc.share.rt_bc_api import REQ_FIELDS
+    get = {"int": eng.req_int, "u64": eng.req_u64, "str": eng.req_str}
+    t = eng.req_all(h, rid)
+    assert t == (tuple(get[k](h, rid, f) for f, k, _ in REQ_FIELDS)
+                 + tuple(eng.req_arg(h, rid, i)
+                         for i in range(eng.req_nargs(h, rid))))
+    return t
+
+
 def test_engine_queues_a_second_traversal(tmp_path):
     """pssvm-plan step 5: one traversal at a time on pyvm; a second one's
     run says WAIT TURN (on 3) until the first ends, then it runs."""
@@ -920,7 +932,9 @@ def test_engine_queues_a_second_traversal(tmp_path):
     assert h1 > 0 and h2 > 0, eng.error(0)
     assert eng.run(h1) == 1, eng.error(h1)
     r1 = eng.take(h1)
+    assert _req_all(eng, h1, r1)[4:7] == (0x100, 4, 1)   # addr, size, data
     assert eng.run(h2) == 3 and eng.req_int(h2, -1, "on") == 3
+    assert _req_all(eng, h2, -1)[13] == 3                 # on: TURN
     eng.complete(h1, r1, 0)
     assert eng.run(h1) == 0, eng.error(h1)
     eng.call_end(h1)
@@ -930,3 +944,32 @@ def test_engine_queues_a_second_traversal(tmp_path):
     eng.complete(h2, r2, 0)
     assert eng.run(h2) == 0, eng.error(h2)
     eng.call_end(h2)
+
+
+def test_run_all_is_one_step_of_the_run_loop(tmp_path):
+    """pssvm-plan 8d: SV's run loop crosses once per step (``run_all``:
+    the status, progress, the result at DONE and every new request, taken)
+    and once per completion (``complete_at``), the time carried by both;
+    a call's arguments cross with it (``call_start_at``)."""
+    eng = shim.Engine()
+    img = _image(tmp_path, "two", TWO_ACTIONS_PSS, "pss_top")
+    assert eng.load(str(img)) == 0, eng.error(0)
+    h1 = eng.call_start_at("pss_top::a1", "", (), 5)
+    h2 = eng.call_start_at("pss_top::a2", "", (), -1)
+    assert h1 > 0 and h2 > 0, eng.error(0)
+    assert eng.now_fs == 5
+    st, prog, res, reqs = eng.run_all(h1, 7)
+    assert st == 1 and eng.now_fs == 7 and res == 0
+    assert len(reqs) == 1 and eng.take(h1) == -1      # taken already
+    rid = reqs[0][0]
+    assert reqs[0][1:] == _req_all(eng, h1, rid)
+    assert reqs[0][5:8] == (0x100, 4, 1)               # addr, size, data
+    assert prog == eng.progress()
+    st, _, _, reqs = eng.run_all(h2, -1)
+    assert st == 3 and reqs == ((-1,) + _req_all(eng, h2, -1),)
+    assert reqs[0][14] == 3                            # on: TURN
+    assert eng.complete_at(h1, rid, 0, 9) == 0 and eng.now_fs == 9
+    st, _, res, reqs = eng.run_all(h1, -1)
+    assert st == 0 and reqs == () and res == eng.result(h1)
+    eng.call_end(h1)
+    assert eng.run_all(h2, -1)[0] == 1

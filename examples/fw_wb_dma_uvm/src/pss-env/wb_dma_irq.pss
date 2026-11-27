@@ -1,0 +1,25 @@
+import wb_dma_cfg_pkg::*;
+
+// pssc-debug (pssvm-plan 8d): the interrupt path, as the testbench calls it.
+//
+// The device's ``notify_irq()`` is a component function, and an image's
+// typed API (``pssc sv-api``) holds exported actions and exported GLOBAL
+// functions only (owner ruling, 2026-11-26). So the bench calls this one:
+// a package function that reaches the device through ``pss_top``, the root
+// component instance whatever its type is called. It runs while a traversal
+// waits on its channels' ``wake``, and wakes it.
+//
+// Not part of the device model under ``src/pss``: the op-model targets refuse
+// ``pss_top``, so only the pyvm image (``op-model-vm-img``) compiles it.
+package wb_dma_irq_pkg {
+
+    compile if (wb_dma_cfg_pkg::HAS_EVENT_WAIT) {
+
+        function void irq() {
+            pss_top.notify_irq();
+        }
+
+        export target function irq;
+
+    }
+}

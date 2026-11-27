@@ -254,6 +254,10 @@ class _Imports:
         self.platform, self.session = platform, session
         self.names = {sig.get("fn_id"): n for n, sig in
                       (getattr(model, "imports", None) or {}).items()}
+        #: fn_id -> the import's qualified name (the library's are keyed so
+        #: in ``imports.IMPORTS``: two packages may declare one bare name)
+        self.qnames = {sig.get("fn_id"): sig.get("qname") or n for n, sig in
+                       (getattr(model, "imports", None) or {}).items()}
         # a string argument arrives as its model-string index; the user's
         # function gets the text (host-abi.md "String arguments")
         self.string_at = {sig.get("fn_id"): {i for i in sig.get("string_at") or []
@@ -281,9 +285,11 @@ class _Imports:
             return impl(self.session.ctx, *args)
         base = name.rpartition("::")[2]
         m = getattr(self.platform, base, None)
-        # the lowering names imports unqualified (``check_capture``)
-        pkg = _imports.IMPORTS.get("%s::%s" % (_imports.PACKAGE, base)) \
-            if name in (base, "%s::%s" % (_imports.PACKAGE, base)) else None
+        # the lowering names imports unqualified (``check_capture``); the
+        # signature keeps the qualified name
+        q = self.qnames.get(fn_id, name)
+        pkg = _imports.lookup(q) if _imports.is_library(q) or "::" not in q \
+            else None
         if pkg is not None and (m is None or base in _PKG_FIRST):
             # pssunit_pkg's own imports: the runner's (``imports.IMPORTS``),
             # on this test's ``RunState``; a platform may still take the
@@ -515,6 +521,8 @@ class Session(bc_session.Session):
         self.run_state = self._run_state()
         #: why the last ``run_test`` stopped early (a failed require), or None
         self.stopped: Optional[str] = None
+        #: ``skip(reason)``'s reason, when the last test ended so
+        self.skipped: Optional[str] = None
         if isinstance(self.platform, RegisterFake):
             self.platform.ctx = self.ctx    # what its hooks see
             if hasattr(events, "register_access"):
@@ -745,14 +753,20 @@ class Session(bc_session.Session):
         san = self.sanitizers
         if san is not None:
             san.start((getattr(self.model, "allows", None) or {}).get(symbol, ()))
+        self.skipped = None
         try:
             counts = run()
         except Exception as e:
-            stop = _require_failed(e) or _caused_by(e, _sanitizers.SanitizerFailed)
+            skip = _caused_by(e, _imports.SkipRequested)
+            stop = skip or _require_failed(e) \
+                or _caused_by(e, _sanitizers.SanitizerFailed)
             if stop is None:
                 raise
             counts = bc_session.ledger(self.model, self.comp_obj)
-            self.stopped = str(stop)
+            self.stopped = str(stop) if skip is None else None
+            if skip is not None:
+                # ``skip(reason)``: the test ends as SKIP (``runner``)
+                self.skipped = str(skip)
         else:
             self.stopped = None
             _imports.unchecked(self.run_state)

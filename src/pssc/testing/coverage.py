@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from typing import Any, Callable, Dict, Iterable, Optional, Set
 
+from . import sources as _sources
 from zuspec.be.bc.cov.coverage import (  # noqa: F401
     VERSION, Coverage, point_id, _bins, _count, _cross, _envelope_point,
     _point_bin, _point_bins, _where)
@@ -78,7 +79,8 @@ def boundary(ctx, items: Iterable = (), scopes: Iterable[str] = ()
         if id(dt) in std or name.split("::")[0] in STD_PKGS:
             return True
         f = getattr(getattr(dt, "loc", None), "file", None) or ""
-        return os.sep + "std_libs" + os.sep in f or os.sep + "stdlib" + os.sep in f
+        return (os.sep + "std_libs" + os.sep in f or os.sep + "stdlib" + os.sep in f
+                or bool(f) and _sources.is_library_file(f))
 
     # -- what never counts
     items = list(items)

@@ -28,21 +28,44 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol
 
-__all__ = ["IMPORTS", "PACKAGE", "Ledger", "RunState", "Double",
-           "RequireFailed", "NoDouble", "implements", "declared", "missing"]
+__all__ = ["IMPORTS", "PACKAGE", "MOCK_PACKAGE", "PACKAGES", "Ledger",
+           "RunState", "Double", "RequireFailed", "SkipRequested", "NoDouble",
+           "UnboundImport", "implements", "declared", "missing", "lookup",
+           "unbound"]
 
 PACKAGE = "pssunit_pkg"
+#: the pssunit library's mock package (its back door and access-log checks)
+MOCK_PACKAGE = "pssunit_mock_pkg"
+#: the packages whose imports the runner must implement: one with no
+#: implementation is an error before the test runs (``unbound``), never 0
+#: pssc's own capture plumbing, added after a pssunit library that is not
+#: the bundled one (``std_libs/pssc_capture_pkg.pss``)
+CAPTURE_PACKAGE = "pssc_capture_pkg"
+PACKAGES = (PACKAGE, MOCK_PACKAGE, CAPTURE_PACKAGE)
 
 #: qualified import name -> implementation(state, *args)
 IMPORTS: Dict[str, Callable[..., Any]] = {}
+
+#: the ``IMPORTS`` entries for the tool-neutral library, whose declarations
+#: live in the pssunit repo (``src/pss/``), not in the bundled copy
+NEUTRAL: set = set()
 
 
 class RequireFailed(Exception):
     """A ``require`` or ``fail`` ended the test; the ledger already has it."""
 
 
+class SkipRequested(Exception):
+    """``skip(reason)`` ended the test, which ends as SKIP with the reason
+    (unless a check had already failed)."""
+
+
 class NoDouble(Exception):
     """A platform-double call in a run that has no double."""
+
+
+class UnboundImport(Exception):
+    """A library import nothing implements on the run's platform."""
 
 
 @dataclass
@@ -129,28 +152,76 @@ def _double_method(st: RunState, call: str, name: str):
     return fn
 
 
-def implements(name: str) -> Callable:
-    """Register the decorated function as the implementation of ``name``."""
+def implements(name: str, package: str = PACKAGE,
+               neutral: bool = False) -> Callable:
+    """Register the decorated function as the implementation of
+    ``package::name``; ``neutral``: for the tool-neutral library only."""
     def deco(fn):
-        IMPORTS["%s::%s" % (PACKAGE, name)] = fn
+        IMPORTS["%s::%s" % (package, name)] = fn
+        if neutral:
+            NEUTRAL.add("%s::%s" % (package, name))
         return fn
     return deco
 
 
+def is_library(qname: str) -> bool:
+    """Whether import ``qname`` belongs to the pssunit library."""
+    return qname.partition("::")[0] in PACKAGES and "::" in qname
+
+
+def lookup(qname: str) -> Optional[Callable[..., Any]]:
+    """The runner's implementation of import ``qname``: qualified (a lowered
+    model's ``imports[...]["qname"]``), or the bare name lowering writes,
+    taken as ``pssunit_pkg``'s."""
+    if "::" in qname:
+        return IMPORTS.get(qname)
+    return IMPORTS.get("%s::%s" % (PACKAGE, qname))
+
+
 def declared(ctx) -> Dict[str, Any]:
-    """The ``pssunit_pkg`` import functions a translated context declares,
-    by qualified name."""
+    """The library's import functions (``PACKAGES``) a translated context
+    declares, by qualified name."""
     out = {}
     for fn in getattr(ctx, "import_functions", None) or []:
         qname = (fn.metadata or {}).get("qualified_name", fn.name)
-        if qname.startswith(PACKAGE + "::"):
+        if is_library(qname):
             out[qname] = fn
     return out
 
 
 def missing(ctx) -> List[str]:
-    """Declared ``pssunit_pkg`` imports with no implementation, sorted."""
+    """Declared library imports with no implementation here, sorted."""
     return sorted(q for q in declared(ctx) if q not in IMPORTS)
+
+
+def unbound(model, platform=None, impls=()) -> List[str]:
+    """The library imports of lowered ``model`` that nothing implements: not
+    the runner (``IMPORTS``), not a method of ``platform``, not a double
+    (``impls``, by qualified or bare name). Sorted, qualified."""
+    out = []
+    for name, sig in (getattr(model, "imports", None) or {}).items():
+        q = (sig or {}).get("qname") or name
+        if not is_library(q) or q in IMPORTS:
+            continue
+        base = q.rpartition("::")[2]
+        if q in impls or base in impls or callable(
+                getattr(type(platform), base, None)):
+            continue
+        out.append(q)
+    return sorted(out)
+
+
+def check_bound(model, platform=None, impls=()) -> None:
+    """Raise ``UnboundImport`` naming every library import ``unbound``
+    finds: it would otherwise return 0, and a check that does nothing
+    passes."""
+    left = unbound(model, platform, impls)
+    if left:
+        raise UnboundImport(
+            "pssunit library import%s with no implementation on platform %s: "
+            "%s" % ("s" if len(left) > 1 else "",
+                    type(platform).__name__ if platform is not None else "(none)",
+                    ", ".join(left)))
 
 
 def _what(what: str, default: str) -> str:
@@ -183,6 +254,83 @@ _compare("check_lt", "<", lambda a, b: a < b)
 _compare("check_le", "<=", lambda a, b: a <= b)
 _compare("check_gt", ">", lambda a, b: a > b)
 _compare("check_ge", ">=", lambda a, b: a >= b)
+
+
+# ---- typed checks (the pssunit library: _s / _u, ranges, bits) ---------------
+#
+# The host does not see widths: a bc value may arrive as a negative int. An
+# ``_u`` operand is taken mod 2**64, an ``_s`` one sign-extended from bit 63,
+# and a failure shows both forms.
+
+_M64 = (1 << 64) - 1
+
+
+def as_u64(v: int) -> int:
+    return int(v) & _M64
+
+
+def as_s64(v: int) -> int:
+    v = as_u64(v)
+    return v - (1 << 64) if v >> 63 else v
+
+
+def both(v: int) -> str:
+    """``v`` as signed decimal and as unsigned hex: ``-1 (0xffffffffffffffff)``."""
+    return "%d (%#x)" % (as_s64(v), as_u64(v))
+
+
+def _typed_compare(name: str, op: str, test: Callable[[int, int], bool],
+                   conv: Callable[[int], int]) -> None:
+    def impl(st: RunState, a: int, b: int, what: str = "") -> None:
+        a, b = conv(a), conv(b)
+        st.ledger.record(test(a, b), _what(what, "%s: %s %s %s"
+                                           % (name, both(a), op, both(b))))
+    implements(name, neutral=True)(impl)
+
+
+for _sfx, _conv in (("s", as_s64), ("u", as_u64)):
+    for _op, _sym, _test in (("eq", "==", lambda a, b: a == b),
+                             ("ne", "!=", lambda a, b: a != b),
+                             ("lt", "<", lambda a, b: a < b),
+                             ("le", "<=", lambda a, b: a <= b),
+                             ("gt", ">", lambda a, b: a > b),
+                             ("ge", ">=", lambda a, b: a >= b)):
+        _typed_compare("check_%s_%s" % (_op, _sfx), _sym, _test, _conv)
+
+    def _in_range(st: RunState, v: int, lo: int, hi: int, what: str = "",
+                  _c=_conv, _n="check_in_range_" + _sfx) -> None:
+        v, lo, hi = _c(v), _c(lo), _c(hi)
+        st.ledger.record(lo <= v <= hi, _what(what, "%s: %s <= %s <= %s"
+                                              % (_n, both(lo), both(v), both(hi))))
+    implements("check_in_range_" + _sfx, neutral=True)(_in_range)
+del _sfx, _conv, _op, _sym, _test
+
+
+@implements("check_bits", neutral=True)
+def _check_bits(st: RunState, v: int, mask: int, expect: int, what: str = "") -> None:
+    v, mask, expect = as_u64(v), as_u64(mask), as_u64(expect)
+    st.ledger.record((v & mask) == (expect & mask), _what(
+        what, "check_bits: %#x & %#x is %#x, expected %#x"
+        % (v, mask, v & mask, expect & mask)))
+
+
+@implements("check_any_set", neutral=True)
+def _check_any_set(st: RunState, v: int, mask: int, what: str = "") -> None:
+    v, mask = as_u64(v), as_u64(mask)
+    st.ledger.record(v & mask != 0, _what(
+        what, "check_any_set: no bit of %#x is set in %#x" % (mask, v)))
+
+
+@implements("check_none_set", neutral=True)
+def _check_none_set(st: RunState, v: int, mask: int, what: str = "") -> None:
+    v, mask = as_u64(v), as_u64(mask)
+    st.ledger.record(v & mask == 0, _what(
+        what, "check_none_set: %#x & %#x is %#x" % (v, mask, v & mask)))
+
+
+@implements("skip", neutral=True)
+def _skip(st: RunState, reason: str = "") -> None:
+    raise SkipRequested(reason or "skip()")
 
 
 @implements("check_reg")
@@ -261,6 +409,9 @@ def _expect_read(st: RunState, reg: str) -> None:
 
 def _shown(e) -> str:
     op, reg, fld, v = e
+    if isinstance(reg, int):                    # by handle (pssunit_mock_pkg)
+        return "read %#x" % reg if op == "read" else \
+            "write %#x & %#x == %#x" % (reg, fld, v & fld)
     if op == "read":
         return "read %s" % reg
     return "write %s%s == %#x" % (reg, "." + fld if fld else "", v)
@@ -268,6 +419,9 @@ def _shown(e) -> str:
 
 def _matches(d, e, acc) -> bool:
     op, reg, fld, v = e
+    if isinstance(reg, int):                    # by handle: (op, addr, mask, v)
+        return acc["op"] == op and acc["addr"] == reg and (
+            op == "read" or acc["data"] & fld == v & fld)
     if acc["op"] != op or acc["reg"] != reg:
         return False
     if op == "read":
@@ -300,7 +454,7 @@ def _seq(st: RunState, call: str, strict: bool, what: str) -> None:
     elif extra is not None:
         st.ledger.record(False, _what(what, "%s: unexpected access %d (%s %s); "
                                       "accesses: %s" % (call, extra + 1,
-                                      log[extra]["op"], log[extra]["reg"], seen)))
+                                      log[extra]["op"], log[extra]["reg"] or "%#x" % log[extra]["addr"], seen)))
     else:
         st.ledger.record(True, _what(what, call))
 
@@ -339,17 +493,30 @@ _SITE_CALL = {"check_reg": "check_reg", "check_field": "check_field",
               "check_covered": "check_covered"}
 
 
+@implements("check_capture", CAPTURE_PACKAGE, neutral=True)
 @implements("check_capture")
 def _check_capture(st: RunState, cid: int, ok: bool, n: int = 0,
-                   a: int = 0, b: int = 0) -> None:
-    """Record rewritten check ``cid``, whose first ``n`` operands are ``a``,
-    ``b``. A register check is decided here, from the double; the others by
-    the model."""
-    ops = [a, b][:n]
+                   *vals: int) -> None:
+    """Record rewritten check ``cid``, whose first ``n`` operands are
+    ``vals`` (2 of them in the bundled library's form, 4 in pssc's
+    ``pssc_capture_pkg``). A register check, and any check of a library
+    other than the bundled one (``site.qname``), is decided here by the
+    check's implementation; the others by the model."""
+    ops = list(vals[:n])
     site = st.checks.get(cid)
     if site is None:
         st.captured.append((cid, bool(ok), ops))
         st.ledger.record(bool(ok), "check #%d" % cid)
+        return
+    if getattr(site, "qname", None):
+        n_fail = st.ledger.n_fail
+        try:
+            IMPORTS[site.qname](st, *site.strings, *ops, site.what)
+        finally:
+            ok = st.ledger.n_fail == n_fail
+            st.captured.append((cid, ok, ops))
+            if not ok:
+                st.reasons[cid] = st.ledger.failures[-1]
         return
     if site.kind in _SITE_CALL:
         n_fail = st.ledger.n_fail
@@ -370,6 +537,80 @@ def _check_capture(st: RunState, cid: int, ok: bool, n: int = 0,
     st.ledger.record(bool(ok), what)
     if site.stops and not ok:
         raise RequireFailed(what)
+
+
+# ---- the pssunit library's mock (pssunit_mock_pkg) ---------------------------
+#
+# The back door (peekN/pokeN) and the access-log checks, by address handle:
+# the handle's value is the register's address. They need the register fake
+# (``--platform fake``), whose bus log holds the front-door accesses.
+
+def _fake(st: RunState, call: str):
+    d = st.need_double(call)
+    for m in ("back_peek", "back_poke", "bus"):
+        if not hasattr(d, m):
+            raise NoDouble("%s::%s needs the register fake (--platform fake); "
+                           "platform %s is not one" % (MOCK_PACKAGE, call,
+                                                       type(d).__name__))
+    return d
+
+
+def _back_door(n: int) -> None:
+    def peek(st: RunState, h: int) -> int:
+        return _fake(st, "peek%d" % n).back_peek(as_u64(h), n)
+
+    def poke(st: RunState, h: int, mask: int, val: int) -> None:
+        _fake(st, "poke%d" % n).back_poke(as_u64(h), as_u64(mask),
+                                          as_u64(val), n)
+    implements("peek%d" % n, MOCK_PACKAGE, neutral=True)(peek)
+    implements("poke%d" % n, MOCK_PACKAGE, neutral=True)(poke)
+
+
+for _n in (8, 16, 32, 64):
+    _back_door(_n)
+del _n
+
+
+@implements("check_written", MOCK_PACKAGE, neutral=True)
+def _h_check_written(st: RunState, h: int, mask: int, v: int, what: str = "") -> None:
+    addr, mask, v = as_u64(h), as_u64(mask), as_u64(v)
+    writes = [a["data"] for a in _fake(st, "check_written").bus
+              if a["op"] == "write" and a["addr"] == addr]
+    shown = ", ".join("%#x" % d for d in writes) or "never written"
+    st.ledger.record(any(d & mask == v & mask for d in writes), _what(
+        what, "check_written: %#x & %#x == %#x (writes: %s)"
+        % (addr, mask, v & mask, shown)))
+
+
+@implements("check_not_accessed", MOCK_PACKAGE, neutral=True)
+def _h_check_not_accessed(st: RunState, h: int, what: str = "") -> None:
+    addr = as_u64(h)
+    hits = [a["op"] for a in _fake(st, "check_not_accessed").bus
+            if a["addr"] == addr]
+    st.ledger.record(not hits, _what(what, "check_not_accessed: %#x (%d access(es))"
+                                     % (addr, len(hits))))
+
+
+@implements("expect_write", MOCK_PACKAGE, neutral=True)
+def _h_expect_write(st: RunState, h: int, mask: int, v: int) -> None:
+    _fake(st, "expect_write")
+    st.expected.append(("write", as_u64(h), as_u64(mask), as_u64(v)))
+
+
+@implements("expect_read", MOCK_PACKAGE, neutral=True)
+def _h_expect_read(st: RunState, h: int) -> None:
+    _fake(st, "expect_read")
+    st.expected.append(("read", as_u64(h), None, None))
+
+
+@implements("check_seq", MOCK_PACKAGE, neutral=True)
+def _h_check_seq(st: RunState, what: str = "") -> None:
+    _seq(st, "check_seq", False, what)
+
+
+@implements("check_seq_strict", MOCK_PACKAGE, neutral=True)
+def _h_check_seq_strict(st: RunState, what: str = "") -> None:
+    _seq(st, "check_seq_strict", True, what)
 
 
 # ---- the platform double -----------------------------------------------------

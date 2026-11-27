@@ -8,27 +8,27 @@
 // (released) claim holds that address: the copy that programmed channel 0.
 // The word is put back, so the scoreboard's copy check still passes.
 
-class wb_dma_par_xfer_corrupt_plat extends wb_dma_par_xfer_plat;
+class wb_dma_par_xfer_corrupt_imp extends wb_dma_par_xfer_imp;
     longint unsigned dst_addr;      // channel 0's ADR1 (destination) register
     string           dst_stim;      // the action run that programmed it
 
-    function new(wb_dma_c_pkg::wb_dma_c_imp_if imp); super.new(imp); endfunction
+    function new(wb_dma_pss_mem_adapter pss); super.new(pss); endfunction
 
-    virtual task write32(longint unsigned addr, bit [31:0] data);
-        if (addr == dst_addr) dst_stim = stim_id;
+    virtual task write32(addr_handle_t addr, bit [31:0] data);
+        if (addr == dst_addr) dst_stim = pssvm_pkg::pssvm::stim_id();
         super.write32(addr, data);
     endtask
 endclass
 
 class wb_dma_par_xfer_corrupt_seq extends wb_dma_par_xfer_seq;
     `uvm_object_utils(wb_dma_par_xfer_corrupt_seq)
-    wb_dma_par_xfer_corrupt_plat cplat;
+    wb_dma_par_xfer_corrupt_imp cplat;
     bit [31:0]                   bad_addr;
     int                          n_reported;
 
     function new(string name = "wb_dma_par_xfer_corrupt_seq"); super.new(name); endfunction
 
-    virtual function wb_dma_par_xfer_plat new_plat();
+    virtual function wb_dma_par_xfer_imp new_imp();
         wb_dma_c_pkg::wb_dma_regs_c probe = new(pss, 0);
         cplat = new(pss);
         cplat.dst_addr = probe.bank[0].adr1.addr();

@@ -1,20 +1,28 @@
 // ---- two-channel parallel copy, driven by a PSS scenario -------------------
 //
-// pssc-debug (F2.9c): runs the PSS action entry `wb_dma_c::par_xfer_a`
+// pssc-debug (F2.9c): runs the PSS action `wb_dma_c::par_xfer_a`
 // (src/pss/wb_dma_c/actions/par_xfer_a.pss) in the engine behind
 // `+pss_impl=vm`. The engine picks each channel's cfg (addresses,
 // size, interfaces); this sequence only preloads the source windows and
 // remembers what the engine programmed, so the test can check both copies.
 //
-// The call runs on its own zsp_rt_bc_ctxt over the bench's adapter. The env's
-// interrupt pump wakes the model's context, not this one, so a thread here
-// re-runs this call after every interrupt change.
+// pssvm-plan 8d: through the image's typed API (`pssc sv-api`,
+// `wb_dma_c_rt_pkg`): `wb_dma_c_rt::create(vm, imp, base)` makes wb_dma_c the
+// root of the VM the adapter loaded, and each exported action is a task. The
+// env's interrupt pump calls the image's exported `irq()` while the
+// traversal waits.
 
-// The model's platform, recording the last value written to each address.
-class wb_dma_par_xfer_plat extends wb_dma_c_pkg::wb_dma_c_vm_plat #(wb_dma_c_pkg::wb_dma_c_imp_if);
+// The import object: CSR accesses go to the bench's adapter (the running
+// sequence's reg_write/reg_read), RAM accesses through the back door. It
+// records the last value written to each address.
+class wb_dma_par_xfer_imp extends wb_dma_c_rt_pkg::wb_dma_c_imp_base #(uvm_object);
+    wb_dma_pss_mem_adapter pss;
     bit [31:0] last_w[longint unsigned];
 
-    function new(wb_dma_c_pkg::wb_dma_c_imp_if imp); super.new(imp); endfunction
+    function new(wb_dma_pss_mem_adapter pss);
+        super.new("par_xfer_imp");
+        this.pss = pss;
+    endfunction
 
     // pssc-debug (F7.6e3): the data RAMs sit at 0x10000 and up (the memory
     // map, src/pss-env/wb_dma_mem_map.pss), above the register block, so a
@@ -24,7 +32,7 @@ class wb_dma_par_xfer_plat extends wb_dma_c_pkg::wb_dma_c_vm_plat #(wb_dma_c_pkg
     bit [31:0]       ram_w[longint unsigned];
     longint unsigned ram_order[$];
 
-    virtual task write32(longint unsigned addr, bit [31:0] data);
+    virtual task write32(addr_handle_t addr, bit [31:0] data);
         if (addr >= 'h10000) begin
             ram_w[addr] = data;
             ram_order.push_back(addr);
@@ -34,15 +42,15 @@ class wb_dma_par_xfer_plat extends wb_dma_c_pkg::wb_dma_c_vm_plat #(wb_dma_c_pkg
             return;
         end
         last_w[addr] = data;
-        super.write32(addr, data);
+        pss.write32(addr, data);
     endtask
 
-    virtual task read32(longint unsigned addr, output bit [31:0] data);
+    virtual task read32(addr_handle_t addr, output bit [31:0] data);
         if (addr >= 'h10000) begin
             for (int b = 0; b < 4; b++) data[8*b +: 8] = peek_byte(addr + b);
             return;
         end
-        super.read32(addr, data);
+        pss.read32(addr, data);
     endtask
 
     function bit [31:0] last(longint unsigned addr);
@@ -50,30 +58,21 @@ class wb_dma_par_xfer_plat extends wb_dma_c_pkg::wb_dma_c_vm_plat #(wb_dma_c_pkg
     endfunction
 
     // pssc-debug (F7.6d2): pssunit_pkg's back door, mem_poke(addr, data, size)
-    // and mem_peek(addr, size) (size in bytes: 1, 2, 4 or 8), on the bench's
-    // data RAMs. The memory map (src/pss-env/wb_dma_mem_map.pss) puts RAM m0
-    // at 0x10000 and m1 at 0x18000, so address bit 15 picks the RAM; each RAM keeps
-    // the full address (the RTL RAM decodes its low bits). A poke goes to the
-    // DUT's memory and the reference's (`mems[sel]`), like the seq's preload;
-    // a peek reads the DUT's.
+    // (size in bytes: 1, 2, 4 or 8), on the bench's data RAMs. The memory map
+    // (src/pss-env/wb_dma_mem_map.pss) puts RAM m0 at 0x10000 and m1 at
+    // 0x18000, so address bit 15 picks the RAM; each RAM keeps the full
+    // address (the RTL RAM decodes its low bits). A poke goes to the DUT's
+    // memory and the reference's (`mems[sel]`), like the seq's preload.
     wb_dma_mem mems[2][$];
     int        n_poke;      // mem_poke calls served
 
-    virtual task call_import(zsp_rt_bc_pkg::zsp_rt_bc_req req, output longint unsigned ret);
-        string n = req.name;
-        ret = 0;
-        if (n == "mem_poke" && req.args.size() == 3) begin
-            n_poke++;
-            for (int b = 0; b < int'(req.args[2]); b++) begin
-                longint unsigned a = req.args[0] + b;
-                foreach (mems[sel(a)][k])
-                    poke_byte(mems[sel(a)][k], a, req.args[1] >> (8*b));
-            end
-        end else if (n == "mem_peek" && req.args.size() == 2) begin
-            for (int b = 0; b < int'(req.args[1]); b++)
-                ret |= longint'(peek_byte(req.args[0] + b)) << (8*b);
-        end else
-            super.call_import(req, ret);
+    virtual task mem_poke(input bit [63:0] addr, input bit [63:0] data, input int size);
+        n_poke++;
+        for (int b = 0; b < size; b++) begin
+            longint unsigned a = addr + b;
+            foreach (mems[sel(a)][k])
+                poke_byte(mems[sel(a)][k], a, data >> (8*b));
+        end
     endtask
 
     // The RAM an address is in: bit 15 (m0 0x10000.., m1 0x18000..).
@@ -109,21 +108,20 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
 
     function new(string name = "wb_dma_par_xfer_seq"); super.new(name); endfunction
 
-    // The platform the engine's call runs on (a subclass may inject faults).
-    virtual function wb_dma_par_xfer_plat new_plat();
-        wb_dma_par_xfer_plat p = new(pss);
+    // The import object the engine's requests reach (a subclass may inject
+    // faults).
+    virtual function wb_dma_par_xfer_imp new_imp();
+        wb_dma_par_xfer_imp p = new(pss);
         return p;
     endfunction
 
     task body();
-        zsp_rt_bc_pkg::zsp_rt_bc eng = wb_dma_pss_mem_adapter::engine;
-        wb_dma_par_xfer_plat    plat;
-        zsp_rt_bc_pkg::zsp_rt_bc_ctxt c;
-        longint unsigned        args[$];
-        longint unsigned        ret;
+        pssvm_pkg::pssvm_if              vm = wb_dma_pss_mem_adapter::vm;
+        wb_dma_c_rt_pkg::wb_dma_c_exp_if dma;
+        wb_dma_par_xfer_imp              imp;
 
-        if (eng == null)
-            `uvm_fatal("PARXFER", "no PSS engine: run with +pss_impl=vm +pss_img=<image>")
+        if (vm == null)
+            `uvm_fatal("PARXFER", "no PSS VM: run with +pss_impl=vm +pss_img=<image>")
         model.irqc.reset();
         // +PARXFER_CLAIMED: the claimed variant (src/pss-env), whose buffers
         // the engine places and whose sources it fills itself (mem_poke).
@@ -144,35 +142,37 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
             preload(1, 32'h0000_0000, 'h2000 / 4, 16'hBEEF);
         end
 
-        plat = new_plat();
+        imp = new_imp();
         ensure_ref();
         for (int sel = 0; sel < 2; sel++) begin
-            plat.mems[sel].push_back(model.mem(sel));
-            if (ref_model != null) plat.mems[sel].push_back(ref_model.mem(sel));
+            imp.mems[sel].push_back(model.mem(sel));
+            if (ref_model != null) imp.mems[sel].push_back(ref_model.mem(sel));
         end
-        c = new(eng, plat);
-        fork : kick
-            forever begin
-                model.wait_int_change();
-                #1;                 // after the env pump's notify_irq()
-                -> c.notified;
-            end
-        join_none
-        c.call(entry, "", args, ret, ok);
-        disable kick;
-        n_errors = c.n_errors;
-        if (!ok)
-            `uvm_error("PARXFER", $sformatf("%s failed: %s", entry, c.last_error))
+        // The registers at 0 (the bench's map); construction makes no access.
+        dma = wb_dma_c_rt_pkg::wb_dma_c_rt::create(vm, imp, .base(0));
+        if (dma == null)
+            `uvm_fatal("PARXFER", {"wb_dma_c_rt::create: ", vm.error()})
+        wb_dma_pss_mem_adapter::rt = dma;       // the env's pump: dma.irq()
+        // A failure is reported by the VM's listener (uvm_error, id PSSVM).
+        case (entry)
+            "wb_dma_c::par_xfer_a":         dma.par_xfer_a();
+            "wb_dma_c::par_xfer_claimed_a": dma.par_xfer_claimed_a();
+            "wb_dma_c::desc_claimed_a":     dma.desc_claimed_a();
+            "wb_dma_c::par_xfer_infer_a":   dma.par_xfer_infer_a();
+        endcase
+        wb_dma_pss_mem_adapter::rt = null;
+        ok       = vm.status();
+        n_errors = ok ? 0 : 1;
 
         begin
             wb_dma_c_pkg::wb_dma_regs_c probe = new(pss, 0);
             for (int i = 0; i < 2; i++) begin
-                bit [31:0] csr = plat.last(probe.bank[i].csr.addr());
+                bit [31:0] csr = imp.last(probe.bank[i].csr.addr());
                 src_sel[i] = csr[2];
                 dst_sel[i] = csr[1];
-                src[i]     = plat.last(probe.bank[i].adr0.addr());
-                dst[i]     = plat.last(probe.bank[i].adr1.addr());
-                tot[i]     = plat.last(probe.bank[i].sz.addr()) & 'hfff;
+                src[i]     = imp.last(probe.bank[i].adr0.addr());
+                dst[i]     = imp.last(probe.bank[i].adr1.addr());
+                tot[i]     = imp.last(probe.bank[i].sz.addr()) & 'hfff;
                 `uvm_info("PARXFER", $sformatf(
                     "ch%0d: %0d words if%0d:0x%08h -> if%0d:0x%08h",
                     i, tot[i], src_sel[i], src[i], dst_sel[i], dst[i]), UVM_LOW)
@@ -180,46 +180,46 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
         end
         // The claimed variant fills each source word with one mem_poke; an
         // unfilled source would copy as unknown words and still compare equal.
-        if (entry != "wb_dma_c::par_xfer_a" && plat.n_poke != tot[0] + tot[1])
+        if (entry != "wb_dma_c::par_xfer_a" && imp.n_poke != tot[0] + tot[1])
             `uvm_error("PARXFER", $sformatf("%0d mem_poke call(s), expected %0d",
-                                            plat.n_poke, tot[0] + tot[1]))
-        if (entry == "wb_dma_c::desc_claimed_a") check_descs(plat);
+                                            imp.n_poke, tot[0] + tot[1]))
+        if (entry == "wb_dma_c::desc_claimed_a") check_descs(imp);
     endtask
 
     // The descriptor list the engine wrote (+PARXFER_DESC): two descriptors
     // from the first word written, linked by `next`, the last with EOL, every
     // word in the DUT's RAM as written, and none of the list, its two pieces
     // of source and destination, or the channels' copies overlapping another.
-    function void check_descs(wb_dma_par_xfer_plat plat);
+    function void check_descs(wb_dma_par_xfer_imp imp);
         longint unsigned lo[$], hi[$];
         longint unsigned d;
         int              n;
-        if (plat.ram_order.size() == 0) begin
+        if (imp.ram_order.size() == 0) begin
             `uvm_error("PARXFER", "no descriptor written")
             return;
         end
-        foreach (plat.ram_w[a]) begin
+        foreach (imp.ram_w[a]) begin
             bit [31:0] w = model.mem(a[15]).peek(a);
-            if (w !== plat.ram_w[a])
+            if (w !== imp.ram_w[a])
                 `uvm_error("PARXFER", $sformatf("RAM word 0x%0h is 0x%08h, written 0x%08h",
-                                                a, w, plat.ram_w[a]))
+                                                a, w, imp.ram_w[a]))
         end
-        d = plat.ram_order[0];
+        d = imp.ram_order[0];
         while (d != 0 && n < 4) begin
-            bit [31:0] csr = plat.ram_w[d];
+            bit [31:0] csr = imp.ram_w[d];
             int        nw  = csr[11:0];
             lo.push_back(d);                 hi.push_back(d + 16);
-            lo.push_back(plat.ram_w[d + 4]); hi.push_back(plat.ram_w[d + 4] + 4*nw);
-            lo.push_back(plat.ram_w[d + 8]); hi.push_back(plat.ram_w[d + 8] + 4*nw);
+            lo.push_back(imp.ram_w[d + 4]); hi.push_back(imp.ram_w[d + 4] + 4*nw);
+            lo.push_back(imp.ram_w[d + 8]); hi.push_back(imp.ram_w[d + 8] + 4*nw);
             `uvm_info("PARXFER", $sformatf("desc 0x%0h: %0d words 0x%0h -> 0x%0h eol=%0d next=0x%0h",
-                d, nw, plat.ram_w[d + 4], plat.ram_w[d + 8], csr[20], plat.ram_w[d + 12]), UVM_LOW)
+                d, nw, imp.ram_w[d + 4], imp.ram_w[d + 8], csr[20], imp.ram_w[d + 12]), UVM_LOW)
             n++;
             if (csr[20]) break;
-            d = plat.ram_w[d + 12];
+            d = imp.ram_w[d + 12];
         end
-        if (n != 2 || !plat.ram_w[d][20])
+        if (n != 2 || !imp.ram_w[d][20])
             `uvm_error("PARXFER", $sformatf("descriptor list: %0d descriptor(s), last EOL=%0d",
-                                            n, plat.ram_w[d][20]))
+                                            n, imp.ram_w[d][20]))
         // Each descriptor's 16 bytes are one range; each channel's copy adds two.
         for (int i = 0; i < 2; i++) begin
             lo.push_back(src[i]); hi.push_back(src[i] + 4*tot[i]);

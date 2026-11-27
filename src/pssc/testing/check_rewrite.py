@@ -42,6 +42,10 @@ __all__ = ["CheckSite", "CheckTable", "Operand", "CAPTURE", "rewrite"]
 
 PACKAGE = "pssunit_pkg"
 CAPTURE = "check_capture"
+#: the library packages whose checks are captured; and pssc's capture
+#: package, which declares ``check_capture`` when the library does not
+PACKAGES = ("pssunit_pkg", "pssunit_mock_pkg")
+CAPTURE_PACKAGE = "pssc_capture_pkg"
 
 _COMPARE = {"check_eq": "==", "check_ne": "!=", "check_lt": "<",
             "check_le": "<=", "check_gt": ">", "check_ge": ">="}
@@ -90,6 +94,9 @@ class CheckSite:
     what: str = ""                   # the ``what`` (``msg`` for ``fail``) argument
     strings: List[str] = dc.field(default_factory=list)  # reg [, field]
     stops: bool = False              # require / fail end the test
+    #: the check's import, qualified, when the host decides it by calling
+    #: that import (a library other than the bundled one: ``_generic``)
+    qname: Optional[str] = None
 
     @property
     def location(self) -> str:
@@ -135,12 +142,46 @@ def rewrite(ctx) -> CheckTable:
 
 
 def _imports(ctx) -> Dict[str, Any]:
+    """The library's imports by bare name (bc names an import so), and
+    ``check_capture`` from whichever package declares it. Each function
+    carries its qualified name in ``metadata``."""
     out = {}
     for fn in getattr(ctx, "import_functions", None) or []:
         q = (getattr(fn, "metadata", None) or {}).get("qualified_name", "")
-        if q.startswith(PACKAGE + "::"):
-            out[q[len(PACKAGE) + 2:]] = fn
+        pkg, _, name = q.rpartition("::")
+        if pkg in PACKAGES or (pkg == CAPTURE_PACKAGE and name == CAPTURE):
+            out[name] = fn
     return out
+
+
+def _qname(fn) -> str:
+    return (getattr(fn, "metadata", None) or {}).get("qualified_name", "")
+
+
+def _is_string(ann) -> bool:
+    return getattr(ann, "name", None) == "string" or type(ann).__name__ == "DataTypeString"
+
+
+def _generic(fn) -> Optional[Tuple[int, int]]:
+    """For a check of a library other than the bundled one: ``(number of
+    leading string parameters, number of operands)``, or None if ``fn`` is
+    not a check. A check is an import named ``check*`` whose last parameter
+    is ``string what``; its leading string parameters must be given as
+    literals, and the scalar integer ones after them are its operands."""
+    name = getattr(fn, "name", "")
+    params = list(getattr(getattr(fn, "args", None), "args", None) or [])
+    if not name.startswith("check") or name == CAPTURE or not params:
+        return None
+    last = params[-1]
+    if getattr(last, "arg", None) != "what" or not _is_string(last.annotation):
+        return None
+    lead = params[:-1]
+    nstr = 0
+    while nstr < len(lead) and _is_string(lead[nstr].annotation):
+        nstr += 1
+    if not all(isinstance(p.annotation, ir.DataTypeInt) for p in lead[nstr:]):
+        return None
+    return nstr, len(lead) - nstr
 
 
 def _own_functions(t) -> set:
@@ -161,6 +202,13 @@ class _Rewriter:
         self.own: set = set()
         self.seen: set = set()
         self.src = _Sources()
+        #: the bundled library is in use (it declares ``check_capture`` in
+        #: ``pssunit_pkg``): its fixed tables (``CHECKS``) decide what a
+        #: check is; else ``_generic`` does
+        cap = imports.get(CAPTURE)
+        self.bundled = cap is not None and _qname(cap).startswith(PACKAGE + "::")
+        #: how many operands ``check_capture`` carries
+        self.width = max(0, len(cap.args.args) - 3) if cap is not None else 0
 
     # -- walking ---------------------------------------------------------------
 
@@ -257,11 +305,14 @@ class _Rewriter:
         if name in LEADS and name in self.imports and name not in self.own \
                 and DOUBLE in self.imports and not call.keywords:
             return self.lead(name, call, s)
-        if name not in CHECKS or name not in self.imports or name in self.own:
+        if name not in self.imports or name in self.own or call.keywords:
             return [s]
-        if call.keywords:
-            return [s]
-        out = self.lower(name, call, s.loc or call.loc)
+        if self.bundled or name in ("check", "require", "fail"):
+            if name not in CHECKS:
+                return [s]
+            out = self.lower(name, call, s.loc or call.loc)
+        else:
+            out = self.lower_generic(name, call, s.loc or call.loc)
         return [s] if out is None else out
 
     def lead(self, name: str, call, s) -> List[Any]:
@@ -356,8 +407,51 @@ class _Rewriter:
                 loc=loc, func=ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr=fn),
                 args=args))
         vals = [ir.ExprRefLocal(name=v.name) for v in ops]
-        vals += [_const(0)] * (2 - len(vals))
+        vals += [_const(0)] * (self.width - len(vals))
         pre.append(call_(CAPTURE, [_const(cid), ok, _const(len(ops)), *vals]))
+        return pre
+
+    def lower_generic(self, name: str, call, loc) -> Optional[List[Any]]:
+        """A check ``_generic`` recognizes: each operand into a temporary of
+        its parameter's type, then ``check_capture(id, 1, n, ...)``; the host
+        decides the check by calling its import with the operands
+        (``CheckSite.qname``), so signedness and masks are the check's own."""
+        fn = self.imports[name]
+        shape = _generic(fn)
+        if shape is None:
+            return None
+        nstr, nops = shape
+        if nops > self.width:
+            return None
+        args = list(call.args)
+        params = list(fn.args.args)
+        if len(args) < nstr + nops or len(args) > len(params):
+            return None
+        if not all(_is_str(a) for a in args[:nstr]):
+            return None
+        tail = args[len(params) - 1] if len(args) == len(params) else None
+        if tail is not None and not _is_str(tail):
+            return None
+        cid = len(self.table)
+        text, argtexts = self.src.call(loc, name)
+        site = CheckSite(id=cid, kind=name, file=getattr(loc, "file", None),
+                         line=getattr(loc, "line", 0), col=getattr(loc, "pos", 0),
+                         text=text, what=tail.value if tail is not None else "",
+                         strings=[a.value for a in args[:nstr]], qname=_qname(fn))
+        self.table[cid] = site
+        pre, refs = [], []
+        for k in range(nops):
+            i = nstr + k
+            ref = "_pssunit_ck%d_%s" % (cid, "abcd"[k])
+            pre.append(ir.StmtAnnAssign(
+                loc=loc, target=ir.ExprRefLocal(name=ref),
+                annotation=copy.deepcopy(params[i].annotation), value=args[i]))
+            refs.append(ir.ExprRefLocal(name=ref))
+        site.operands = [Operand(*t) for t in argtexts[nstr:nstr + nops]]
+        refs += [_const(0)] * (self.width - nops)
+        pre.append(ir.StmtExpr(loc=loc, expr=ir.ExprCall(
+            loc=loc, func=ir.ExprAttribute(value=ir.TypeExprRefSelf(), attr=CAPTURE),
+            args=[_const(cid), _const(1), _const(nops), *refs])))
         return pre
 
 

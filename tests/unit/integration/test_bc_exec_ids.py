@@ -7,7 +7,7 @@ actions: the requests they issue carry ``x``'s row in the image's EXEC table
 import sys
 from pathlib import Path
 
-from zuspec.be.bc.interp.host import NO_EXECUTOR, HostCall
+from zuspec.be.bc.interp.host import HostCall
 from zuspec.be.bc.interp.vm import VM
 from zuspec.be.bc.model import ZbcModel
 
@@ -62,13 +62,17 @@ def _executors(init: str):
 
 def test_each_sub_components_requests_carry_its_executor():
     paths, reqs = _executors("set_executor(core);")
-    assert paths == ["d0.core", "d1.core"]
+    # the root sets none: an inferred default executor, path "" (pssvm 8e)
+    assert paths == ["d0.core", "d1.core", ""]
     assert reqs == [("w@0x8000", 0), ("w@0x8004", 1)]
 
 
-def test_without_set_executor_requests_carry_none():
+def test_without_set_executor_requests_carry_the_default_executor():
+    """Every model has an executor (owner ruling, 2026-11-26): with none
+    set, one is inferred, and every component runs on it."""
     paths, reqs = _executors("")
-    assert [e for _, e in reqs] == [NO_EXECUTOR, NO_EXECUTOR]
+    assert paths == ["d0.core", "d1.core", ""]
+    assert [e for _, e in reqs] == [2, 2]
 
 
 def _c_executors(init: str, src: str = None):
@@ -102,9 +106,9 @@ def _c_executors(init: str, src: str = None):
 
 def test_the_c_engine_carries_the_same_executor_ids():
     paths, reqs = _c_executors("set_executor(core);")
-    assert paths == ["d0.core", "d1.core"]
+    assert paths == ["d0.core", "d1.core", ""]
     assert reqs == [("w@0x8000", 0), ("w@0x8004", 1)]
-    assert [e for _, e in _c_executors("")[1]] == [NO_EXECUTOR, NO_EXECUTOR]
+    assert [e for _, e in _c_executors("")[1]] == [2, 2]
 
 
 # A template's type argument is kept (F5.4b1): `executor_claim_s<t_s>` and
@@ -275,7 +279,7 @@ def _claims(init: str = "", constraint: str = "", seed: int = 0):
 
 def test_a_claim_takes_the_executor_its_trait_constraint_picks():
     paths, reqs = _claims(constraint="constraint ec.trait.cid == 1;")
-    assert paths == ["e0", "e1", "s.x"]
+    assert paths == ["e0", "e1", "s.x", ""]
     assert reqs[:2] == [(4, "e1"), (4, "e1")]
     # S's context is s: no group there, so the nearest is pss_top's g
     assert reqs[2][1] in ("e0", "e1") and reqs[2][0] == 0x10 + 4 * int(reqs[2][1][1])
@@ -325,7 +329,7 @@ def _group_error_of(src: str, raw: bool = False) -> str:
 
 def test_the_c_engine_assigns_the_same_claims():
     paths, reqs = _c_executors("", _CLAIM % ("", "constraint ec.trait.cid == 1;"))
-    assert paths == ["e0", "e1", "s.x"]
+    assert paths == ["e0", "e1", "s.x", ""]
     assert reqs[:2] == [("w@0x8004", 1), ("w@0x8004", 1)]
     off = int(reqs[2][0][2:], 16) - 0x8010
     assert reqs[2][1] in (0, 1) and off == 4 * reqs[2][1]
@@ -350,8 +354,9 @@ def _query(init: str):
     return [(s.what, s.executor) for s in host.taken]
 
 
-def test_executor_is_null_without_an_executor_and_set_with_one():
-    assert [w for w, _ in _query("")] == ["w@0x8008", "w@0x8000"]
+def test_executor_is_the_default_without_an_executor_and_set_with_one():
+    # with none set, the inferred default: never null (owner ruling, 2026-11-26)
+    assert _query("") == [("w@0x8000", 2), ("w@0x8004", 2)]
     assert _query("set_executor(core);") == [("w@0x8000", 0), ("w@0x8004", 1)]
 
 

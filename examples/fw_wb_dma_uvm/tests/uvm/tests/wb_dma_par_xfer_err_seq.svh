@@ -6,20 +6,20 @@
 // that knows the transaction's stimulus would; the report catcher forwards
 // it to the engine, which names the action in the simulation log.
 
-class wb_dma_par_xfer_err_plat extends wb_dma_par_xfer_plat;
+class wb_dma_par_xfer_err_imp extends wb_dma_par_xfer_imp;
     longint unsigned err_addr;
     static int       n_injected;
     static string    injected_stim;
 
-    function new(wb_dma_c_pkg::wb_dma_c_imp_if imp); super.new(imp); endfunction
+    function new(wb_dma_pss_mem_adapter pss); super.new(pss); endfunction
 
-    virtual task write32(longint unsigned addr, bit [31:0] data);
+    virtual task write32(addr_handle_t addr, bit [31:0] data);
         if (addr == err_addr && n_injected == 0) begin
             n_injected++;
-            injected_stim = stim_id;
+            injected_stim = pssvm_pkg::pssvm::stim_id();
             `uvm_error("PARXFER_ERR", $sformatf(
                 "injected: write 0x%08h to 0x%0h rejected pss#%s",
-                data, addr, stim_id))
+                data, addr, injected_stim))
         end
         super.write32(addr, data);
     endtask
@@ -30,8 +30,8 @@ class wb_dma_par_xfer_err_seq extends wb_dma_par_xfer_seq;
 
     function new(string name = "wb_dma_par_xfer_err_seq"); super.new(name); endfunction
 
-    virtual function wb_dma_par_xfer_plat new_plat();
-        wb_dma_par_xfer_err_plat     p = new(pss);
+    virtual function wb_dma_par_xfer_imp new_imp();
+        wb_dma_par_xfer_err_imp     p = new(pss);
         wb_dma_c_pkg::wb_dma_regs_c probe = new(pss, 0);
         p.err_addr = probe.bank[1].csr.addr();
         return p;

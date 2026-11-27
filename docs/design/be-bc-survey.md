@@ -1,5 +1,8 @@
 # zuspec-be-bc: what it supports (survey, 2026-11-24)
 
+> **Archived working note.** A survey of be-bc as it stood on 2026-11-24; the
+> code and be-bc's `docs/spec/` are the authority where they disagree.
+
 Scope: `packages/zuspec-be-bc` (src `src/zuspec/be/bc/`, specs `docs/spec/`,
 tests `tests/`), plus its native peer `packages/zuspec-rt-eng` where the
 question is "which engine runs what". Paths below are relative to

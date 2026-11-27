@@ -97,16 +97,18 @@ times (``tests/unit/test_sv_vm_target.py``).
 Building with Verilator
 -----------------------
 
-``pssc sv-pssvm-path`` prints the directory of the runtime (``pssvm_pkg.sv``
-and the ``.svh`` files ``zsp_rt_bc_pkg`` includes: put it on ``+incdir``);
+``pssc sv-pssvm-path`` prints the directory of ``pssvm_pkg.sv``, and
+``--rt-bc-incdir`` that of the ``.svh`` files ``zsp_rt_bc_pkg`` includes
+(put it on ``+incdir``);
 ``--rt-bc py`` prints pyvm's ``zsp_rt_bc_pkg.sv``, and ``--py`` the
 ``PYTHONPATH`` the engine's Python side needs. Compile them before the
 generated package, with pyhdl-if's ``pyhdl_if.sv`` and its library:
 
 .. code-block:: text
 
-   $ D=$(pssc sv-pssvm-path); P=$(pssc sv-pssvm-path --rt-bc py)
-   $ verilator --binary --timing +incdir+<pyhdl-if share>/dpi +incdir+$D -Igen \
+   $ D=$(pssc sv-pssvm-path); I=$(pssc sv-pssvm-path --rt-bc-incdir)
+   $ P=$(pssc sv-pssvm-path --rt-bc py)
+   $ verilator --binary --timing +incdir+<pyhdl-if share>/dpi +incdir+$I -Igen \
        -LDFLAGS -L<pyhdl-if lib dir> -LDFLAGS -lpyhdl_if \
        -LDFLAGS -Wl,--export-dynamic \
        -MAKEFLAGS LDFLAGS=-Wl,--no-as-needed,-L<pyhdl-if lib dir>,-lpyhdl_if \
@@ -141,9 +143,9 @@ needed, and the testbench does not change:
 
 .. code-block:: text
 
-   $ D=$(pssc sv-pssvm-path); C=$(pssc sv-pssvm-path --rt-bc c)
-   $ L=$(pssc sv-pssvm-path --lib)
-   $ verilator --binary --timing +incdir+$D $C $D/pssvm_pkg.sv \
+   $ D=$(pssc sv-pssvm-path); I=$(pssc sv-pssvm-path --rt-bc-incdir)
+   $ C=$(pssc sv-pssvm-path --rt-bc c); L=$(pssc sv-pssvm-path --lib)
+   $ verilator --binary --timing +incdir+$I $C $D/pssvm_pkg.sv \
        gen/pssc_reg_pkg.sv gen/wb_dma_c_pkg.sv tb.sv \
        -LDFLAGS $L -LDFLAGS -Wl,-rpath,$(dirname $L)
    $ obj_dir/Vtb +img=wb_api.zbc        # PYTHONPATH not needed
@@ -581,9 +583,10 @@ parameters (``export A(bit[8] mode);``) takes one argument per parameter,
 which fixes that field; the other fields are solved around it, and with no
 arguments the parameters are randomized like any random field. Both the
 Python and the C engine take action arguments. A testbench of its own can
-call an action with typed arguments instead: ``pssc sv-entries x.zbc -o
-x_entries.sv`` writes a package with a task per action entry, e.g.
-``pss_top_X(ctxt, 8'd5, ok)`` for ``export X(bit[8] mode);`` in ``pss_top``.
+call an action with typed arguments instead: ``pssc sv-api x.zbc -o
+x_rt_pkg.sv`` writes a package with a task per exported action, e.g.
+``top.X(8'd5)`` for ``export X(bit[8] mode);`` in ``pss_top``
+(``top = pss_top_rt::create(pssvm::load("x.zbc"), imp)``; pyvm only).
 A simulation is one PSS run: the actions it calls share one component tree,
 the tree's ``exec run_start`` blocks run before the first action, and its
 ``exec run_end`` blocks run when the bench calls the reserved entry

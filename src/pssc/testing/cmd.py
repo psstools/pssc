@@ -469,6 +469,8 @@ def collect_image(path: str, ids: Sequence[str] = (),
 
 def _cmd_test(args: argparse.Namespace) -> int:
     from . import sim_platform
+    _sources.set_library(_sources.declared_library(
+        getattr(args, "pssunit_lib", None)))
     if sim_platform.is_sim(getattr(args, "platform", None)):
         return sim_platform.run(args)
     tags = getattr(args, "tags", None) or ()

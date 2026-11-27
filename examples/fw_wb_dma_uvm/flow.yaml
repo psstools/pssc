@@ -113,13 +113,14 @@ package:
         wb:  []
         rtl: ["+1364-2001ext+v", "--no-assert"]
     # pssc-debug: the model package each build compiles (`native`: the one
-    # built for pssc's C engine, no pyhdl-if).
+    # built for pssc's C engine, no pyhdl-if), followed by the image's typed
+    # API (pssvm-plan 8d; src/pss/flow.yaml `op-model-rt-api`).
     pss_model_sv:
       type: map
       value:
-        opt: pss.op-model-sv
-        dbg: pss.op-model-sv
-        native: pss.op-model-sv-native
+        opt: pss.op-model-rt-api
+        dbg: pss.op-model-rt-api
+        native: pss.op-model-rt-api-native
   uses: uvm-dv-project
 
   # IVPM-generated map (name -> flow file, rooted at packages/) resolves the

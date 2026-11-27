@@ -48,10 +48,12 @@ def _norm(path) -> str:
     return os.path.realpath(str(path))
 
 
-def exempt_files(items) -> Set[str]:
+def exempt_files(items, paths: Sequence = ()) -> Set[str]:
     """The files whose refusals do not count: every file that declares a
-    test, and the ``pssunit_pkg`` sources."""
+    test, and the pssunit library's (``sources.is_library_file``: bundled,
+    ``--pssunit-lib`` or given as source)."""
     out = {_norm(p) for p in _sources.pssunit_sources()}
+    out.update(_norm(p) for p in paths if _sources.is_library_file(p))
     for it in items:
         f = getattr(getattr(it, "loc", None), "file", None)
         if f:
@@ -73,7 +75,9 @@ def device_roots(ctx, roots: Iterable[str], items,
     from zuspec.ir.core.data_type import DataTypeComponent
 
     tm = getattr(ctx, "type_map", {}) or {}
-    pkg = {_norm(p) for p in _sources.pssunit_sources()}
+    def lib(dt) -> bool:
+        f = _decl_file(dt)
+        return f is not None and _sources.is_library_file(f)
     fixtures = {it.comp for it in items if getattr(it, "is_fixture", False)}
     names = {id(dt): n for n, dt in tm.items()}
 
@@ -85,7 +89,7 @@ def device_roots(ctx, roots: Iterable[str], items,
 
     def test_side(name, dt) -> bool:
         return (_decl_file(dt) in exempt or name in fixtures
-                or any(_decl_file(t) in pkg for t in fields(dt)))
+                or any(lib(t) for t in fields(dt)))
 
     out: List[str] = []
     seen: Set[int] = set()
@@ -95,7 +99,7 @@ def device_roots(ctx, roots: Iterable[str], items,
             return
         seen.add(id(dt))
         name = names.get(id(dt), getattr(dt, "name", ""))
-        if _decl_file(dt) in pkg:
+        if lib(dt):
             return
         if not test_side(name, dt):
             out.append(name)
@@ -133,7 +137,7 @@ def check(specs: Sequence[str], roots: Iterable[str], items,
     if not targets:
         return
     paths = [str(p) for p in _sources.all_sources(specs)]
-    exempt = exempt_files(items)
+    exempt = exempt_files(items, paths)
     probe = ctx if ctx is not None else driver.translate(paths)
     devices = device_roots(probe, roots, items, exempt)
     key = (tuple(targets), tuple(devices),

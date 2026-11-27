@@ -137,7 +137,7 @@ def test_verilator_lint(outs, tmp_path):
     (tmp_path / "tb.sv").write_text(TB)
     r = subprocess.run(
         [VERILATOR, "--lint-only", "--timing", "-Wno-fatal", f"-I{vm}",
-         f"+incdir+{cli.sv_pssvm_dir()}", str(vm / "pssc_reg_pkg.sv"),
+         f"+incdir+{cli.sv_rt_bc_dir()}", str(vm / "pssc_reg_pkg.sv"),
          str(cli.sv_rt_bc_pkg("c")), str(cli.sv_pssvm_dir() / cli.SV_PSSVM_PKG),
          str(vm / "wb_dma_c_pkg.sv"), str(tmp_path / "tb.sv"),
          "--top-module", "tb"],
@@ -252,7 +252,7 @@ def _build_sim(tmp_path, pkg_dir, tb):
          "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
          # pyhdl-if ahead of the model's archive, so its DPI exports link
          "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
-         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{d}", str(cli.sv_rt_bc_pkg("py")),
+         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{cli.sv_rt_bc_dir()}", str(cli.sv_rt_bc_pkg("py")),
          str(d / "pssvm_pkg.sv"),
          str(pkg_dir / "pssc_reg_pkg.sv"), str(pkg_dir / "wb_dma_c_pkg.sv"),
          "tb.sv", "--top-module", "tb"],

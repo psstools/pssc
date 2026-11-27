@@ -16,6 +16,8 @@ import warnings
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from zuspec.be.bc import session as _session
+
+from pssc.targets.ir_walk import NON_CHILD_FIELDS
 from zuspec.be.bc.session import Session as _Session
 
 
@@ -472,8 +474,7 @@ def _escaped_claims(adt, claims) -> Dict[str, object]:
                     "zuspec.ir"):
                 yield o
                 stack.extend(v for k, v in vars(o).items()
-                             if k not in ("loc", "provenance", "ir_type",
-                                          "annotation"))
+                             if k not in NON_CHILD_FIELDS and k != "ir_type")
 
     def path(e):
         # self.a.b -> "a.b"; None for anything else
@@ -588,7 +589,7 @@ def _refuse_alloc_modes(ctx, claims: List[Dict]) -> None:
                 "allocation (SHARED, OVERLAP, SAME_ADDRESS) is not supported "
                 "yet, claims are allocated EXCLUSIVE" % where, loc=loc)
         for k, v in vars(node).items():
-            if k not in ("loc", "provenance", "doc", "doc_trailing"):
+            if k not in NON_CHILD_FIELDS:
                 walk(v, where, loc, seen)
 
     for qname, t in tm.items():

@@ -1,5 +1,9 @@
 # be-bc's simulation interface: review (2026-11-24)
 
+> **Archived working note.** The review the accepted design
+> (`pssvm-in-practice.md`) builds on; it describes the tree of 2026-11-24, and
+> that design and the code supersede it.
+
 Question: how far is be-bc's SystemVerilog interface from a generic one, of
 the shape
 

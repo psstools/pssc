@@ -2,7 +2,8 @@
 
 Every IR node carries some fields that describe it rather than being part of
 it: where it came from (``loc``, ``provenance``), its prose (``doc``,
-``doc_trailing``) and its source annotations (``annotations``, LRM 7.13).
+``doc_trailing``), its source annotations (``annotations``, LRM 7.13) and
+its stable identity (``anchor``, set by ir-core's ``assign_anchors``).
 A walk that looks for calls, writes or subscripts must not descend into
 them: ``provenance.source_nodes`` holds real IR nodes from *other* bodies,
 and an annotation's values are not code.
@@ -29,7 +30,7 @@ from typing import Any, Iterator, Tuple
 
 #: Base fields that describe a node and are not its children.
 NON_CHILD_FIELDS = frozenset(
-    ("loc", "doc", "doc_trailing", "provenance", "annotations"))
+    ("loc", "doc", "doc_trailing", "provenance", "annotations", "anchor"))
 
 
 def child_fields(node) -> Iterator[Tuple[str, Any]]:

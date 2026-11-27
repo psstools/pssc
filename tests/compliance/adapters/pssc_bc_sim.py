@@ -64,7 +64,7 @@ def verilator() -> Optional[str]:
 def _bench_args(d: Path, lib: Path) -> List[str]:
     from pssc import cli
     return ["--binary", "--timing", "--timescale", "1ns/1ns", "-Wno-fatal",
-            "-o", "simv", "--Mdir", "obj", f"+incdir+{d}",
+            "-o", "simv", "--Mdir", "obj", f"+incdir+{cli.sv_rt_bc_dir()}",
             str(cli.sv_rt_bc_pkg("c")), str(d / "pssvm_pkg.sv"),
             str(d / "tb" / "pssvm_tb_pkg.sv"), str(d / "tb" / "pssvm_tb.sv"),
             "-LDFLAGS", str(lib), "-LDFLAGS", f"-Wl,-rpath,{lib.parent}",

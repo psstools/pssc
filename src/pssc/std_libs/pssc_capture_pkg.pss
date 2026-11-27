@@ -1,0 +1,14 @@
+// pssc's check-capture plumbing (pssc.testing.check_rewrite), added after a
+// pssunit library given with --pssunit-lib. A tool-neutral library does not
+// declare it; the bundled pssunit_pkg declares its own 2-operand form.
+package pssc_capture_pkg {
+    /**
+     * Not for tests to call. pssc rewrites each check into temporaries and
+     * one call of this: `id` names the check's site in the model's check
+     * table, `ok` is its outcome where the model decides it, and `a`..`d`
+     * are its first `n` (0-4) captured operands.
+     */
+    function void check_capture(int[32] id, bool ok, int[32] n,
+                                int[64] a, int[64] b, int[64] c, int[64] d);
+    import target function check_capture;
+}

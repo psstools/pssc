@@ -1,6 +1,6 @@
-"""The generic simulation bench shipped with be-bc (F1.18b).
+"""The generic simulation bench (F1.18b).
 
-be-bc's `share/sv/tb` (memory, register file, output channel over
+pssc's `share/sv/tb` (memory, register file, output channel over
 pssvm_pkg) is built under Verilator on both engines -- the C engine over
 DPI-C and pyvm over pyhdl-if -- and runs a small image end to end: memory
 and register accesses, a register reset value, a memory file and an import
@@ -167,7 +167,7 @@ def _tb_files():
 def _rt_bc(impl):
     """What compiles zsp_rt_bc_pkg's `impl` variant: the include directory
     and the package; the variant chooses the engine, the bench is the same."""
-    return [f"+incdir+{cli.sv_pssvm_dir()}", str(cli.sv_rt_bc_pkg(impl))]
+    return [f"+incdir+{cli.sv_rt_bc_dir()}", str(cli.sv_rt_bc_pkg(impl))]
 
 
 def _verilate(tmp_path, args, top="pssvm_tb", mdir="obj", timescale="1ns/1ns"):
@@ -403,64 +403,63 @@ def _check_args(tmp_path, dpi):
         assert int(m) == mode and lo <= int(v) <= hi, out
 
 
-# A bench top calling the exported action through its generated task
-# (`pssc sv-entries`, F2.3b) instead of +pssvm_entry/+pssvm_args.
-ENTRIES_TB = """\
+# A bench top calling the exported action through its typed task (`pssc
+# sv-api`, F2.3b; pssvm-plan 8c) instead of +pssvm_entry/+pssvm_args.
+API_TB = """\
 `timescale 1ns/1ns
-module entries_tb;
+module api_tb;
   import zsp_rt_bc_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_tb_pkg::*;
-  import act_entries_pkg::*;
+  import pssc_reg_pkg::*;
+  import act_rt_pkg::*;
+  class imp_t extends pss_top_imp_base;
+  endclass
   initial begin : run
-    zsp_rt_bc  eng;
-    pssvm_tb_out  out;
-    pssvm_tb_plat plat;
-    zsp_rt_bc_ctxt    ctxt;
-    string        img;
-    int           mode;
-    bit           ok;
-    out  = new;
-    plat = new(out);
+    pssvm_if       vm;
+    pss_top_exp_if top;
+    imp_t          imp = new;
+    string         img;
+    int            mode;
     void'($value$plusargs("img=%s", img));
     void'($value$plusargs("mode=%d", mode));
-    eng = zsp_rt_bc::load(img);
-    ctxt = new(eng, plat);
-    pss_top_X(ctxt, 8'(mode), ok);
-    $display("ENTRIES-TB: %s", ok ? "PASS" : "FAIL");
-    out.close();
+    vm = pssvm::load(img);
+    top = pss_top_rt::create(vm, imp);
+    top.X(8'(mode));
+    $display("API-TB: %s", vm.status() ? "PASS" : "FAIL");
     $finish;
   end
 endmodule
 """
 
 
-def _check_entries(tmp_path, dpi):
-    """The generated task ``pss_top_X(ctxt, mode, ok)`` runs the exported
-    action with ``mode`` fixed, as ``+pssvm_args`` does (F2.3b)."""
-    pkg = tmp_path / "act_entries_pkg.sv"
-    r = subprocess.run(
-        [sys.executable, "-m", "pssc", "sv-entries", str(tmp_path / "act.zbc"),
-         "--package", "act_entries_pkg", "-o", str(pkg)],
-        capture_output=True, text=True, env=_env())
-    assert r.returncode == 0, r.stderr
-    assert "task automatic pss_top_X(zsp_rt_bc_ctxt ctxt, input bit [7:0] mode, " \
-           "output bit ok);" in pkg.read_text()
-    top = tmp_path / "entries_tb.sv"
-    top.write_text(ENTRIES_TB)
-    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(pkg), str(top)],
-                                       top="entries_tb", mdir="obj_entries")
-    env = _env()
-    if dpi:
-        env.pop("PYTHONPATH")
+def _check_sv_api(tmp_path):
+    """The typed task ``X(mode)`` of the package ``pssc sv-api`` writes runs
+    the exported action with ``mode`` fixed, as ``+pssvm_args`` does
+    (F2.3b). pyvm only: the C engine does not serve the handle calls
+    ``pssvm_if`` makes (pssvm-plan step 6)."""
+    d = tmp_path / "api"
+    d.mkdir()
+    (d / "act.pss").write_text(ACT_PSS)
+    img, pkg = d / "act.zbc", d / "act_rt_pkg.sv"
+    for argv in (["build", "--api", "--image", str(img), "--root", "pss_top",
+                  str(d / "act.pss")],
+                 ["sv-api", str(img), "--package", "act_rt_pkg", "-o", str(pkg)]):
+        r = subprocess.run([sys.executable, "-m", "pssc", *argv],
+                           capture_output=True, text=True, env=_env())
+        assert r.returncode == 0, r.stdout + r.stderr
+    assert "pure virtual task X(input bit [7:0] mode);" in pkg.read_text()
+    top = tmp_path / "api_tb.sv"
+    top.write_text(API_TB)
+    _build_hif(tmp_path, tb=[str(cli.sv_pssvm_dir() / "pssc_reg_pkg.sv"),
+                             str(pkg), str(top)],
+               top="api_tb", mdir="obj_api")
     for mode, lo, hi in ((0, 100, 110), (5, 1, 10)):
         r = subprocess.run(
-            [str(tmp_path / "obj_entries" / "simv"), f"+img={tmp_path / 'act.zbc'}",
-             f"+mode={mode}"],
-            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+            [str(tmp_path / "obj_api" / "simv"), f"+img={img}", f"+mode={mode}"],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
         out = r.stdout
         assert r.returncode == 0, out + r.stderr
-        assert "ENTRIES-TB: PASS" in out, out
+        assert "API-TB: PASS" in out, out
         (m, v), = re.findall(r"act X mode=(-?\d+) val=(\d+)", out)
         assert int(m) == mode and lo <= int(v) <= hi, out
 
@@ -576,7 +575,6 @@ def test_sim_tb_dpi_native(tmp_path):
     _check_seeds(tmp_path, dpi=True)
     _check_cov(tmp_path)
     _check_args(tmp_path, dpi=True)
-    _check_entries(tmp_path, dpi=True)
 
 
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
@@ -594,7 +592,7 @@ def test_sim_tb_pyvm(tmp_path):
     _check_seeds(tmp_path, dpi=False)
     _check_cov(tmp_path)
     _check_args(tmp_path, dpi=False)
-    _check_entries(tmp_path, dpi=False)
+    _check_sv_api(tmp_path)
 
 
 PFZ_PSS = """\
@@ -955,7 +953,7 @@ def _route(tmp_path, dpi):
     (tmp_path / "r.pss").write_text(ROUTE_PSS)
     model = bc_session.lower(driver.translate([str(tmp_path / "r.pss")]), "pss_top",
                              debug=True)
-    assert [e["path"] for e in model.executors] == ["d0.core", "d1.core"]
+    assert [e["path"] for e in model.executors] == ["d0.core", "d1.core", ""]   # "": the inferred default
     img = tmp_path / "r.zbc"
     img.write_bytes(model.to_bytes())
     top = tmp_path / "route_tb.sv"
@@ -992,6 +990,110 @@ def test_sim_routes_accesses_by_executor_pyvm(tmp_path):
 def test_sim_routes_accesses_by_executor_dpi_native(tmp_path):
     """The C engine (one request outstanding) routes the same way."""
     _route(tmp_path, dpi=True)
+
+
+# An executor multitasks (owner ruling, 2026-11-26): only its memory
+# accesses are ordered. One branch waits in a blocking import until the
+# other, on the same executor, writes the "go" register. Calibrated: the
+# loop used to serve every request of an executor one at a time, imports
+# included, and this deadlocked (the write queued behind the wait).
+MT_PSS = """\
+import std_pkg::*;
+import addr_reg_pkg::*;
+import executor_pkg::*;
+import target function void wait_irq();
+component core_c : executor_c<> { }
+component pss_top {
+    transparent_addr_space_c<> sys_mem;
+    core_c core;
+    addr_handle_t ram;
+    exec init_down {
+        transparent_addr_region_s<> r;
+        r.size = 0x1000;
+        r.addr = 0x8000;
+        ram = sys_mem.add_region(r);
+        set_executor(core);
+    }
+    action Wait { exec body { wait_irq(); message(NONE, "irq seen"); } }
+    action Go {
+        exec body {
+            write32(make_handle_from_handle(comp.ram, 0), 1);
+            write32(make_handle_from_handle(comp.ram, 4), 2);
+        }
+    }
+    action T { activity { parallel { do Wait; do Go; } } }
+}
+"""
+
+MT_TB = """\
+`timescale 1ns/1ns
+module mt_tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  class mt_plat extends zsp_rt_bc_platform_if;
+    zsp_rt_bc eng;
+    event     go;
+    virtual task access(zsp_rt_bc_req req, output longint unsigned rdata);
+      rdata = 0;
+      #5;
+      $display("MT-ACCESS %s %0h @%0t", eng.exec_path(req.executor), req.addr, $time);
+      if (req.addr == 'h8004) ->go;
+    endtask
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
+      ret = 0;
+      $display("MT-WAIT %s @%0t", eng.exec_path(req.executor), $time);
+      @(go);
+      $display("MT-IRQ @%0t", $time);
+    endtask
+  endclass
+  initial begin : run
+    zsp_rt_bc        eng;
+    mt_plat          plat;
+    zsp_rt_bc_ctxt   ctxt;
+    string           img;
+    longint unsigned none[$];
+    longint unsigned ret;
+    bit              ok;
+    void'($value$plusargs("img=%s", img));
+    eng  = zsp_rt_bc::load(img);
+    plat = new;
+    plat.eng = eng;
+    ctxt = new(eng, plat);
+    fork
+      ctxt.call("pss_top::T", "", none, ret, ok);
+      #100000 $display("MT-TIMEOUT");
+    join_any
+    $display("PSSVM-TEST: %s T", ok ? "PASS" : "FAIL");
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_executor_multitasks_imports_unordered_pyvm(tmp_path):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "mt.pss").write_text(MT_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "mt.pss")]), "pss_top",
+                             debug=True)
+    img = tmp_path / "mt.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "mt_tb.sv"
+    top.write_text(MT_TB)
+    _build_hif(tmp_path, tb=[str(top)], top="mt_tb", mdir="obj_mt")
+    r = subprocess.run([str(tmp_path / "obj_mt" / "simv"), f"+img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                       env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "MT-TIMEOUT" not in out and "PSSVM-TEST: PASS T" in out, out
+    # the wait and both writes are on the one executor, and the writes ran
+    # while the wait was outstanding
+    assert "MT-WAIT core @0" in out, out
+    assert re.findall(r"MT-ACCESS core (\w+)", out) == ["8000", "8004"], out
+    assert "MT-IRQ @10" in out and "irq seen" in out, out
 
 
 # F5.5c: a bench puts a value on a host-fed channel; the action waiting in

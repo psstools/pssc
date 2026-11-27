@@ -173,17 +173,34 @@ fragment:
     with:
       base: ../pss-env
       type: pssSource
-      include: [wb_dma_mem_map.pss, wb_dma_claimed_xfer.pss, wb_dma_infer_xfer.pss]
+      include: [wb_dma_mem_map.pss, wb_dma_claimed_xfer.pss, wb_dma_infer_xfer.pss, wb_dma_irq.pss]
 
   # pssc-debug: the pyvm image of the same model (`pssc build --api --image`),
   # for the `+pss_impl=vm` cells (`dfm run uvm.tests-vm`). Its output is the
-  # SimRunArgs `+pss_impl=vm +pss_img=<rundir>/wb_dma_c.zbc`.
+  # SimRunArgs `+pss_impl=vm +pss_img=<rundir>/wb_dma_c.zbc`. The par_xfer
+  # actions are exported: the bench runs them through `op-model-rt-api`.
   - root: op-model-vm-img
     shell: pytask
     run: pssvm_gen.PssvmImage
     needs: [reg-model-pss, src, mem-map]
     with:
       root: { type: str, value: wb_dma_c }
+      exports:
+        type: list
+        value: [wb_dma_c::par_xfer_a, wb_dma_c::par_xfer_claimed_a,
+                wb_dma_c::desc_claimed_a, wb_dma_c::par_xfer_infer_a]
+
+  # pssc-debug (pssvm-plan 8d): the model package (op-model-sv) followed by the
+  # image's typed SV API, `pssc sv-api` on the pyvm image: wb_dma_c_rt_pkg.sv
+  # (`wb_dma_c_rt::create(vm, imp, base)`, a task per exported action, `irq()`
+  # from ../pss-env/wb_dma_irq.pss). What every build compiles (`native`: the
+  # one below); only the pyvm cells create a root with it.
+  - root: op-model-rt-api
+    shell: pytask
+    run: pssvm_gen.SvApi
+    needs: [op-model-sv, op-model-vm-img]
+    with:
+      package_name: { type: str, value: wb_dma_c_rt_pkg }
 
   # pssc-debug: the same package for the `native` build (pssc's C engine over
   # DPI-C: the C engine's `zsp_rt_bc_pkg.sv` variant, the engine library
@@ -207,6 +224,14 @@ fragment:
     with:
       root: { type: str, value: wb_dma_c }
       impl: { type: str, value: native }
+
+  # pssc-debug (pssvm-plan 8d): op-model-rt-api for the `native` build.
+  - root: op-model-rt-api-native
+    shell: pytask
+    run: pssvm_gen.SvApi
+    needs: [op-model-sv-native, op-model-vm-img]
+    with:
+      package_name: { type: str, value: wb_dma_c_rt_pkg }
 
   # ---- The C firmware driver ----------------------------------------------
   # The same model, projected to C for a bare-metal target: one struct per

@@ -176,10 +176,16 @@ def _build_root(coll, root: str, generation: int, sources: bool, api: bool):
     functions = [it.decl for it in items if it.kind == "function"]
     if api:
         functions = ["*"] + functions
+    # the exported global functions (LRM 20.4.2) are API: each an entry
+    glob = exported_functions(coll.ctx)
+    functions += [f for f in glob if f not in functions]
     image = runner._build_image(coll.ctx, root, functions, debug=True)
     if image.error is not None:
         raise image.error
     model = image.model
+    for f in glob:
+        if f in model.entries:
+            model.entries[f].exported = True
     model.generation = generation
     if not sources:
         model.sources = {}
@@ -207,6 +213,18 @@ def _build_root(coll, root: str, generation: int, sources: bool, api: bool):
     model.meta[PYVM] = _pyvm_doc(model, items, fields)
     model.meta[NATIVE] = _native_doc(model, items, session, setup, teardown)
     return model
+
+
+def exported_functions(ctx) -> List[str]:
+    """The qualified names of the package-scope functions an `export target
+    function f;` at package scope exports (LRM 20.4.2), in source order. A
+    component function cannot be exported yet (owner ruling, 2026-11-26):
+    an export written in a component body is not one of these."""
+    out: List[str] = []
+    for x in getattr(ctx, "exports", None) or ():
+        if x.scope is None and x.function not in out:
+            out.append(x.function)
+    return out
 
 
 def mark_exports(ctx, models: Dict[str, Any], specs: List[str]):

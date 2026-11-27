@@ -65,7 +65,13 @@ class wb_dma_env extends uvm_env;
         if (model == null || pss == null) return;
         forever begin
             model.wait_int_change();
-            pss.dma.notify_irq();
+            // pssc-debug (pssvm-plan 8d): with the image's typed API up,
+            // its exported interrupt entry (it calls notify_irq() in the
+            // root, and wakes the traversal waiting on a channel).
+            if (wb_dma_pss_mem_adapter::rt != null)
+                wb_dma_pss_mem_adapter::rt.irq();
+            else
+                pss.dma.notify_irq();
         end
     endtask
 

@@ -40,15 +40,15 @@ class wb_dma_par_xfer_err_test extends wb_dma_par_xfer_test;
     function void check_phase(uvm_phase phase);
         zsp_rt_bc_pkg::zsp_rt_bc eng = wb_dma_pss_mem_adapter::engine;
         super.check_phase(phase);
-        if (wb_dma_par_xfer_err_plat::n_injected != 1 || expect_err.n_caught != 1)
+        if (wb_dma_par_xfer_err_imp::n_injected != 1 || expect_err.n_caught != 1)
             `uvm_error("PARXFER_ERR_T", $sformatf("injected %0d error(s), caught %0d",
-                wb_dma_par_xfer_err_plat::n_injected, expect_err.n_caught))
+                wb_dma_par_xfer_err_imp::n_injected, expect_err.n_caught))
         else if (eng == null || eng.bench_failed() != 1)
             `uvm_error("PARXFER_ERR_T", $sformatf("the PSS engine took %0d bench error(s), not 1",
                 eng == null ? 0 : eng.bench_failed()))
         else
             `uvm_info("PARXFER_ERR_T", $sformatf(
                 "the engine took the bench error raised in pss#%s",
-                wb_dma_par_xfer_err_plat::injected_stim), UVM_LOW)
+                wb_dma_par_xfer_err_imp::injected_stim), UVM_LOW)
     endfunction
 endclass

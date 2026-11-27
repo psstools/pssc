@@ -44,8 +44,12 @@ def test_every_declared_import_has_an_implementation(ctx):
 
 
 def test_every_implementation_is_declared(ctx):
-    """A stale entry is a name a test can no longer call."""
-    assert sorted(set(IMPORTS) - set(declared(ctx))) == []
+    """A stale entry is a name a test can no longer call. The tool-neutral
+    library's entries (``NEUTRAL``) are declared in the pssunit repo, and
+    held by ``integration/test_pssunit_library.py``."""
+    from pssc.testing.imports import NEUTRAL
+    assert sorted(set(IMPORTS) - set(declared(ctx)) - NEUTRAL) == []
+    assert not NEUTRAL & set(declared(ctx))      # none shadows a bundled one
 
 
 def test_a_new_import_without_an_implementation_is_reported():

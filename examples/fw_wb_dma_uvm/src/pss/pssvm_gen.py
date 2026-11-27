@@ -11,8 +11,8 @@ Output, in compile order: `zsp_rt_bc_pkg.sv` (the generic runtime; one of
 its two variants, below) with the `.svh` files it includes, `pssvm_pkg.sv`
 (its PSS face), `pssvm_uvm_pkg.sv` (the report catcher that forwards
 uvm_error to the engine; the env compiles UVM first), `pssc_reg_pkg.sv`,
-`<package>.sv`. All are copied from this repo's be-bc (and rt-eng) into the
-run directory, which is the FileSet's include directory.
+`<package>.sv`. All are copied from this repo (the runtime from be-bc or
+rt-eng, its PSS face from pssc's `share/sv`) into the run directory, which is the FileSet's include directory.
 
 Which `zsp_rt_bc_pkg.sv` is copied chooses the interpreter (design
 pssvm-in-practice.md §2.1); the SV that uses it is the same. By default
@@ -88,8 +88,10 @@ async def OpModelSvVm(ctxt, input):
                os.path.join(share, "zsp_rt_bc_pkg.sv"))
     rt = [("zsp_rt_bc_pkg.sv", variant)]
     rt += [(f, os.path.join(share, f)) for f in
-           ("zsp_rt_bc_common.svh", "zsp_rt_bc_if.svh", "zsp_rt_bc_defaults.svh",
-            "pssvm_pkg.sv", "pssvm_uvm_pkg.sv")]
+           ("zsp_rt_bc_common.svh", "zsp_rt_bc_if.svh", "zsp_rt_bc_defaults.svh")]
+    # the PSS face is pssc's
+    pssc_sv = os.path.join(root, "src/pssc/share/sv")
+    rt += [(f, os.path.join(pssc_sv, f)) for f in ("pssvm_pkg.sv", "pssvm_uvm_pkg.sv")]
     for _, f in rt:
         with open(f, "rb") as fp:
             h.update(fp.read())
@@ -142,9 +144,12 @@ async def PssvmImage(ctxt, input):
     the `+pss_impl=vm` test cells. Output: an `hdlsim.SimRunArgs` item with
     `+pss_impl=vm +pss_img=<rundir>/<root>.zbc`, so a run task that needs
     this one starts the model on the engine the image compiled with no
-    other change. Param `impl` (default `vm`; `native` for the C engine's
-    image) adds `--native` to the build: `+pss_impl` is `vm` either way."""
-    from dv_flow.mgr import TaskDataResult
+    other change, and a `zuspecImage` FileSet holding the image (for
+    `SvApi`). Param `impl` (default `vm`; `native` for the C engine's
+    image) adds `--native` to the build: `+pss_impl` is `vm` either way.
+    Param `exports`: the `--export-action` names and patterns (pssvm-plan
+    8d: the actions the bench runs through `pssc sv-api`'s package)."""
+    from dv_flow.mgr import FileSet, TaskDataResult
     root = os.environ.get("PSSC_ROOT")
     py = os.environ.get("PSSC_PYTHON")
     if not root or not py:
@@ -160,6 +165,8 @@ async def PssvmImage(ctxt, input):
     if impl == "native":
         # no Python in the simulator: refuse Python doubles up front
         argv.append("--native")
+    for spec in _params(input, "exports", []):
+        argv += ["--export-action", spec]
 
     h = hashlib.md5(" ".join(argv).encode())
     for f in srcs:
@@ -167,7 +174,9 @@ async def PssvmImage(ctxt, input):
             h.update(fp.read())
     sig = h.hexdigest()
     out = [ctxt.mkDataItem("hdlsim.SimRunArgs",
-                           plusargs=["pss_impl=vm", "pss_img=" + img])]
+                           plusargs=["pss_impl=vm", "pss_img=" + img]),
+           FileSet(src=input.name, filetype="zuspecImage", basedir=rundir,
+                   files=[rootc + ".zbc"])]
     prev = input.memento or {}
     if not input.changed and prev.get("sig") == sig and os.path.isfile(img):
         return TaskDataResult(changed=False, output=out, memento=prev)
@@ -181,6 +190,60 @@ async def PssvmImage(ctxt, input):
         rc = await proc.wait()
     if rc != 0:
         print("pssvm_gen: pssc build failed; see %s/pssc_build.log" % rundir)
+        return TaskDataResult(status=1, changed=True)
+    return TaskDataResult(status=0, changed=True, output=out,
+                          memento={"sig": sig})
+
+
+async def SvApi(ctxt, input):
+    """The image's typed SV API (`pssc sv-api`; pssvm-plan 8d): the
+    `zuspecImage` from `PssvmImage` -> `<root>_rt_pkg.sv`. Needs the model
+    package task (`OpModelSvVm`) too, and outputs what that one does (the
+    runtime, `pssvm_pkg`, `pssc_reg_pkg`, the model package, the DPI
+    library) followed by `<root>_rt_pkg.sv`, which imports them: dv-flow
+    orders a consumer's inputs by its graph, not by `needs`, so the order
+    is stated in one output. Built from the pyvm image for every build: the
+    package is plain SV over either runtime variant, and only the pyvm
+    cells create a root with it."""
+    from dv_flow.mgr import FileSet, TaskDataResult
+    root = os.environ.get("PSSC_ROOT")
+    py = os.environ.get("PSSC_PYTHON")
+    if not root or not py:
+        print("pssvm_gen: PSSC_ROOT/PSSC_PYTHON unset (source env.sh)")
+        return TaskDataResult(status=1, changed=True)
+    imgs = [os.path.join(fs.basedir, f) for fs in input.inputs
+            if getattr(fs, "filetype", None) == "zuspecImage" for f in fs.files]
+    if len(imgs) != 1:
+        print("pssvm_gen.SvApi: expected one zuspecImage input, got %d" % len(imgs))
+        return TaskDataResult(status=1, changed=True)
+    rundir = input.rundir
+    os.makedirs(rundir, exist_ok=True)
+    pkg = _params(input, "package_name", "wb_dma_c_rt_pkg")
+    sv = pkg + ".sv"
+    model = [it for it in input.inputs
+             if getattr(it, "filetype", None) not in ("zuspecImage", "pssSource")
+             and getattr(it, "type", None) != "hdlsim.SimRunArgs"]
+    out = [*model, FileSet(src=input.name, filetype="systemVerilogSource",
+                           basedir=rundir, files=[sv])]
+    h = hashlib.md5(pkg.encode())
+    with open(imgs[0], "rb") as fp:
+        h.update(fp.read())
+    with open(os.path.join(root, "src/pssc/sv_api.py"), "rb") as fp:
+        h.update(fp.read())
+    sig = h.hexdigest()
+    prev = input.memento or {}
+    if (not input.changed and prev.get("sig") == sig
+            and os.path.isfile(os.path.join(rundir, sv))):
+        return TaskDataResult(changed=False, output=out, memento=prev)
+    env = dict(os.environ, PSSC_NO_DAEMON="1",
+               PYTHONPATH=os.path.join(root, "src"))
+    with open(os.path.join(rundir, "pssc_sv_api.log"), "w") as logf:
+        proc = await asyncio.create_subprocess_exec(
+            py, "-m", "pssc", "sv-api", imgs[0], "--package", pkg, "-o", sv,
+            cwd=rundir, env=env, stdout=logf, stderr=asyncio.subprocess.STDOUT)
+        rc = await proc.wait()
+    if rc != 0:
+        print("pssvm_gen: pssc sv-api failed; see %s/pssc_sv_api.log" % rundir)
         return TaskDataResult(status=1, changed=True)
     return TaskDataResult(status=0, changed=True, output=out,
                           memento={"sig": sig})

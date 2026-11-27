@@ -48,7 +48,15 @@ which picks one at run time from `+pss_impl=gen|vm` (default `gen`).
 The image also compiles pyhdl-if's `pyhdl_if.sv` and be-bc's pyvm variant of
 `zsp_rt_bc_pkg.sv`, and links `libpyhdl_if.so`, so the VM path can start
 (task parameter `dpi`, default on). dv-flow does not rerun that task when only
-`pssvm_gen.py` changes: remove `rundir/fw-wb-dma.pss.op-model-sv` after editing it.
+`pssvm_gen.py` changes, nor when the files it copies from this repo change
+(be-bc's `zsp_rt_bc_*`, pssc's `pssvm_pkg.sv`): remove
+`rundir/fw-wb-dma.pss.op-model-sv` (and `-native`) after editing them, or the
+build compiles the old copies.
+
+Every build also compiles `wb_dma_c_rt_pkg.sv`, the image's typed API
+(`pssc sv-api` on the pyvm image; task `pss.op-model-rt-api`, which emits the
+model package's files and then this one, so the package follows the runtime it
+imports). See "The image's typed API" below.
 
 ## Running the model in pyvm
 
@@ -83,6 +91,31 @@ samples too, go to `DIR/<UVM_TESTNAME>.ndjson`), binned by `pssc cov
 from-trace` (`sim.cdb`); then `pssc cov merge`. It prints cfg_cg's samples
 per database and the merged bins, and fails when one has none. Run `dfm run
 uvm.tests-vm --tests par_xfer` first.
+
+### The image's typed API (pssvm-plan 8d)
+
+The par_xfer cells run their scenario through `pssc sv-api`'s package, not the
+generated model's facade: `wb_dma_par_xfer_seq` creates
+`wb_dma_c_rt_pkg::wb_dma_c_rt::create(vm, imp, .base(0))` on the VM the adapter
+loaded (`pssvm::load`; the generated facade runs on the same engine,
+`vm.runtime()`) and calls the exported action as a task
+(`dma.par_xfer_a()`, `dma.par_xfer_claimed_a()`, ...). The image exports those
+four actions (`pss.op-model-vm-img` param `exports`). The import object,
+`wb_dma_par_xfer_imp`, extends `wb_dma_c_imp_base #(uvm_object)`; it sends CSR
+accesses to the adapter and RAM ones through the back door, and serves
+`mem_poke`. A request's action run is `pssvm_pkg::pssvm::stim_id()`.
+
+The interrupt path is the image's exported global function `irq()`
+(`src/pss-env/wb_dma_irq.pss`: `pss_top.notify_irq()`), which the env's pump
+calls while a sequence has the typed API up. The other 14 cases call component
+functions (`dma().ch(i).transfer_single(...)`), which an image's typed API does
+not export (owner ruling, 2026-11-26), so they stay on the generated model's
+facade.
+
+`./crossings.py [--view tlm|wb|rtl] [case ...]` reruns built cells with be-bc's
+crossing counter (`ZSP_RT_BC_CROSSINGS=FILE`) and prints, per case, the
+SV -> Python crossings, the requests served and what the crossings were for;
+logs and counts go to `rundir/crossings/`.
 
 A bench error names the PSS action behind it: `wb_dma_par_xfer_err_test`
 (`dfm run uvm.tests-vm --tests par_xfer_err`) installs

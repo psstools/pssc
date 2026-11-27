@@ -521,6 +521,82 @@ package dma_rt_pkg;
 endpackage
 ```
 
+
+**Owner ruling, 2026-11-26: the export interface holds only exported
+actions and exported *global* functions** (`export target function f;` at
+package scope, LRM 20.4.2). A context (component) function cannot be
+exported yet, so `ack_irq` above, exported in `dma_c`'s body, is not on
+`dma_c_exp_if` (`pssc sv-api` leaves it out; pssc still accepts the export
+with pssparser's PSS120 warning).
+
+**Owner ruling, 2026-11-26: the interrupt path is an exported global
+function** that reaches the component tree in one of two ways:
+- through `pss_top`, a meta-name meaning *the root component*, whatever
+  the root's type is called (`pss_top.ack_irq(ch)` with root `dma_c`);
+- through `executor()`, a handle on the active executor
+  (`my_exec_c ex = executor(); ex.ack_irq(ch);`).
+
+So 3.0.4's `dma.ack_irq(ch)` becomes a call of an exported global function,
+`dma.irq(ch)`, whose body is `pss_top.ack_irq(ch)`.
+
+**op-model-sv is not bound by these rulings.** Its output is projected as
+plain SV and never treated as a full PSS test, so the rules differ: its
+export API keeps the root's exported instance functions
+(`targets/export_function.py`).
+
+Both forms run on pyvm (pssvm-plan step 8e, 2026-11-26):
+
+- pssparser leaves a path rooted at an undeclared `pss_top` unlinked
+  (`TaskResolveRefs::isRootMetaName`); ast2ir writes `ir.TypeExprRefRoot`;
+  bc resolves it against the root it lowers. Where the caller's instance
+  is not known when lowering, the function is CALLed in the root
+  (`INSTR_F_AT`, be-bc `docs/spec/calls.md`). A package function's entry
+  runs in the root.
+- A variable of an executor's component type holds `executor()`'s value;
+  a call through it is made in the executor instance it names.
+
+**Owner correction, 2026-11-26: a call the host starts does have an
+executor.** It is identified by the *context* the exported function is
+called on. The executor context is represented as an interface class on
+which the export functions are defined, so the user passes no extra handle:
+calling `irq(ch)` on core 1's context runs it with core 1 as `executor()`.
+
+**Owner ruling, 2026-11-26: every model has at least one executor, if only
+a default.** The handle `create()` returns is a composite of the engine API
+for actions and the *default executor's* API: an export function called on
+it runs on the default executor. PSS's `get_context()` returns a chandle
+that can be passed to an import function, giving the environment an
+executor's API; that comes later. For now, only `create()`'s handle.
+
+**Owner ruling, 2026-11-26: a default executor is inferred when the model
+defines none.** `executor()` returns it, and every component has it as its
+default, as if `set_executor(executor())` were called. It gives memory a
+default path (global `write32()` -> executor -> the imported `write32`) and
+export functions a default context.
+
+Implemented (8e): the default executor is the root's `set_executor`, else
+an inferred EXEC row (path `""`, after the instances') recorded in
+`zbc_exectab.default_exec`. Root frames start on it in both engines, an
+action of a component with no executor sets it, and a host function call
+on `create()`'s handle runs on it. `executor()` is null only in solve-time
+exec blocks.
+
+**Owner ruling, 2026-11-26: an executor multitasks; only its memory
+accesses are ordered.** Concurrent work on one executor may interleave, so
+imports carry the executor (routing, context) but are not ordered: a
+thread blocked in one (an interrupt wait) never holds up another. An
+executor's memory accesses, the inferred default's included, enter its
+memory path in issue order; whether one finishes before the next starts is
+the handler's choice (a simple bus serializes, a pipelined one need not).
+The SV run loop had served every request of a declared executor one at a
+time, imports included, which deadlocks that pattern
+(`test_sim_tb.py -k multitask`; be-bc `host-abi.md`, Hosts).
+- The C engine refuses both before running (`INSTR_F_AT`); the op-model
+  targets refuse `pss_top`, located.
+
+`test_sv_api.py` drives `dma.irq(2)` (`pss_top.ack_irq(ch)`) from SV under
+Verilator.
+
 Notes:
 - **One factory per root candidate.** It is not one factory per image.
   `create(vm, imp, <ctor args>)` makes that type the root of `vm`. With a sub-component's handle (`dma_c_exp_if` members on a
@@ -695,6 +771,18 @@ Which interpreter runs is chosen by the compile file list only:
 -f $(zuspec-bc sv-path --rt c)/files.f      # or --rt py (pyhdl-if)
 dma_rt_pkg.sv  tb/*.sv
 ```
+
+**Implemented (pssvm-plan 8d)** in the WB DMA bench
+(`examples/fw_wb_dma_uvm`, README "The image's typed API"): its par_xfer
+cells create `wb_dma_c_rt::create(vm, imp, .base(0))` and call the exported
+actions as tasks, with an import object over `wb_dma_c_imp_base
+#(uvm_object)`. Interrupts call the image's exported global function
+`irq()`, which reaches the device through `pss_top`. Two additions came out
+of it. `T_imp_base` takes `name` and passes it to `BaseT`, as the example
+above needs. `pssvm::stim_id()` names the action run behind the request
+the import object is serving. The bench's other cases call component
+functions, which the typed API does not export, so they keep op-model-sv's
+facade.
 
 #### 3.0.5 What this view raises
 
@@ -1266,7 +1354,7 @@ What it leaves to fix:
 
 ### 4.2 One outstanding request per call in C
 Parallel branches on different executors serialize at the host boundary on the
-C engine (M14). The SV side already keeps a FIFO per executor, so pyvm overlaps
+C engine (M14). The SV side orders only each executor's memory accesses, so pyvm overlaps
 them and C does not. This is a performance difference, and a *trace* difference
 whenever the bench's timing depends on overlap.
 

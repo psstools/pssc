@@ -280,10 +280,13 @@ def _session_for(image: _Image, seed: int, platform=None, cov=None,
         plat = _RunPlatform(image.model)
         if platform is not None:
             plat = platform.make(plat, test=test)
-    return _vm.Session(image.model, platform=plat, seed=seed,
-                       use=platform.doubles if platform is not None else (),
-                       events=events, watch=watch,
-                       engine=engine)
+    session = _vm.Session(image.model, platform=plat, seed=seed,
+                          use=platform.doubles if platform is not None else (),
+                          events=events, watch=watch,
+                          engine=engine)
+    # a library import nothing implements would read 0: a silent pass
+    _imports.check_bound(image.model, plat, {**session.impls, **session.mocks})
+    return session
 
 
 def plan_path(directory: str, test_id: str) -> str:
@@ -396,6 +399,11 @@ def run_one(image: _Image, ctx, item: TestItem, seed: int,
                  elapsed=time.perf_counter() - started, seed=seed,
                  log=_log(lines), checks_passed=passed, checks_failed=failed,
                  checks_skipped=skipped)
+    if getattr(session, "skipped", None) is not None and not failed:
+        # ``skip(reason)``; a check that failed before it still fails the test
+        out.status = Status.SKIP
+        out.detail = session.skipped
+        return out
 
     left = getattr(session.platform, "left", None)
     left = left() if callable(left) and not failed else None
@@ -583,10 +591,13 @@ class _RunPlatform(_vm.Platform):
 
     def __init__(self, model):
         super().__init__()
+        # never the library's (``imports.PACKAGES``): one of those with no
+        # implementation is an error before the test runs (``check_bound``)
         self._unbound = {
-            n.rpartition("::")[2] for n in (getattr(model, "imports", None) or {})
-            if "%s::%s" % (_imports.PACKAGE, n.rpartition("::")[2])
-            not in _imports.IMPORTS}
+            n.rpartition("::")[2]
+            for n, sig in (getattr(model, "imports", None) or {}).items()
+            if not _imports.is_library((sig or {}).get("qname") or n)
+            and _imports.lookup((sig or {}).get("qname") or n) is None}
 
     def __getattr__(self, name):
         if name in self.__dict__.get("_unbound", ()):

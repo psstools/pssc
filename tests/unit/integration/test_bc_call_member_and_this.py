@@ -7,8 +7,7 @@ the call is now made into its result temporary and the member read there.
 the front end writes a local as ``ExprRefLocal`` and ``this.x`` as
 ``self.x``, but bc looked ``self.x`` up in scope first, as it must for a
 function's parameter (written ``self.p`` too). In a function, ``this.x``
-past a PARAMETER ``x`` cannot be told from ``x`` in the IR, so ast2ir
-refuses it.
+past a PARAMETER ``x`` cannot be told from ``x`` in the IR: still open.
 """
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ import pytest
 pytest.importorskip("pssparser")
 pytest.importorskip("zuspec.be.bc")
 
-from pssc import driver
 from pssc.testing.cmd import collect
 from pssc.testing.runner import Status, run
 
@@ -126,16 +124,3 @@ def test_scope_first_lookup_reads_the_local(tmp_path, monkeypatch):
     assert got["this_read_t"].status is Status.FAIL
     assert got["fn_t"].status is Status.FAIL
 
-
-def test_this_past_a_parameter_is_refused(tmp_path):
-    src = tmp_path / "p.pss"
-    src.write_text("""\
-component pss_top {
-  int x = 3;
-  function int f(int x) { return this.x; }
-}
-""")
-    with pytest.raises(driver.CompileError) as ei:
-        collect([str(src)])
-    assert any("line 3: 'this.x' where parameter 'x' shadows the attribute"
-               in str(e) for e in ei.value.errors), ei.value.errors

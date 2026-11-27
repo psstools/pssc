@@ -1,0 +1,278 @@
+"""``pssc sv-api``: an image's typed SV package, and ``pssvm_pkg``'s PSS face
+(pssvm-plan steps 8b/8c; pssvm-in-practice.md 3.0.1-3.0.4).
+
+The generator is read from the image alone; the simulation drives the
+generated ``dma_c_rt::create``, the typed export methods and ``pssvm_if``'s
+by-name ``traverse`` with overrides on pyvm, over pyhdl-if, under Verilator.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from pssc import cli, sv_api
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_build_exports import DMA, MULTI  # noqa: E402
+
+
+def _verilator():
+    v = shutil.which("verilator")
+    if v:
+        return v
+    v = ROOT / "packages" / "verilator" / "bin" / "verilator"
+    return str(v) if v.exists() else None
+
+
+VERILATOR = _verilator()
+try:
+    import hdl_if
+except ImportError:  # pragma: no cover
+    hdl_if = None
+
+
+def _build(tmp_path, name, src, *argv):
+    (tmp_path / f"{name}.pss").write_text(src)
+    out = tmp_path / f"{name}.zbc"
+    assert cli.main(["build", "--api", "--image", str(out),
+                     str(tmp_path / f"{name}.pss"), *argv]) == 0
+    return out
+
+
+# The constructor's parameter is renamed: on bc, `this.base = base` assigns
+# the parameter, not the field (wpk d497acc4513a).
+# Exported global functions join it (LRM 20.4.2); `ack_irq`, a component
+# function, is exported in its body, which pssc accepts (PSS120) but which
+# is not on the export API: a component function cannot be exported yet
+# (owner ruling, 2026-11-26). The interrupt handler `irq` is a global
+# function reaching it through `pss_top`, the root (the same ruling).
+DMA_B = DMA.replace("initialize(addr_handle_t base) {\n        this.base = base;",
+                    "initialize(addr_handle_t b) {\n        this.base = b;")
+DMA_B = DMA_B.replace("    import target function wait_done;\n",
+                      "    import target function wait_done;\n"
+                      "    function bit[8] chan_mask(bit[8] ch) { return 1 << ch; }\n"
+                      "    export target function chan_mask;\n"
+                      "    function void irq(bit[8] ch) { pss_top.ack_irq(ch); }\n"
+                      "    export target function irq;\n")
+assert DMA_B.count("chan_mask") == 2 and "this.base = b;" in DMA_B
+
+
+@pytest.fixture(scope="module")
+def dma(tmp_path_factory):
+    return _build(tmp_path_factory.mktemp("dma"), "dma", DMA_B, "--root", "dma_c")
+
+
+def test_the_package_from_the_image(dma, tmp_path, capsys):
+    out = tmp_path / "dma_rt_pkg.sv"
+    assert cli.main(["sv-api", str(dma), "-o", str(out)]) == 0
+    text = out.read_text()
+    assert "package dma_c_rt_pkg;" in text
+    # only the imports reachable under the root, typed and named
+    assert "interface class dma_c_imp_if extends pss_mem_if;" in text
+    assert "pure virtual task wait_done(input bit [7:0] ch);" in text
+    assert "num_channels" not in text and "check_eq" not in text
+    assert ("virtual class dma_c_imp_base #(type BaseT = pssvm_void) "
+            "extends BaseT") in text
+    # a uvm_object base gets its name; each request publishes its action run
+    assert '    function new(string name = "");\n      super.new(name);' in text
+    assert ("pssvm::set_stim_id(stim_id); pss_imp.write32(addr, data);"
+            in text)
+    # exported global functions and actions, typed; not the component's
+    # function, and the constructor is create's
+    exp = text[text.index("interface class dma_c_exp_if"):]
+    exp = exp[:exp.index("endclass")]
+    assert re.findall(r"pure virtual (task \w+\([^)]*\))", exp) == [
+        "task chan_mask(output bit [7:0] status, input bit [7:0] ch)",
+        "task irq(input bit [7:0] ch)",
+        "task par_xfer_a(input bit [15:0] total)",
+        "task xfer_a(input bit [15:0] sz)"]
+    assert "ack_irq" not in text and "initialize" not in exp
+    assert 'pss_vm.call_fn("", "dma_pkg::chan_mask", pss_args, pss_ret);' in text
+    assert ("static function dma_c_exp_if create(pssvm_if vm, dma_c_imp_if "
+            "imp, input addr_handle_t b);") in text
+    from zuspec.be.bc.model import ZbcModel
+    h = ZbcModel.from_bytes(dma.read_bytes()).api_hash
+    assert f'make_root("dma_c", pss_plat, "{h:016x}")' in text
+    # stdout without -o
+    assert cli.main(["sv-api", str(dma)]) == 0
+    assert capsys.readouterr().out == text
+
+
+def test_one_factory_per_root_candidate(tmp_path):
+    img = _build(tmp_path, "multi", MULTI, "--root", "dma_pkg::dma_c",
+                 "--root", "dma_pkg::uart_c", "--export-action", "*::xfer_a")
+    text = sv_api.write(str(img))
+    assert "class dma_c_rt;" in text and "class uart_c_rt;" in text
+    assert 'make_root("dma_pkg::uart_c"' in text
+    # a wildcard export: a task with no parameters
+    assert "pure virtual task xfer_a();" in text
+
+
+def test_enum_parameters_are_typedefs(tmp_path):
+    src = """\
+package p {
+    enum mode_e { A, B = 4 };
+    function void go(mode_e m);
+    import target function go;
+    component c {
+        action a {
+            rand mode_e m;
+            exec body { go(m); }
+        }
+    }
+}
+export p::c::a(p::mode_e m);
+"""
+    text = sv_api.write(str(_build(tmp_path, "e", src, "--root", "p::c")))
+    assert "typedef enum {MODE_A = 0, MODE_B = 4} mode_e;" in text
+    assert "pure virtual task go(input mode_e m);" in text
+    assert "pure virtual task a(input mode_e m);" in text
+    assert '"go": pss_imp.go(mode_e\'(req.args[0]));' in text
+
+
+SIM_TB = """\
+module tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  import pssc_reg_pkg::*;
+  import dma_c_rt_pkg::*;
+
+  class mem_imp extends dma_c_imp_base;
+    bit [31:0] mem[longint unsigned];
+    int n_wait;
+    string stim;
+    virtual task write32(addr_handle_t addr, bit [31:0] data);
+      stim = pssvm::stim_id();
+      #1 mem[addr] = data;
+    endtask
+    virtual task wait_done(input bit [7:0] ch);
+      #10 n_wait++;
+    endtask
+  endclass
+
+  class rec implements pssvm_listener;
+    int n_err, n_fatal;
+    string last;
+    virtual function void on_error(pssvm_event e);
+      n_err++;
+      last = {e.action, " | ", e.located()};
+    endfunction
+    virtual function void on_fatal(pssvm_event e);
+      n_fatal++;
+    endfunction
+  endclass
+
+  initial begin
+    string img, name, s[$];
+    pssvm_if vm;
+    dma_c_exp_if dma;
+    mem_imp imp = new;
+    rec r = new;
+    pssvm_overrides_t ov;
+    pssvm_action acts[$];
+    void'($value$plusargs("img=%s", img));
+    vm = pssvm::load(img);
+    vm.add_listener(r);
+    vm.roots(s);
+    $display("ROOTS %s", s[0]);
+    $display("ROOT0 '%s'", vm.root_type());
+    dma = dma_c_rt::create(vm, imp, 64'h4000_0000);
+    $display("CREATED %0d ROOT %s", dma != null, vm.root_type());
+    $display("AGAIN %0d", dma_c_rt::create(vm, imp, 0) == null);
+    vm.actions(acts);
+    foreach (acts[i]) begin
+      acts[i].fields(s);
+      $display("ACTION %s %s %s", acts[i].name, s[0], acts[i].field_type(s[0]));
+    end
+    // typed export methods
+    dma.xfer_a(16'd64);
+    $display("XFER %0d writes=%0d waits=%0d", vm.status(), imp.mem.size(), imp.n_wait);
+    $display("STIM '%s'", imp.stim);
+    begin
+      bit [7:0] m;
+      dma.chan_mask(m, 8'd3);
+      $display("MASK %0d %0h", vm.status(), m);
+    end
+    // the interrupt path: a global function, through pss_top
+    dma.irq(8'd2);
+    $display("IRQ %0d %0h", vm.status(), imp.mem[64'h4000_0010]);
+    dma.par_xfer_a(16'd256);
+    $display("PAR %0d waits=%0d", vm.status(), imp.n_wait);
+    // by name, with overrides
+    pssvm::parse_run("xfer_a:sz=8,mode=MEM2PERIPH", name, ov);
+    vm.traverse(name, ov);
+    $display("BYNAME %0d %s %0d", vm.status(), ov[1].value, ov.size());
+    pssvm::parse_run("dma_c::xfer_a:sz=9000", name, ov);
+    vm.traverse(name, ov);
+    $display("UNSAT %0d errs=%0d", vm.status(), r.n_err);
+    $display("LAST %s", r.last);
+    vm.traverse("xfer_a", '{'{"sz", "70000"}});
+    $display("RANGE %0d errs=%0d %s", vm.status(), r.n_err, vm.error());
+    vm.traverse("nope");
+    $display("NOPE %0d %s", vm.status(), vm.error());
+    $display("FATALS %0d", r.n_fatal);
+    $finish;
+  end
+endmodule
+"""
+
+
+def _env():
+    env = dict(os.environ)
+    if VERILATOR:
+        env["PATH"] = str(Path(VERILATOR).parent) + os.pathsep + env.get("PATH", "")
+    env["PYTHONPATH"] = cli.sv_pssvm_pythonpath()
+    env["PSSC_NO_DAEMON"] = "1"
+    return env
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_verilator_runs_the_generated_api(dma, tmp_path):
+    sv_api.write(str(dma), str(tmp_path / "dma_rt_pkg.sv"))
+    (tmp_path / "tb.sv").write_text(SIM_TB)
+    d = cli.sv_pssvm_dir()
+    share = Path(hdl_if.share())
+    lib = Path(hdl_if.libs()[0]).parent
+    r = subprocess.run(
+        [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
+         f"+incdir+{share / 'dpi'}",
+         "-LDFLAGS", f"-L{lib}", "-LDFLAGS", "-lpyhdl_if",
+         "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
+         "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
+         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{cli.sv_rt_bc_dir()}",
+         str(cli.sv_rt_bc_pkg("py")), str(d / cli.SV_PSSVM_PKG),
+         str(d / "pssc_reg_pkg.sv"), "dma_rt_pkg.sv",
+         "tb.sv", "--top-module", "tb"],
+        cwd=tmp_path, capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stderr[-3000:]
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+img={dma}"],
+                       cwd=tmp_path, capture_output=True, text=True,
+                       timeout=120, env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "ROOTS dma_c" in out and "ROOT0 ''" in out, out
+    assert "CREATED 1 ROOT dma_c" in out and "AGAIN 1" in out, out
+    assert "ACTION dma_c::par_xfer_a total bit[16]" in out, out
+    assert "ACTION dma_c::xfer_a ch.instance_id bit[32]" in out, out
+    assert "XFER 1 writes=1 waits=1" in out, out
+    # the import object sees the action run behind its request
+    assert re.search(r"STIM 'xfer_a#\d+", out), out
+    assert "MASK 1 8" in out, out
+    assert "IRQ 1 4" in out, out
+    assert "PAR 1 waits=3" in out, out
+    assert "BYNAME 1 MEM2PERIPH 2" in out, out
+    assert "UNSAT 0 errs=2" in out, out      # the second create, then this
+    assert re.search(r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: no values .*"
+                     r"fixed by the caller: sz=9000", out), out
+    assert "RANGE 0 errs=3" in out and "out of range for bit[16]" in out, out
+    assert ("NOPE 0 no exported action 'nope'; exported: dma_c::par_xfer_a, "
+            "dma_c::xfer_a") in out, out
+    assert "FATALS 0" in out, out

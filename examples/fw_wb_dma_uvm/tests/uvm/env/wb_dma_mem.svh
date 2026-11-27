@@ -97,7 +97,7 @@ class wb_dma_mem extends fw_component;
         return mem.exists(addr) ? mem[addr] : 32'hxxxx_xxxx;
     endfunction
     // Backdoor: set the word at byte `addr` (word-aligned). pssc-debug (F7.6d2):
-    // serves PSS's mem_poke (wb_dma_par_xfer_plat).
+    // serves PSS's mem_poke (wb_dma_par_xfer_imp).
     virtual function void poke(logic [31:0] addr, logic [31:0] data);
         mem[addr] = data;
     endfunction

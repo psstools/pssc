@@ -12,6 +12,7 @@ import logging
 import re
 from typing import Dict, List, Optional, Any, Set, Tuple, TYPE_CHECKING
 import zuspec.ir.core as ir
+from .targets.ir_walk import NON_CHILD_FIELDS
 
 from zuspec.ir.core.base import Loc
 
@@ -218,6 +219,11 @@ def _record_deps(ctx, decl, qname) -> None:
         ctx.constant_deps.setdefault(qname, set()).update(deps)
 
 
+#: What ``_reads_uid`` does not descend into: what describes a node, and a
+#: type's base and a field's type (a reference to another declaration).
+_UID_SKIP = NON_CHILD_FIELDS | {"super", "datatype"}
+
+
 def _reads_uid(x, seen) -> bool:
     if isinstance(x, ir.ExprAttribute) and x.attr == "uid":
         return True
@@ -227,7 +233,7 @@ def _reads_uid(x, seen) -> bool:
         return False
     seen.add(id(x))
     return any(_reads_uid(getattr(x, f.name), seen) for f in dataclasses.fields(x)
-               if f.name not in ("loc", "provenance", "super", "datatype"))
+               if f.name not in _UID_SKIP)
 
 
 def _add_uid_fields(ctx) -> None:
@@ -6230,6 +6236,32 @@ class AstToIrTranslator:
         return ir.ExprIn(value=value, container=ir.ExprRangeList(ranges=ranges))
 
     @staticmethod
+    def _is_root_ref(ctx: AstToIrContext, elems, ref) -> bool:
+        """Whether a reference path starts at ``pss_top``, the root
+        component instance: unlinked (pssparser leaves a path rooted at an
+        undeclared ``pss_top`` so, ``TaskResolveRefs::isRootMetaName``), or
+        linked to a component type named ``pss_top``, which as a value is
+        the instance too. A local, field or parameter named ``pss_top`` is
+        linked to itself and is not the root."""
+        if not elems or not hasattr(elems[0], 'getId'):
+            return False
+        first = elems[0].getId()
+        if not isinstance(first, pss_ast.ExprId) or first.getId() != "pss_top" \
+                or first.getIs_escaped():
+            return False
+        if ref is None:
+            return True
+        K = pss_ast.SymbolRefPathElemKind
+        scope = getattr(ctx, "symbol_root", None)
+        for pe in ref.getPathList():
+            if scope is None or pe.kind != K.ElemKind_ChildIdx \
+                    or not 0 <= pe.idx < scope.numChildren():
+                return False
+            scope = scope.getChild(pe.idx)
+        return (isinstance(scope, pss_ast.SymbolTypeScope)
+                and isinstance(scope.getTarget(), pss_ast.Component))
+
+    @staticmethod
     def _package_function_at(ctx: AstToIrContext, idxs,
                              bodyless: bool = False) -> Optional[str]:
         """The qualified name of the package-scope function at ``idxs``, or
@@ -6312,14 +6344,6 @@ class AstToIrTranslator:
         kinds = [pe.kind for pe in ref.getPathList()] if ref is not None else []
         K = pss_ast.SymbolRefPathElemKind
         if kinds and kinds[-1] == K.ElemKind_This:
-            # A parameter is written `self.p` too, so `this.x` past a
-            # parameter `x` would read the parameter on every target.
-            if len(elems) > 1 and elems[1].getId().getId() in ctx.param_names:
-                ctx.add_error(f"{_ast_where(expr) or _ast_where(elems[1].getId())}"
-                              f"'this.{elems[1].getId().getId()}' "
-                              f"where parameter {elems[1].getId().getId()!r} "
-                              f"shadows the attribute is not supported")
-                return ir.ExprRefUnresolved(name="unknown")
             return self._translate_ref_chain(ctx, expr, elems[1:],
                                              ir.TypeExprRefSelf())
         if K.ElemKind_Inline in kinds:
@@ -6328,6 +6352,14 @@ class AstToIrTranslator:
                               f"randomized target is not supported here")
                 return ir.ExprRefUnresolved(name="unknown")
             return self._translate_ref_chain(ctx, expr, elems, ctx.inline_root)
+        # `pss_top` is the root component instance, whichever type is made
+        # the root (owner ruling, 2026-11-26): the linker leaves the path
+        # unlinked where nothing of that name is declared, and a component
+        # type `pss_top` read as a value means the same. The names after it
+        # are the root's, found when the root is known.
+        if self._is_root_ref(ctx, elems, ref):
+            return self._translate_ref_chain(ctx, expr, elems[1:],
+                                             ir.TypeExprRefRoot(loc=self._loc(elems[0].getId())))
 
         # Check if the first element is a known local variable (e.g. foreach iterator 'p').
         # Single-element: return ExprRefLocal('p').
