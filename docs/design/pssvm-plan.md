@@ -41,7 +41,7 @@ Rules that apply to every step:
 | 8c | `pssc sv-api IMAGE`: `<image>_rt_pkg` from the image alone (types, `<type>_imp_if extends pss_mem_if`, `<type>_imp_base #(BaseT)`, `<type>_exp_if` with `vm()`, `<type>_rt::create(pssvm_if, imp, ctor args)` per root candidate, api_hash check) | pssc | §3.0.1–3.0.2 | **done** (uncommitted): see the log |
 | 8d | WB DMA UVM bench on `pssc sv-api` + `pssvm_if`; count Python crossings per request batch and decide option 2 (fold `set_time`/`run`/`message_next`/`progress`) | pssc | §3.0.4 | **done**: see the log. Option 2 built into the pyvm transport only (`run_all`, `complete_at`; follow-up 2); `zsp_rt_bc_if` keeps its fine-grained methods |
 | 8e | The interrupt path (owner ruling 2026-11-26): an exported global function reaches the tree through `pss_top` (meta-name: the root, whatever its type is called) or `executor()` (a handle on the active executor). Today pssparser rejects `pss_top` unless the root is named so (PSS002), bc refuses a call through it from a global function, and bc refuses a component-typed local (`executor()`) | pssparser, be-bc | §3.0.2 rulings, §3.0.4 | **done** (uncommitted): see the log |
-| 9 | Python mirror: typed facade from the image; `pssvm.load`; `--engine` behind one Protocol | pssc, be-bc | §3.4 | **done** (uncommitted): `pssc.pssvm` (dynamic, by name and duck typing), engines py/gen-py/c, `pssc py-api` (types only); see the log |
+| 9 | Python mirror: typed facade from the image; `pssvm.load`; `--engine` behind one Protocol | pssc, be-bc | §3.4 | **done** (pssc `2c0b0ea`, be-bc `235efbd`): `pssc.pssvm` (dynamic, by name and duck typing), engines py/gen-py/c, `pssc py-api` (types only); see the log |
 | 10 | Conformance: rt-bc image-level suite (no pssc); corpus runner presented as implementation-neutral | be-bc, pss-corpus | §2.1 | todo |
 | later | host constraints on traversals; returning chosen fields; native layout + AOT; multiple outstanding requests in C (M14); cocotb | | §4.7, §5.3, §6.2, §6.5 | — |
 
@@ -1012,7 +1012,7 @@ Open (not blocking): `zbrt` for the SV generic package as well (§8 Q4).
   IR work, pssparser `a9d910c`, solver `7d814c4`, rt-core `d2e87e8`,
   rt-eng `f5f1b7b`). agent-skills-pss `1a18804` is not pushed: its remote
   is a non-bare checkout with `main` checked out.
-- 2026-11-27: step 9 (pssc, be-bc), done, uncommitted. Owner direction:
+- 2026-11-27: step 9 (pssc, be-bc), done; committed and pushed (pssc `2c0b0ea`, be-bc `235efbd`). Owner direction:
   the facade exists only for typing; everything works on Python's dynamic
   typing without it.
   - `src/pssc/pssvm.py`: `pssvm.load(image, engine=, seed=, await_style=,
