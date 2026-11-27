@@ -28,12 +28,10 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
+from .image_api import RootApi, root_rows
 from .targets.enum_names import prefixed_item
 from .targets.sv.lower_progseq import mangle
 
-#: the API ids that are not the testbench's to implement here: ``mem`` is
-#: ``pss_mem_if``; ``config``/``seq`` are the runtime's
-_BUILTIN_APIS = (0, 1, 2)
 class SvApiError(ValueError):
     """An image this generator cannot give a typed API for."""
 
@@ -80,29 +78,13 @@ def _from_word(d: dict, t: str, word: str) -> str:
     return f"{word}[$bits({t})-1:0]"
 
 
-class _Entry:
-    def __init__(self, qname, kind, params, returns, comp_type, exported):
-        self.qname, self.kind, self.params = qname, kind, params
-        self.returns, self.comp_type, self.exported = returns, comp_type, exported
-
-
-class _Root:
-    """What the package declares for one root candidate."""
+class _Root(RootApi):
+    """What the package declares for one root candidate: the image's
+    ``RootApi``, each type checked to have an SV form."""
 
     def __init__(self, row: dict, model, enums: Dict[str, dict]):
-        from zuspec.be.bc.interp.handles import reachable_uses
-        self.qname = row["type"]
+        super().__init__(row, model, mangle)
         self.name = mangle(_short(self.qname))
-        self.model = model
-        self.api_hash = f"{model.api_hash:016x}" if model.api_hash else ""
-        self.ctor = row.get("ctor")
-        used = set()
-        for api, names in reachable_uses(model).items():
-            if api not in _BUILTIN_APIS:
-                used |= names
-        self.imports = sorted(
-            ((n, s) for n, s in (model.imports or {}).items() if n in used),
-            key=lambda x: x[1]["fn_id"])
         for n, s in self.imports:
             if "params" not in s:
                 raise SvApiError(f"import {n}: the image does not carry its "
@@ -111,51 +93,20 @@ class _Root:
                 _sv_type(d, f"import {n}, parameter {p}", enums)
             if s.get("returns"):
                 _sv_type(s["returns"], f"import {n}, result", enums)
-        # each entry under its qualified name (a function's is its symbol)
-        ents = [_Entry(e.qname or sym, e.kind, list(e.params), e.returns,
-                       e.comp_type, getattr(e, "exported", False))
-                for sym, e in model.entries.items()]
-        ctor = (self.ctor or {}).get("name")
-        # exported global functions only: a component function cannot be
-        # exported yet (owner ruling, 2026-11-26)
-        self.functions = sorted(
-            (e for e in ents if e.kind == "function" and e.exported
-             and e.comp_type is None),
-            key=lambda e: e.qname)
-        self.ctor_entry = next(
-            (e for e in ents if e.kind == "function" and e.comp_type == self.qname
-             and e.qname.rpartition("::")[2] == ctor), None) if ctor else None
-        self.actions = sorted(
-            (e for e in ents if e.kind == "action" and e.exported and e.qname),
-            key=lambda e: e.qname)
-        for e in list(self.functions) + list(self.actions) + (
+        for e in self.exports() + (
                 [self.ctor_entry] if self.ctor_entry else []):
             for p, d in e.params:
                 _sv_type(d, f"{e.qname}, parameter {p}", enums)
             if e.returns:
                 _sv_type(e.returns, f"{e.qname}, result", enums)
-        # one method name per export: the action's own name, qualified when
-        # two exported actions (or a function) share it
-        names = [_short(e.qname) for e in self.functions]
-        shorts = [_short(e.qname) for e in self.actions]
-        self.method: Dict[str, str] = {}
-        for e in self.functions:
-            self.method[e.qname] = mangle(_short(e.qname))
-        for e, s in zip(self.actions, shorts):
-            clash = shorts.count(s) > 1 or s in names
-            self.method[e.qname] = mangle(
-                e.qname.replace("::", "__") if clash else s)
 
 
 def emit(model, *, image: str = "", package: Optional[str] = None) -> str:
     """The package text for image ``model`` (a ``ZbcModel``); ``image``
     names it in the header."""
-    rows = list(getattr(model, "roots", None) or [])
+    rows = root_rows(model)
     if not rows:
-        comps = getattr(model, "components", None)
-        if comps is None or not comps.types:
-            raise SvApiError("the image has no root component")
-        rows = [{"type": comps.types[0], "ctor": None}]
+        raise SvApiError("the image has no root component")
     enums: Dict[str, dict] = {}
     roots = [_Root(r, model.root_model(r["type"]), enums) for r in rows]
     seen: Dict[str, str] = {}

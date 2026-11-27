@@ -1368,6 +1368,20 @@ write the typed SV package of a ``pssc build --image`` image, from the image alo
 ``--package NAME``
    the package name (default: <first root>_rt_pkg)
 
+``pssc py-api``
+---------------
+
+write a typing-only Python module for a ``pssc build --image`` image, from the image alone: per root candidate T, <T>ImportApi and <T> Protocols, its enums and create\_<t>(vm, imp, ctor args). pssc.pssvm runs the image without it
+
+``IMAGE``
+   the .zbc image (required)
+
+``-o FILE, --output FILE``
+   write the module here (default: stdout)
+
+``--py-await PY_AWAIT``
+   type the async host (pssvm.load(..., await_style='async')) (default: sync) (one of ``sync``, ``async``)
+
 ``pssc c-core-path``
 --------------------
 

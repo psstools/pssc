@@ -580,6 +580,22 @@ def build_parser() -> argparse.ArgumentParser:
                      help="the package name (default: <first root>_rt_pkg)")
     sva.set_defaults(func=_cmd_sv_api)
 
+    pya = sub.add_parser(
+        "py-api",
+        help="write a typing-only Python module for a `pssc build --image` "
+             "image, from the image alone: per root candidate T, "
+             "<T>ImportApi and <T> Protocols, its enums and "
+             "create_<t>(vm, imp, ctor args). pssc.pssvm runs the image "
+             "without it",
+    )
+    pya.add_argument("image", help="the .zbc image")
+    pya.add_argument("-o", "--output", metavar="FILE",
+                     help="write the module here (default: stdout)")
+    pya.add_argument("--py-await", choices=("sync", "async"), default="sync",
+                     help="type the async host (pssvm.load(..., "
+                          "await_style='async')) (default: sync)")
+    pya.set_defaults(func=_cmd_py_api)
+
     # --- c-core-path / cpp-core-path --------------------------------------
     ccp = sub.add_parser(
         "c-core-path",
@@ -806,6 +822,18 @@ def _cmd_sv_pssvm_path(args: argparse.Namespace) -> int:
         return 0
     d = sv_pssvm_dir()
     print(d / SV_PSSVM_PKG if args.file else d)
+    return 0
+
+
+def _cmd_py_api(args: argparse.Namespace) -> int:
+    from . import py_api
+    try:
+        text = py_api.write(args.image, args.output, args.py_await)
+    except (OSError, ValueError) as e:
+        print(f"pssc: py-api: {e}", file=sys.stderr)
+        return 1
+    if not args.output:
+        sys.stdout.write(text)
     return 0
 
 

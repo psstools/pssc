@@ -41,7 +41,7 @@ Rules that apply to every step:
 | 8c | `pssc sv-api IMAGE`: `<image>_rt_pkg` from the image alone (types, `<type>_imp_if extends pss_mem_if`, `<type>_imp_base #(BaseT)`, `<type>_exp_if` with `vm()`, `<type>_rt::create(pssvm_if, imp, ctor args)` per root candidate, api_hash check) | pssc | §3.0.1–3.0.2 | **done** (uncommitted): see the log |
 | 8d | WB DMA UVM bench on `pssc sv-api` + `pssvm_if`; count Python crossings per request batch and decide option 2 (fold `set_time`/`run`/`message_next`/`progress`) | pssc | §3.0.4 | **done**: see the log. Option 2 built into the pyvm transport only (`run_all`, `complete_at`; follow-up 2); `zsp_rt_bc_if` keeps its fine-grained methods |
 | 8e | The interrupt path (owner ruling 2026-11-26): an exported global function reaches the tree through `pss_top` (meta-name: the root, whatever its type is called) or `executor()` (a handle on the active executor). Today pssparser rejects `pss_top` unless the root is named so (PSS002), bc refuses a call through it from a global function, and bc refuses a component-typed local (`executor()`) | pssparser, be-bc | §3.0.2 rulings, §3.0.4 | **done** (uncommitted): see the log |
-| 9 | Python mirror: typed facade from the image; `pssvm.load`; `--engine` behind one Protocol | pssc, be-bc | §3.4 | todo |
+| 9 | Python mirror: typed facade from the image; `pssvm.load`; `--engine` behind one Protocol | pssc, be-bc | §3.4 | **done** (uncommitted): `pssc.pssvm` (dynamic, by name and duck typing), engines py/gen-py/c, `pssc py-api` (types only); see the log |
 | 10 | Conformance: rt-bc image-level suite (no pssc); corpus runner presented as implementation-neutral | be-bc, pss-corpus | §2.1 | todo |
 | later | host constraints on traversals; returning chosen fields; native layout + AOT; multiple outstanding requests in C (M14); cocotb | | §4.7, §5.3, §6.2, §6.5 | — |
 
@@ -1007,6 +1007,48 @@ Open (not blocking): `zbrt` for the SV generic package as well (§8 Q4).
     The failure, `test_verilator_dbg_on_fail_dpi_native` (the C engine,
     untouched here), had the hold released early while the example built
     alongside, and it passes when rerun alone.
+- 2026-11-27: steps 8a-8e and pssunit L1-L6 committed and pushed (pssc
+  `300097e`, be-bc `85c7504`, ir-core `35b4b23` rebased onto the Protocol
+  IR work, pssparser `a9d910c`, solver `7d814c4`, rt-core `d2e87e8`,
+  rt-eng `f5f1b7b`). agent-skills-pss `1a18804` is not pushed: its remote
+  is a non-bare checkout with `main` checked out.
+- 2026-11-27: step 9 (pssc, be-bc), done, uncommitted. Owner direction:
+  the facade exists only for typing; everything works on Python's dynamic
+  typing without it.
+  - `src/pssc/pssvm.py`: `pssvm.load(image, engine=, seed=, await_style=,
+    module=)` -> `Vm` (catalog: `roots`, `actions()`, `functions()`,
+    `api()`); `vm.create(imp, *ctor_args, root=, api_hash=, wait_time=)` ->
+    `Root`, whose exported functions and actions are methods found by name
+    (`__getattr__` over `RootApi.method`), plus `call`/`traverse` by PSS
+    name, `run_end`, `release`. An action's export parameters bind by
+    position or name; other keywords are pins; `comp=` runs it under an
+    instance. The platform is duck-typed: an import is `imp.<name>`, memory
+    `read<N>`/`write<N>` (op-model-py's `<Root>ImportApi` shape). Every
+    import and memory width the root reaches is checked at `create`.
+  - Engine py: `CallTable` objects (`new` the root, then its constructor
+    as `pssvm_if.call_now` does; `call`, `new`+`pin`+`call` for an action),
+    `link("*", seam)` so solve imports run inside the VM. Async: one task
+    per request, an executor's memory accesses in issue order, imports
+    overlapping (the 2026-11-26 ruling); `wait_time` is the clock.
+    gen-py: the generated root class, methods by name; refuses pins and
+    `comp=`. c: rt-eng `Engine` + `run_sync`; refuses another root,
+    constructor arguments, pins, `comp=` and async (M14).
+  - `src/pssc/image_api.py`: `RootApi`, the per-root reading of the image
+    `sv_api` had, now shared by sv-api, pssvm and py-api (names by the
+    face's `mangle`); it also lists the memory methods the root reaches.
+    be-bc `handles.reachable_uses` now names memory by width (`read32`,
+    not `read`), so `link_check` messages say which.
+  - `pssc py-api IMAGE [-o FILE] [--py-await async]` (`src/pssc/py_api.py`):
+    types only -- enums as `IntEnum`, `<T>ImportApi` and `<T>` Protocols,
+    `create_<t>(vm, imp, ctor args)` that `cast`s `vm.create` and passes
+    the API hash. `pssvm` never imports it (tested).
+  - Tests: `tests/unit/test_pssvm_py.py` (13; the mypy check skips: mypy
+    is not in the venv): catalog, exports by name, overrides, refusals,
+    async overlap, one platform on py/gen-py/c with the same trace, a
+    function through `pss_top` on py and c, the facade. Docs:
+    `docs/python-host.rst`. Not done: exported component functions (none
+    can be exported yet), string arguments to exports, returning an
+    action's chosen fields (step "later").
 
 ## Performance notes (pyvm)
 

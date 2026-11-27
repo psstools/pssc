@@ -35,6 +35,7 @@ This package covers:
    debugging
    hot-reload
    simulation
+   python-host
    ctrf-report
    test-internals
    annotations

@@ -16,7 +16,10 @@ belongs in be-bc. `tests/unit/test_layering.py` (and be-bc's own copy) checks it
 In SystemVerilog the *generic* host is be-bc's (`zsp_rt_bc_pkg`, its
 `share/sv`) and the PSS face of it is pssc's (`share/sv/pssvm_pkg.sv`:
 `pssvm_if`, the runner, the generic bench `tb/`; and `pssc sv-api`, the
-per-image package); be-bc's SV never names pssc's
+per-image package). In Python the PSS face is `pssc.pssvm`: dynamic, by
+export name and a duck-typed platform, with `pssc py-api` writing types
+for a checker only -- nothing may need that module to run. All three read
+the image through `image_api.RootApi`. be-bc's SV never names pssc's
 (`test_layering.py::test_sv_runtime_names_no_pss_face`).
 
 # Build and run
