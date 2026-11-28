@@ -50,7 +50,7 @@ package wb_dma_env_pkg;
     // from peakrdl-fw-hdl, `_s` from peakrdl-pss.
     import pssc_reg_pkg::*;
     import wb_dma_c_pkg::*;
-    // pssc-debug: the engine behind `+pss_impl=vm` (see the adapter):
+    // pssc-debug: the engine behind `+pssvm.impl=vm` (see the adapter):
     // pyvm, or in the `native` build the C engine -- whichever
     // zsp_rt_bc_pkg variant the build compiled.
     import zsp_rt_bc_pkg::*;
@@ -83,6 +83,14 @@ package wb_dma_env_pkg;
         void'($fscanf(fd, "%f", up));
         $fclose(fd);
         return up;
+    endfunction
+
+    // A bench flag, `+wb_dma.<key>=<value>` (docs/runtime-options.rst: the
+    // bench's own scope): 1 for any value but "0"; `dflt` when not given.
+    function automatic bit wb_dma_flag(string key, bit dflt = 1'b0);
+        string v;
+        if (!$value$plusargs({"wb_dma.", key, "=%s"}, v)) return dflt;
+        return v != "0";
     endfunction
 
     // The hand-written register map that used to sit here -- REG_COR,

@@ -119,8 +119,8 @@ def run_columns(seed, tops):
         log = os.path.join(d, "sim.log")
         with open(log, "w") as f:
             subprocess.call(["timeout", "300", simv, "+UVM_TESTNAME=wb_dma_par_xfer_test",
-                             "+CMP_BY_CHANNEL", "+CMP_NO_ORDER", "+pss_impl=vm",
-                             "+pss_img=" + img, "+pss_bus_log", "+pss_seed=%d" % seed],
+                             "+wb_dma.cmp_by_channel=1", "+wb_dma.cmp_order=0", "+pssvm.impl=vm",
+                             "+pssvm.img=" + img, "+wb_dma.bus_log=1", "+pssvm.seed=%d" % seed],
                             cwd=d, stdout=f, stderr=subprocess.STDOUT,
                             env=dict(env, PYHDL_IF_PYTHON=py, PYTHONPATH=pp))
         if "TEST PASSED" not in open(log).read():
@@ -147,7 +147,7 @@ def main(argv):
         acc = load(path)
         shape, errs = reduce(acc)
         if not acc:
-            errs.append("no register accesses (bench needs +pss_bus_log)")
+            errs.append("no register accesses (bench needs +wb_dma.bus_log=1)")
         for e in errs:
             print("%s: %s" % (label, e))
         if errs:

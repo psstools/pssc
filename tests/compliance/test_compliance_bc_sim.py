@@ -8,7 +8,7 @@ facts about the simulation lane beyond what bc itself fails (a test listed in
 otherwise). Skipped when Verilator is not installed.
 
 ``PSSC_SIM_FUZZ=1,2,3`` also runs each passing case once per timing-fuzz seed
-(the bench's ``+pssvm_fuzz``, M8d3): each must pass the checker and its trace
+(the bench's ``+pssvm.tb.fuzz``, M8d3): each must pass the checker and its trace
 must still be the standalone run's. Off by default (lane runtime);
 :func:`test_bc_sim_fuzz` always runs a join and a stream case that way.
 """

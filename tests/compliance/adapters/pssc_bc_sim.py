@@ -4,15 +4,15 @@ Lane S1 of the simulation plan: the image ``pssc-bc`` lowers (:func:`pssc_bc.low
 the same outcome mapping up to the run) is written to a ``.zbc`` file and run
 by be-bc's generic bench (``share/sv/tb``, top ``pssvm_tb``) in Verilator, on
 the C engine over DPI-C -- no Python in the simulation. The bench runs the
-image's own entry (``+pssvm_entry``) once; one build serves every test
+image's own entry (``+pssvm.tb.entry``) once; one build serves every test
 (:func:`build`), only the image changes.
 
 ``message()`` text reaches the bench's output channel as ``PSSVM-OUT: msg``
 lines; those texts, in order, are the log. Every run records the engine's
-debug events (``+pssvm_opts=..,trace=sim.pstrace``); :func:`trace_diff`
+debug events (``+pssvm.tb.opts=..,trace=sim.pstrace``); :func:`trace_diff`
 compares them with a standalone run of the same engine (lane S2). With a
 *fuzz* seed the bench draws each access's latency and a delay before each
-import returns from that seed (``+pssvm_fuzz``, M8d3): the records must not
+import returns from that seed (``+pssvm.tb.fuzz``, M8d3): the records must not
 change, only their times. Run outcome:
 
 ==============================================  =============
@@ -45,7 +45,7 @@ VERBOSITY = pssc_bc.VERBOSITY
 _MSG = "PSSVM-OUT: msg "
 TRACE = "sim.pstrace"
 _REPO = Path(__file__).resolve().parents[3]
-FUZZ_RANGE = (0x1, 0x40)                              # +pssvm_fuzz <lo>:<hi>
+FUZZ_RANGE = (0x1, 0x40)                              # +pssvm.tb.fuzz <lo>:<hi>
 
 
 def fuzz_seeds() -> List[int]:
@@ -74,7 +74,7 @@ def _bench_args(d: Path, lib: Path) -> List[str]:
 def bench_key(tool: str, args: Sequence[str]) -> str:
     """What the bench is built from: the Verilator binary, its arguments (the
     engine library's path is keyed by its C sources) and the SV sources. Images
-    are not part of it -- they are loaded at run time (``+img=``)."""
+    are not part of it -- they are loaded at run time (``+pssvm.img=``)."""
     h = hashlib.sha256()
     for part in [tool, *args]:
         h.update(part.encode() + b"\0")
@@ -140,11 +140,11 @@ def _sim(model, seed, out_dir, simv, lines, diags, fuzz=None):
         fp.write(data)
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)                       # no Python in the simulation
-    timing = [] if fuzz is None else [f"+pssvm_fuzz={fuzz:x}:{FUZZ_RANGE[0]:x}:{FUZZ_RANGE[1]:x}"]
+    timing = [] if fuzz is None else [f"+pssvm.tb.fuzz={fuzz:x}:{FUZZ_RANGE[0]:x}:{FUZZ_RANGE[1]:x}"]
     try:
         r = subprocess.run(
-            [simv, f"+img={img}", "+pssvm_entry",
-             f"+pssvm_opts=seed={seed},verbosity={VERBOSITY},trace={TRACE}",
+            [simv, f"+pssvm.img={img}", "+pssvm.tb.entry=.",
+             f"+pssvm.tb.opts=seed={seed},verbosity={VERBOSITY},trace={TRACE}",
              *bench_plusargs(model), *timing],        # the image's regions (F7.6a)
             cwd=out_dir, capture_output=True, text=True, timeout=120, env=env)
     except subprocess.TimeoutExpired:

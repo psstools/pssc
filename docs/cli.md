@@ -516,14 +516,14 @@ simulation. `pssvm_uvm_listener::get()` (in `pssvm_uvm_pkg`) reports them as
 `uvm_error`/`uvm_fatal`.
 
 To run the image's tests, give the context to a `pssvm_runner` and call its
-`run` task. It runs the tests `+pssunit=SEL` selects (comma-separated globs
-on `comp::fn` or `fn`, e.g. `+pssunit=*prio*,t_csr_*`), or every function
+`run` task. It runs the tests `+pssunit.tests=SEL` selects (comma-separated globs
+on `comp::fn` or `fn`, e.g. `+pssunit.tests=*prio*,t_csr_*`), or every function
 test of the image, each between the image's setup and teardown functions.
 It prints `PSSVM-TEST: PASS|FAIL <test> @<start>..<end>` per test (the sim
 time it started and ended at) and
 `PSSVM-SUMMARY: <n> passed, <m> failed`, and returns the number that failed.
 The model and the design keep their state from one test to the next.
-With `+pssvm_dbg_on_fail` a failing test holds the simulation
+With `+pssvm.dbg_on_fail=1` a failing test holds the simulation
 (`PSSVM-DBG: held <test> @<time>`) until `pssc sim resume [--rerun]`.
 
 ```systemverilog

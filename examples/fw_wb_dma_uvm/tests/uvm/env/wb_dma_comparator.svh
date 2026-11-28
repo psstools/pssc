@@ -51,15 +51,15 @@ class wb_dma_comparator extends uvm_scoreboard;
 
     int unsigned errors;    // content + length + memory mismatches
     int unsigned matched;   // paired (content-checked) transactions
-    bit          m_enable = 1'b1;   // +NO_CMP disables all checking
+    bit          m_enable = 1'b1;   // wb_dma.cmp=0 disables all checking
     // Alignment key includes the channel only for multi-channel scenarios. For
     // single-channel rungs it must NOT: on a signal top the DUT beat's channel is
     // resolved against the reference's LIVE register state, which lags the fast
     // DUT -- so a channel-keyed single-channel stream mis-bins (channel -1) and
     // desyncs. {port, we} is exact and timing-independent for one channel. Set by
-    // the env (+CMP_BY_CHANNEL) once exact attribution lands (P5).
+    // the env (wb_dma.cmp_by_channel=1) once exact attribution lands (P5).
     bit          m_key_channel = 1'b0;
-    // Compare completion ORDER (done_order), not just count. Off (+CMP_NO_ORDER)
+    // Compare completion ORDER (done_order), not just count. Off (wb_dma.cmp_order=0)
     // for equal-priority arbitration, where the round-robin completion order is
     // legitimate scheduling freedom that may differ SPL vs RTL (strategy §7.4);
     // the per-channel data streams still must match, and so must the done COUNT.
@@ -69,9 +69,10 @@ class wb_dma_comparator extends uvm_scoreboard;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if ($test$plusargs("NO_CMP"))        m_enable = 1'b0;
-        if ($test$plusargs("CMP_BY_CHANNEL")) m_key_channel = 1'b1;
-        if ($test$plusargs("CMP_NO_ORDER"))  m_check_order = 1'b0;
+        // +wb_dma.cmp=0, +wb_dma.cmp_by_channel=1, +wb_dma.cmp_order=0
+        m_enable      = wb_dma_flag("cmp", 1'b1);
+        m_key_channel = wb_dma_flag("cmp_by_channel", m_key_channel);
+        m_check_order = wb_dma_flag("cmp_order", m_check_order);
         sink_dut = new(this, 1'b0);
         sink_ref = new(this, 1'b1);
     endfunction
@@ -137,7 +138,7 @@ class wb_dma_comparator extends uvm_scoreboard;
     function void check_phase(uvm_phase phase);
         super.check_phase(phase);
         if (!m_enable) begin
-            `uvm_info("CMP", "cross-comparison DISABLED (+NO_CMP)", UVM_LOW)
+            `uvm_info("CMP", "cross-comparison DISABLED (wb_dma.cmp=0)", UVM_LOW)
             return;
         end
         check_final();

@@ -19,7 +19,12 @@ In SystemVerilog the *generic* host is be-bc's (`zsp_rt_bc_pkg`, its
 per-image package). In Python the PSS face is `pssc.pssvm`: dynamic, by
 export name and a duck-typed platform, with `pssc py-api` writing types
 for a checker only -- nothing may need that module to run. All three read
-the image through `image_api.RootApi`. be-bc's SV never names pssc's
+the image through `image_api.RootApi`. Runtime options are plusargs of one
+shape, `+pssvm.[<engine>.]<key>=<value>` (`+pssvm.tb.*` the generic bench,
+`+pssunit.tests`), always valued, read only by the PSS face and generated
+code: `zsp_rt_bc_pkg` reads none and takes load options
+(`docs/runtime-options.rst`; `test_doc_runtime_options.py` holds every read
+to that page). be-bc's SV never names pssc's
 (`test_layering.py::test_sv_runtime_names_no_pss_face`).
 
 # Build and run
@@ -627,6 +632,19 @@ venv has setuptools and wheel only), and is skipped only if none works.
 `PSSC_NO_PLUGINS=1` skips discovery entirely. That is the first thing to try
 when pssc misbehaves on a machine with plugins installed: it separates "pssc's
 bug" from "a plugin's bug" in one command.
+
+**A dv-flow task must say when its code changed.** dv-flow restores a
+task's last output without calling it while its params and inputs are
+unchanged, so an edit to pssc -- a generator, a `share/` file a task copies
+out, the parser -- was invisible to every flow. Each pssc task records
+`fingerprint.code_fingerprint()` in its memento (`"code"`) and names
+`pssc.dvflow.fingerprint.UpToDate` as its `uptodate:` hook
+(`tests/dvflow/test_fingerprint.py` requires it on every task, and runs
+dv-flow to show a code change re-runs one). Text is hashed by content,
+binaries by size and mtime; about 10 ms per dv-flow process. To run
+`tests/dvflow` from a checkout with no installed pssc, put a dist-info
+declaring the `dv_flow.mgr` entry point on `PYTHONPATH` and call
+`packages/python/bin/python` directly (direnv resets `PYTHONPATH`).
 
 `pssc.preludes` entry points contribute `(name, text)` PSS units to every
 compile on every target (`pssc/preludes.py`). Which units reach the parser

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Run each bench test with the generated model (+pss_impl=gen), in pyvm
-# (+pss_impl=vm) and, when its image is built, on the C engine
-# (+pss_impl=native), and check all make the same bus accesses at the same times
+# Run each bench test with the generated model (+pssvm.impl=gen), in pyvm
+# (+pssvm.impl=vm) and, when its image is built, on the C engine
+# (+pssvm.impl=native), and check all make the same bus accesses at the same times
 # (tests compared by channel: or the same accesses per address, see `same`).
 #
 #   . ./env.sh; dfm run tests     # builds the images
@@ -30,14 +30,14 @@ declare -A tests=(
   [rtl]="sw_copy arb arb_eq err")
 # The reference-compare plusargs each test gets in tests/uvm/flow.yaml.
 declare -A pa=(
-  [arb]="+CMP_BY_CHANNEL +CMP_NO_ORDER" [arb_eq]="+CMP_BY_CHANNEL +CMP_NO_ORDER"
-  [err]="+CMP_BY_CHANNEL" [hol]="+NO_CMP" [hw_hs]="+NO_CMP" [sw_copy]="")
+  [arb]="wb_dma.cmp_by_channel=1 wb_dma.cmp_order=0" [arb_eq]="wb_dma.cmp_by_channel=1 wb_dma.cmp_order=0"
+  [err]="wb_dma.cmp_by_channel=1" [hol]="wb_dma.cmp=0" [hw_hs]="wb_dma.cmp=0" [sw_copy]="")
 # Same bus: identical, or (tests compared by channel) the same accesses per
 # address in the same order. Overlapping channels' requests may reach the bus
 # in either order when they meet in one time step; each channel's are ordered.
 same() {
   cmp -s $1 $2 && return 0
-  [[ ${pa[$t]} == *CMP_BY_CHANNEL* ]] || return 1
+  [[ ${pa[$t]} == *wb_dma.cmp_by_channel=1* ]] || return 1
   cmp -s <(awk '{print $4, $3, $5}' $1 | sort -s -k1,1) \
          <(awk '{print $4, $3, $5}' $2 | sort -s -k1,1) && echo " (per address)"
 }
@@ -51,8 +51,8 @@ for top in ${@:-tlm wb rtl}; do
       d=$out/$top-$t-$impl; mkdir -p $d
       s=$simv; i=$img; [ $impl = native ] && { s=$nsimv; i=$nimg; }
       (cd $d && PYHDL_IF_PYTHON=$PSSC_PYTHON PYTHONPATH=$pp PSSC_NO_DAEMON=1 \
-         timeout ${VM_CMP_TIMEOUT:-300} $s +UVM_TESTNAME=wb_dma_${t}_test ${pa[$t]} +pss_impl=$impl \
-         +pss_img=$i +pss_bus_log > sim.log 2>&1)
+         timeout ${VM_CMP_TIMEOUT:-300} $s +UVM_TESTNAME=wb_dma_${t}_test ${pa[$t]} +pssvm.impl=$impl \
+         +pssvm.img=$i +wb_dma.bus_log=1 > sim.log 2>&1)
       grep '^PSSBUS' $d/sim.log > $d/bus.txt
     done
     g=$out/$top-$t-gen; v=$out/$top-$t-vm
@@ -91,8 +91,8 @@ for top in ${@:-tlm wb rtl}; do
     s=$PWD/rundir/fw-wb-dma.uvm.sim-img.$top.opt/dv.uvm.tb-img.sim-img/obj_dir/simv; i=$img
     [ $impl = native ] && { s=$nsimv; i=$nimg; }
     (cd $d && PYHDL_IF_PYTHON=$PSSC_PYTHON PYTHONPATH=$pp PSSC_NO_DAEMON=1 \
-       timeout ${VM_CMP_TIMEOUT:-300} $s +UVM_TESTNAME=wb_dma_${t}_test +CMP_BY_CHANNEL +CMP_NO_ORDER \
-       +pss_impl=$impl +pss_img=$i +pss_bus_log > sim.log 2>&1)
+       timeout ${VM_CMP_TIMEOUT:-300} $s +UVM_TESTNAME=wb_dma_${t}_test +wb_dma.cmp_by_channel=1 +wb_dma.cmp_order=0 \
+       +pssvm.impl=$impl +pssvm.img=$i +wb_dma.bus_log=1 > sim.log 2>&1)
     grep '^PSSBUS' $d/sim.log > $d/bus.txt
   done
   v=$out/$top-$t-vm/bus.txt; n=$out/$top-$t-native/bus.txt

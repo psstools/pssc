@@ -1,7 +1,7 @@
 """``pssc test --platform sim:<session>``: run the tests in a server-mode
 simulation (plan P3.6c2).
 
-The simulation (a testbench run with ``+pssvm_serve[=NAME]``, see
+The simulation (a testbench run with ``+pssvm.serve=NAME``, see
 ``pssc sim``) keeps running; each ``pssc test`` builds the image of the
 sources (``pssc build --image``) to ``.pssunit/sim/<session>.zbc``, hot
 reloads it into the session when it differs from the image last sent there,

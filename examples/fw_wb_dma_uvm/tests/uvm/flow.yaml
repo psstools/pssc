@@ -147,8 +147,8 @@ fragment:
   # `${{ build }}` here is the PACKAGE variable, not a suite axis: the whole
   # regression runs on one variant, chosen with `-D build=dbg`.
   #
-  # arb/err use channel-keyed compare (+CMP_BY_CHANNEL); arb_eq adds
-  # +CMP_NO_ORDER (round-robin: count, not order); hw_hs/hol +NO_CMP.
+  # arb/err use channel-keyed compare (wb_dma.cmp_by_channel=1); arb_eq adds
+  # wb_dma.cmp_order=0 (round-robin: count, not order); hw_hs/hol wb_dma.cmp=0.
   #
   # Each cell carries a short `name` -- that is the key `dfm run tests --tests
   # <name>` selects on, and the `image` axis is what `--views` selects on
@@ -162,7 +162,7 @@ fragment:
         image: "${{ images }}"        # tlm,wb,rtl (default); -D images=... to subset
         case:
         - { name: sw_copy, testname: wb_dma_sw_copy_test, plusargs: [] }
-        # CMP_NO_ORDER: the cross-model COMPLETION-ORDER check is not valid for
+        # wb_dma.cmp_order=0: the cross-model COMPLETION-ORDER check is not valid for
         # this test once the operation layer drives it, and the reason is the
         # reference rather than the DUT. The reference is loosely timed (no
         # memory latency), so during the ~320ns window the four arms span it
@@ -173,9 +173,9 @@ fragment:
         # Per-channel DATA and the done COUNT are still compared exactly, and
         # the DUT's own strict-priority order is still asserted by
         # env.sb.check_order().
-        - { name: arb,     testname: wb_dma_arb_test,     plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
-        - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
-        - { name: err,     testname: wb_dma_err_test,     plusargs: [CMP_BY_CHANNEL] }
+        - { name: arb,     testname: wb_dma_arb_test,     plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: err,     testname: wb_dma_err_test,     plusargs: [wb_dma.cmp_by_channel=1] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}"
       uses: hdlsim.vlt.SimUVMCase
@@ -200,8 +200,8 @@ fragment:
       matrix:
         image: [tlm]
         case:
-        - { name: hw_hs, testname: wb_dma_hw_hs_test, plusargs: [NO_CMP] }
-        - { name: hol,   testname: wb_dma_hol_test,   plusargs: [NO_CMP] }
+        - { name: hw_hs, testname: wb_dma_hw_hs_test, plusargs: [wb_dma.cmp=0] }
+        - { name: hol,   testname: wb_dma_hol_test,   plusargs: [wb_dma.cmp=0] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}"
       uses: hdlsim.vlt.SimUVMCase
@@ -220,7 +220,7 @@ fragment:
   #   dfm run uvm.tests-vm -D images=tlm
   #
   # Same images and cases as the two suites above; `pss.op-model-vm-img` adds
-  # `+pss_impl=vm +pss_img=...`, and `pssvm_case.SimUVMCaseVm` gives the run the
+  # `+pssvm.impl=vm +pssvm.img=...`, and `pssvm_case.SimUVMCaseVm` gives the run the
   # environment pyhdl-if needs (README "Running the model in pyvm"). Not in
   # `tests`: those stay on the generated model.
   #============================================================================
@@ -230,28 +230,28 @@ fragment:
         image: "${{ images }}"
         case:
         - { name: sw_copy, testname: wb_dma_sw_copy_test, plusargs: [] }
-        - { name: arb,     testname: wb_dma_arb_test,     plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
-        - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
-        - { name: err,     testname: wb_dma_err_test,     plusargs: [CMP_BY_CHANNEL] }
+        - { name: arb,     testname: wb_dma_arb_test,     plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: err,     testname: wb_dma_err_test,     plusargs: [wb_dma.cmp_by_channel=1] }
         # pssc-debug (F2.9c): the PSS scenario wb_dma_c::par_xfer_a; needs the engine
-        - { name: par_xfer, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
+        - { name: par_xfer, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
         # pssc-debug (M8d4b): par_xfer under seeded memory wait states
-        # (+wb_dma_fuzz=<seed>:<lo>:<hi> ns, wb_dma_mem.svh); same checks must pass
-        - { name: par_xfer_fz1, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, "wb_dma_fuzz=1:0:40"] }
-        - { name: par_xfer_fz2, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, "wb_dma_fuzz=2:0:40"] }
-        - { name: par_xfer_fz3, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, "wb_dma_fuzz=3:0:40"] }
+        # (+wb_dma.fuzz=<seed>:<lo>:<hi> ns, wb_dma_mem.svh); same checks must pass
+        - { name: par_xfer_fz1, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, "wb_dma.fuzz=1:0:40"] }
+        - { name: par_xfer_fz2, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, "wb_dma.fuzz=2:0:40"] }
+        - { name: par_xfer_fz3, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, "wb_dma.fuzz=3:0:40"] }
         # pssc-debug (F2.10c): a uvm_error raised inside the action names it (PSSVM: line)
-        - { name: par_xfer_err, testname: wb_dma_par_xfer_err_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
+        - { name: par_xfer_err, testname: wb_dma_par_xfer_err_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
         # pssc-debug (F7.6e): par_xfer with buffers claimed from the memory map
         # (wb_dma_c::par_xfer_claimed_a, src/pss-env); pyvm only (C refuses claims)
-        - { name: par_xfer_claim, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_CLAIMED] }
-        - { name: desc_claim,     testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_DESC] }
+        - { name: par_xfer_claim, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=claimed] }
+        - { name: desc_claim,     testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=desc] }
         # pssc-debug (M9b1c): the transfers' source fills are inferred
         # (wb_dma_c::par_xfer_infer_a, src/pss-env); pyvm only (C infers nothing)
-        - { name: par_xfer_infer, testname: wb_dma_par_xfer_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_INFER] }
+        - { name: par_xfer_infer, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=infer] }
         # pssc-debug (F7.7b): a corrupted claimed destination is blamed on the copy
         # whose claim held it (PSSVM-EXPECT line, checked by pssvm_case.py)
-        - { name: par_xfer_corrupt, testname: wb_dma_par_xfer_corrupt_test, plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER, PARXFER_CLAIMED] }
+        - { name: par_xfer_corrupt, testname: wb_dma_par_xfer_corrupt_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=claimed] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}-vm"
       uses: hdlsim.vlt.SimUVMCase
@@ -272,8 +272,8 @@ fragment:
       matrix:
         image: [tlm]
         case:
-        - { name: hw_hs, testname: wb_dma_hw_hs_test, plusargs: [NO_CMP] }
-        - { name: hol,   testname: wb_dma_hol_test,   plusargs: [NO_CMP] }
+        - { name: hw_hs, testname: wb_dma_hw_hs_test, plusargs: [wb_dma.cmp=0] }
+        - { name: hol,   testname: wb_dma_hol_test,   plusargs: [wb_dma.cmp=0] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}-vm"
       uses: hdlsim.vlt.SimUVMCase
@@ -299,8 +299,8 @@ fragment:
   #
   # The images are the `native` build (sim-img.<view>.native: the model
   # package over the C engine's `zsp_rt_bc_pkg.sv`, the engine library
-  # linked, no pyhdl-if); `pss.op-model-native-img` adds `+pss_impl=vm
-  # +pss_img=...`. The stock
+  # linked, no pyhdl-if); `pss.op-model-native-img` adds `+pssvm.impl=vm
+  # +pssvm.img=...`. The stock
   # run task needs no environment.
   - name: uvm-universal-native
     strategy:
@@ -308,9 +308,9 @@ fragment:
         image: "${{ images }}"
         case:
         - { name: sw_copy, testname: wb_dma_sw_copy_test, plusargs: [] }
-        - { name: arb,     testname: wb_dma_arb_test,     plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
-        - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [CMP_BY_CHANNEL, CMP_NO_ORDER] }
-        - { name: err,     testname: wb_dma_err_test,     plusargs: [CMP_BY_CHANNEL] }
+        - { name: arb,     testname: wb_dma_arb_test,     plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: err,     testname: wb_dma_err_test,     plusargs: [wb_dma.cmp_by_channel=1] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}-native"
       uses: hdlsim.vlt.SimUVMCase
@@ -329,8 +329,8 @@ fragment:
       matrix:
         image: [tlm]
         case:
-        - { name: hw_hs, testname: wb_dma_hw_hs_test, plusargs: [NO_CMP] }
-        - { name: hol,   testname: wb_dma_hol_test,   plusargs: [NO_CMP] }
+        - { name: hw_hs, testname: wb_dma_hw_hs_test, plusargs: [wb_dma.cmp=0] }
+        - { name: hol,   testname: wb_dma_hol_test,   plusargs: [wb_dma.cmp=0] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}-native"
       uses: hdlsim.vlt.SimUVMCase
@@ -377,7 +377,7 @@ fragment:
       with:
         name: "${{ this.image }}-${{ this.case.name }}"
         testname: wb_dma_pause_arm_test
-        plusargs: ["NO_CMP", "PAUSE_ARM_MODE=${{ this.case.mode }}"]
+        plusargs: ["wb_dma.cmp=0", "+wb_dma.pause_arm_mode=${{ this.case.mode }}"]
 
   # ---- observable events: the model's own execution, as a stream ---------------
   # Same arbitration test the regression runs, with the debug facility switched
@@ -404,7 +404,7 @@ fragment:
     with:
       plusargs:
       - "UVM_TESTNAME=${{ dbg_test }}"
-      - CMP_BY_CHANNEL
+      - wb_dma.cmp_by_channel=1
       - fw_dbg
       - "fw_dbg_level=${{ dbg_level }}"
       - "fw_dbg_clamp=${{ dbg_clamp }}"
@@ -416,7 +416,7 @@ fragment:
   # Simulator-generic: `-D sim=<vlt|vcs|mti|xcm|xsm>` picks the backend, and
   # tests/bench collects all four perf runs into one result file
   # (`dfm run bench.bench -D sim=...`; tests/bench/README.md).
-  # Wall-clock-bounded (runs >= PERF_SECS); +PERF disables the sim-time watchdog.
+  # Wall-clock-bounded (runs >= +wb_dma.perf_secs); +wb_dma.perf=1 disables the sim-time watchdog.
   # Reports xfers/s + Mword/s; the tops also print START/FINISH wall-clock.
   # These name the OPTIMIZED cell explicitly -- a throughput number measured on a
   # debug build would be meaningless, so this is one place the project-wide
@@ -426,19 +426,19 @@ fragment:
     needs: [sim-img.tlm.opt, flags-run-opt]
     with:
       sim: "${{ sim }}"
-      plusargs: [UVM_TESTNAME=wb_dma_perf_test, PERF, PERF_LABEL=TLM, "PERF_SECS=${{ bench_secs }}"]
+      plusargs: [UVM_TESTNAME=wb_dma_perf_test, wb_dma.perf=1, wb_dma.perf_label=TLM, "wb_dma.perf_secs=${{ bench_secs }}"]
 
   - root: uvm-wb-perf
     uses: hdlsim.SimRun
     needs: [sim-img.wb.opt, flags-run-opt]
     with:
       sim: "${{ sim }}"
-      plusargs: [UVM_TESTNAME=wb_dma_perf_test, PERF, PERF_LABEL=SPL_XTOR, "PERF_SECS=${{ bench_secs }}"]
+      plusargs: [UVM_TESTNAME=wb_dma_perf_test, wb_dma.perf=1, wb_dma.perf_label=SPL_XTOR, "wb_dma.perf_secs=${{ bench_secs }}"]
 
   - root: uvm-rtl-perf
     uses: hdlsim.SimRun
     needs: [sim-img.rtl.opt, flags-run-opt]
     with:
       sim: "${{ sim }}"
-      plusargs: [UVM_TESTNAME=wb_dma_perf_test, PERF, PERF_LABEL=RTL, "PERF_SECS=${{ bench_secs }}"]
+      plusargs: [UVM_TESTNAME=wb_dma_perf_test, wb_dma.perf=1, wb_dma.perf_label=RTL, "wb_dma.perf_secs=${{ bench_secs }}"]
 

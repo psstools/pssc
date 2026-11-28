@@ -148,7 +148,7 @@ Wishbone model (wb) and the RTL:
 dfm run uvm.tests-vm --tests par_xfer
 ```
 
-`+pss_seed=<n>` picks the seed, as `--seed` does for `pssc test`.
+`+pssvm.seed=<n>` picks the seed, as `--seed` does for `pssc test`.
 
 ## Compare the traces
 

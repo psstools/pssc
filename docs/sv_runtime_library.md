@@ -123,7 +123,7 @@ Controlled by `zsp_rt_pkg::zsp_rt_verbosity` (default: 1).
 - 1: Action-level tracing (default)
 - 2: Resource-level tracing
 
-Set at runtime via plusarg: `+zsp_verbosity=2`
+Set at runtime via plusarg: `+pssvm.verbosity=2`
 (requires user code to parse and assign `zsp_rt_pkg::zsp_rt_verbosity`).
 
 ---

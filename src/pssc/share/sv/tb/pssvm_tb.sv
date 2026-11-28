@@ -1,24 +1,28 @@
 // pssvm_tb -- the generic bench: runs an image's tests on pssvm_tb_plat.
 //
-//   simv +img=x.zbc [+pssunit=<globs>] [+pssvm_mem=..] [+pssvm_reg=..] [+pssvm_irq=..]
-//   simv +img=x.zbc +pssvm_entry[=<name>] [+pssvm_args=<v>,..] [+pss_seed=<n>]
-//        [+pssvm_trace=DIR]
-//        [+pssvm_opts=seed=<n>,verbosity=<n>,trace=<file>]
+//   simv +pssvm.img=x.zbc [+pssunit.tests=<globs>] [+pssvm.tb.mem=..]
+//        [+pssvm.tb.reg=..] [+pssvm.tb.irq=..]
+//   simv +pssvm.img=x.zbc +pssvm.tb.entry=<name>|. [+pssvm.tb.args=<v>,..]
+//        [+pssvm.seed=<n>] [+pssvm.trace=DIR] [+pssvm.tb.opts=<load options>]
 //
-// With +pssvm_entry the bench runs one entry instead of the image's tests:
-// <name>, or the image's own entry (an action root, `lower_module`) when
-// none is given, and prints `PSSVM-ENTRY: PASS|FAIL <name>` (FAIL, too, when
-// the bench reported a failure: `pssvm_bench_fail`). +pssvm_args are
-// its arguments (decimal): a function's, or an exported action's parameters
-// (`export A(bit[8] mode);`), which fix those fields. +pssvm_opts are
-// the engine's load options (`seed=N`: the seed of the calls it starts).
-// +pss_seed=<n> seeds either engine (pssc test --seed) and is recorded in
-// the trace header: pyvm's +pssvm_trace=DIR file, the C engine's `trace=`.
+// Runtime options are docs/runtime-options.rst's: the engine's are
+// `+pssvm.<key>` (this bench loads one engine, through pssvm::load), the
+// bench's own `+pssvm.tb.<key>`.
+//
+// With +pssvm.tb.entry the bench runs one entry instead of the image's
+// tests: <name>, or with `.` the image's own entry (an action root,
+// `lower_module`), and prints `PSSVM-ENTRY: PASS|FAIL <name>` (FAIL, too,
+// when the bench reported a failure: `pssvm_bench_fail`). +pssvm.tb.args
+// are its arguments (decimal): a function's, or an exported action's
+// parameters (`export A(bit[8] mode);`), which fix those fields.
+// +pssvm.tb.opts are more load options for the engine (the C engine's
+// `trace=<file>`, `step_limit=<n>`, ...); +pssvm.seed=<n> seeds either
+// engine (pssc test --seed) and is recorded in the trace header: pyvm's
+// +pssvm.trace=DIR file, the C engine's `trace=`. +pssvm.platform=<name>
+// is pyvm's platform= (its default under SV: fake).
 //
 // The engine is whichever zsp_rt_bc_pkg variant the build compiled: the C
 // engine over DPI-C (zuspec-rt-eng's) or pyvm under pyhdl-if (be-bc's).
-// +pssvm_opts are its load options (`zsp_rt_bc::load`); +pssvm_platform=<name>
-// adds pyvm's platform= (pyvm's default under SV: fake).
 // Prints the runner's PSSVM-TEST/PSSVM-SUMMARY lines, then
 // `PSSVM-TB: done failed=<n> accesses=<n>`; a load failure counts as one.
 
@@ -28,16 +32,17 @@ module pssvm_tb;
   import pssvm_pkg::*;
   import pssvm_tb_pkg::*;
 
-  // The engine for `img`, or null (and why, on stdout).
-  function automatic zsp_rt_bc load(string img);
-    string opts = "", platform;
-    void'($value$plusargs("pssvm_opts=%s", opts));
-    if ($value$plusargs("pssvm_platform=%s", platform))
-      opts = {opts, opts == "" ? "" : ",", "platform=", platform};
-    return zsp_rt_bc::load(img, opts);
+  // The engine (+pssvm.img), or null (and why, on stdout).
+  function automatic zsp_rt_bc load();
+    string   opts = "";
+    pssvm_if vm;
+    void'($value$plusargs("pssvm.tb.opts=%s", opts));
+    vm = pssvm::load("", opts);
+    return (vm == null) ? null : vm.runtime();
   endfunction
 
-  // Run one entry (+pssvm_entry[=<name>]) to completion.
+  // Run one entry (+pssvm.tb.entry=<name>, `.` the image's own) to
+  // completion.
   task automatic run_entry(zsp_rt_bc_ctxt ctxt, output int failed);
     string           entry = "";
     longint unsigned args[$], noargs[$];
@@ -46,14 +51,15 @@ module pssvm_tb;
     string           dir = "", f = "", a = "";
     int              st = 0;
     int              bench = ctxt.engine.bench_failed();
-    void'($value$plusargs("pssvm_entry=%s", entry));
-    if ($value$plusargs("pssvm_args=%s", a))
+    void'($value$plusargs("pssvm.tb.entry=%s", entry));
+    if (entry == ".") entry = "";
+    if ($value$plusargs("pssvm.tb.args=%s", a))
       for (int i = 0; i <= a.len(); i++)
         if (i == a.len() || a[i] == ",") begin
           args.push_back(longint'(a.substr(st, i - 1).atoi()));
           st = i + 1;
         end
-    if ($value$plusargs("pssvm_trace=%s", dir)) begin
+    if (pssvm_plusargs::get(pssvm_plusargs::name_of(ctxt.engine), "trace", dir)) begin
       f = ctxt.engine.trace(dir, entry == "" ? "entry" : entry);
       if (f != "") $display("PSSVM-TRACE: %s", f);
     end
@@ -74,19 +80,18 @@ module pssvm_tb;
     zsp_rt_bc_ctxt    ctxt;
     pssvm_runner  runner;
     pssvm_tb_irq  irq;
-    string        img;
+    string        entry;
     int           failed;
     out  = new;
     plat = new(out);
-    if (!$value$plusargs("img=%s", img)) $display("PSSVM-ERROR: no +img=<image.zbc>");
-    else eng = load(img);
+    eng  = load();
     if (eng == null) failed = 1;
     else begin
       plat.engine = eng;
       ctxt = new(eng, plat);
       irq  = new(ctxt, out);
       irq.start_plusargs();
-      if ($test$plusargs("pssvm_entry")) run_entry(ctxt, failed);
+      if ($value$plusargs("pssvm.tb.entry=%s", entry)) run_entry(ctxt, failed);
       else begin
         runner = new(ctxt);
         runner.run(failed);

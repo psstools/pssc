@@ -465,7 +465,7 @@ def merge(paths: Sequence[str], out: str) -> None:
 def from_trace(paths: Sequence[str], out: str, image: Optional[str] = None
                ) -> None:
     """Write the statement, branch-arm and register coverage of the traces at
-    ``paths`` (files, or directories of them: ``+pssvm_trace=DIR``) to
+    ``paths`` (files, or directories of them: ``+pssvm.trace=DIR``) to
     ``out`` (``.cdb``: a covsight database with a test per trace, else
     JSON). ``image``: the .zbc the runs ran, for the points they never
     reached, each point's source line and its registers."""
@@ -669,7 +669,7 @@ def add_parser(sub) -> None:
                    ".cdb), else pssunit.coverage/1 JSON")
     t = csub.add_parser("from-trace", help="the statement, branch-arm and "
                         "register coverage of recorded runs (a simulation's "
-                        "+pssvm_trace=DIR files, the C engine's trace=), to "
+                        "+pssvm.trace=DIR files, the C engine's trace=), to "
                         "merge with a standalone run's")
     t.add_argument("traces", nargs="+", metavar="TRACE",
                    help="a trace file (NDJSON or binary), or a directory of them")

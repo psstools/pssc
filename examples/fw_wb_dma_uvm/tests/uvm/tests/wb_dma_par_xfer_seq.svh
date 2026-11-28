@@ -2,7 +2,7 @@
 //
 // pssc-debug (F2.9c): runs the PSS action `wb_dma_c::par_xfer_a`
 // (src/pss/wb_dma_c/actions/par_xfer_a.pss) in the engine behind
-// `+pss_impl=vm`. The engine picks each channel's cfg (addresses,
+// `+pssvm.impl=vm`. The engine picks each channel's cfg (addresses,
 // size, interfaces); this sequence only preloads the source windows and
 // remembers what the engine programmed, so the test can check both copies.
 //
@@ -121,25 +121,29 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
         wb_dma_par_xfer_imp              imp;
 
         if (vm == null)
-            `uvm_fatal("PARXFER", "no PSS VM: run with +pss_impl=vm +pss_img=<image>")
+            `uvm_fatal("PARXFER", "no PSS VM: run with +pssvm.impl=vm +pssvm.img=<image>")
         model.irqc.reset();
-        // +PARXFER_CLAIMED: the claimed variant (src/pss-env), whose buffers
+        // +wb_dma.par_xfer=claimed: the claimed variant (src/pss-env), whose buffers
         // the engine places and whose sources it fills itself (mem_poke).
-        // +PARXFER_DESC: claimed copies on channels 0 and 1 beside a claimed
+        // +wb_dma.par_xfer=desc: claimed copies on channels 0 and 1 beside a claimed
         // descriptor list (written, not run: the RTL has no ED).
-        // +PARXFER_INFER: the source fills are inferred (src/pss-env), one
+        // +wb_dma.par_xfer=infer: the source fills are inferred (src/pss-env), one
         // per transfer, and poke their sources like the claimed variant.
-        if ($test$plusargs("PARXFER_CLAIMED"))
-            entry = "wb_dma_c::par_xfer_claimed_a";
-        else if ($test$plusargs("PARXFER_DESC"))
-            entry = "wb_dma_c::desc_claimed_a";
-        else if ($test$plusargs("PARXFER_INFER"))
-            entry = "wb_dma_c::par_xfer_infer_a";
-        else begin
-            // The scenario's source windows (0x0000.. and 0x1000.., < 0x0f00 +
-            // 64 words each), in both memories: src_if is the engine's choice.
-            preload(0, 32'h0000_0000, 'h2000 / 4, 16'hC0DE);
-            preload(1, 32'h0000_0000, 'h2000 / 4, 16'hBEEF);
+        begin : variant_sel   // +wb_dma.par_xfer=claimed|desc|infer
+            string variant = "";
+            void'($value$plusargs("wb_dma.par_xfer=%s", variant));
+            if (variant == "claimed")
+                entry = "wb_dma_c::par_xfer_claimed_a";
+            else if (variant == "desc")
+                entry = "wb_dma_c::desc_claimed_a";
+            else if (variant == "infer")
+                entry = "wb_dma_c::par_xfer_infer_a";
+            else begin
+                // The scenario's source windows (0x0000.. and 0x1000.., < 0x0f00 +
+                // 64 words each), in both memories: src_if is the engine's choice.
+                preload(0, 32'h0000_0000, 'h2000 / 4, 16'hC0DE);
+                preload(1, 32'h0000_0000, 'h2000 / 4, 16'hBEEF);
+            end
         end
 
         imp = new_imp();
@@ -186,7 +190,7 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
         if (entry == "wb_dma_c::desc_claimed_a") check_descs(imp);
     endtask
 
-    // The descriptor list the engine wrote (+PARXFER_DESC): two descriptors
+    // The descriptor list the engine wrote (wb_dma.par_xfer=desc): two descriptors
     // from the first word written, linked by `next`, the last with EOL, every
     // word in the DUT's RAM as written, and none of the list, its two pieces
     // of source and destination, or the channels' copies overlapping another.

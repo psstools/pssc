@@ -154,7 +154,7 @@ compile PSS sources to a target
    sv-progseq: name an enum item <ENUM>\_<ITEM> ('prefixed', default: ``op_e { RD }`` is OP_RD) or as written ('verbatim'; two enums' items of one name are refused) (one of ``prefixed``, ``verbatim``)
 
 ``--with-gen``
-   op-model-sv-vm: also hold op-model-sv's generated implementation, and <root>_root_sel::create, which +pss_impl=vm\|gen (default gen) steers at run time
+   op-model-sv-vm: also hold op-model-sv's generated implementation, and <root>_root_sel::create, which +pssvm.impl=vm\|gen (default gen) steers at run time
 
 ``--emit EMIT``
    python target: on-disk artifact to write (none: in-memory only; repr: class-name manifest; pickle: pickled class-name manifest). Default: none. (one of ``none``, ``repr``, ``pickle``)
@@ -910,7 +910,7 @@ Machine-readable output:
 ``pssc sim``
 ------------
 
-server-mode simulations (``+pssvm_serve``) registered with the workspace daemon
+server-mode simulations (``+pssvm.serve=1``) registered with the workspace daemon
 
 ``pssc sim list``
 ~~~~~~~~~~~~~~~~~
@@ -936,7 +936,7 @@ run the selected tests in a simulation and wait for them
    print one JSON object
 
 ``SEL``
-   test name or glob, as for ``+pssunit=`` (none: every test) (optional)
+   test name or glob, as for ``+pssunit.tests=`` (none: every test) (optional)
 
 ``--timeout SECONDS``
    give up waiting after this long (default: wait)
@@ -1004,7 +1004,7 @@ debug a simulation: a ``pssc dbg`` session on its VM (not stopped; set breakpoin
 ``pssc sim resume``
 ~~~~~~~~~~~~~~~~~~~
 
-go on from a test held by ``+pssvm_dbg_on_fail`` (the simulation is held after it failed; ``held`` in ``pssc sim log``)
+go on from a test held by ``+pssvm.dbg_on_fail=1`` (the simulation is held after it failed; ``held`` in ``pssc sim log``)
 
 ``--session ID``
    the session, by id or name (default: the only one)
@@ -1161,7 +1161,7 @@ Machine-readable output:
 ``pssc cov from-trace``
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-the statement, branch-arm and register coverage of recorded runs (a simulation's +pssvm_trace=DIR files, the C engine's trace=), to merge with a standalone run's
+the statement, branch-arm and register coverage of recorded runs (a simulation's +pssvm.trace=DIR files, the C engine's trace=), to merge with a standalone run's
 
 ``TRACE``
    a trace file (NDJSON or binary), or a directory of them (required)

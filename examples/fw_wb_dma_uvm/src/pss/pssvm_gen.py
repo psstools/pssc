@@ -5,7 +5,7 @@ fw-wb-dma packages. This one runs the pssc this example lives in, as a
 subprocess with that repo's Python (`PSSC_ROOT`, `PSSC_PYTHON`; env.sh sets
 both), on target `op-model-sv-vm --with-gen`. The package it writes holds the
 generated model AND the pyvm facade, and `<root>_root_sel::create` picks one
-at run time from `+pss_impl=gen|vm` (default gen).
+at run time from `+pssvm.impl=gen|vm` (default gen).
 
 Output, in compile order: `zsp_rt_bc_pkg.sv` (the generic runtime; one of
 its two variants, below) with the `.svh` files it includes, `pssvm_pkg.sv`
@@ -27,6 +27,48 @@ import asyncio
 import hashlib
 import os
 import shutil
+
+
+#: The code of THIS repo (`PSSC_ROOT`) that shapes these tasks' output: pssc,
+#: its parser and engine packages (the runtime SV files the tasks copy out
+#: live in them). dv-flow restores a task's last output without calling it
+#: while its params and inputs are unchanged, so a task records this
+#: fingerprint in its memento and names `UpToDate` as its `uptodate:` hook
+#: (pssc `dvflow/fingerprint.py`).
+_CODE_DIRS = ("src/pssc", "packages/pssparser/python/pssparser",
+              "packages/zuspec-ir-core/src/zuspec/ir/core",
+              "packages/zuspec-be-bc/src/zuspec/be/bc",
+              "packages/zuspec-solver/src/zuspec/solver",
+              "packages/zuspec-rt-core/src/zuspec/rt/core",
+              "packages/zuspec-rt-eng/src/zuspec/rt/eng",
+              "packages/dv-solve/src/dv_solve")
+_code_fp = None
+
+
+def _code():
+    """The fingerprint of `_CODE_DIRS` under `PSSC_ROOT` and of this file,
+    by pssc's `files_fingerprint` (loaded from that tree, not from the pssc
+    dv-flow imports). Once per process."""
+    global _code_fp
+    if _code_fp is None:
+        import importlib.util
+        root = os.environ.get("PSSC_ROOT", "")
+        spec = importlib.util.spec_from_file_location(
+            "_pssc_fingerprint",
+            os.path.join(root, "src/pssc/dvflow/fingerprint.py"))
+        fp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fp)
+        _code_fp = fp.files_fingerprint(
+            [os.path.join(root, d) for d in _CODE_DIRS]
+            + [os.path.abspath(__file__)])
+    return _code_fp
+
+
+async def UpToDate(ctxt):
+    """dv-flow `uptodate:` hook: up to date only while the code that made
+    the output is unchanged."""
+    m = ctxt.memento
+    return isinstance(m, dict) and m.get("code") == _code()
 
 
 def _params(input, name, default):
@@ -120,6 +162,7 @@ async def OpModelSvVm(ctxt, input):
         out.append(ctxt.mkDataItem("hdlsim.SimElabArgs", dpilibs=[lib]))
     prev = input.memento or {}
     if (not input.changed and prev.get("sig") == sig
+            and prev.get("code") == _code()
             and all(os.path.isfile(os.path.join(rundir, f)) for f in files)):
         return TaskDataResult(changed=False, output=out, memento=prev)
 
@@ -136,17 +179,17 @@ async def OpModelSvVm(ctxt, input):
     for n, f in rt:
         shutil.copy(f, os.path.join(rundir, n))
     return TaskDataResult(status=0, changed=True, output=out,
-                          memento={"sig": sig})
+                          memento={"sig": sig, "code": _code()})
 
 
 async def PssvmImage(ctxt, input):
     """The pyvm image of the same sources (`pssc build --api --image`), for
-    the `+pss_impl=vm` test cells. Output: an `hdlsim.SimRunArgs` item with
-    `+pss_impl=vm +pss_img=<rundir>/<root>.zbc`, so a run task that needs
+    the `+pssvm.impl=vm` test cells. Output: an `hdlsim.SimRunArgs` item with
+    `+pssvm.impl=vm +pssvm.img=<rundir>/<root>.zbc`, so a run task that needs
     this one starts the model on the engine the image compiled with no
     other change, and a `zuspecImage` FileSet holding the image (for
     `SvApi`). Param `impl` (default `vm`; `native` for the C engine's
-    image) adds `--native` to the build: `+pss_impl` is `vm` either way.
+    image) adds `--native` to the build: `+pssvm.impl` is `vm` either way.
     Param `exports`: the `--export-action` names and patterns (pssvm-plan
     8d: the actions the bench runs through `pssc sv-api`'s package)."""
     from dv_flow.mgr import FileSet, TaskDataResult
@@ -174,11 +217,12 @@ async def PssvmImage(ctxt, input):
             h.update(fp.read())
     sig = h.hexdigest()
     out = [ctxt.mkDataItem("hdlsim.SimRunArgs",
-                           plusargs=["pss_impl=vm", "pss_img=" + img]),
+                           plusargs=["pssvm.impl=vm", "pssvm.img=" + img]),
            FileSet(src=input.name, filetype="zuspecImage", basedir=rundir,
                    files=[rootc + ".zbc"])]
     prev = input.memento or {}
-    if not input.changed and prev.get("sig") == sig and os.path.isfile(img):
+    if (not input.changed and prev.get("sig") == sig
+            and prev.get("code") == _code() and os.path.isfile(img)):
         return TaskDataResult(changed=False, output=out, memento=prev)
 
     env = dict(os.environ, PSSC_NO_DAEMON="1",
@@ -192,7 +236,7 @@ async def PssvmImage(ctxt, input):
         print("pssvm_gen: pssc build failed; see %s/pssc_build.log" % rundir)
         return TaskDataResult(status=1, changed=True)
     return TaskDataResult(status=0, changed=True, output=out,
-                          memento={"sig": sig})
+                          memento={"sig": sig, "code": _code()})
 
 
 async def SvApi(ctxt, input):
@@ -233,6 +277,7 @@ async def SvApi(ctxt, input):
     sig = h.hexdigest()
     prev = input.memento or {}
     if (not input.changed and prev.get("sig") == sig
+            and prev.get("code") == _code()
             and os.path.isfile(os.path.join(rundir, sv))):
         return TaskDataResult(changed=False, output=out, memento=prev)
     env = dict(os.environ, PSSC_NO_DAEMON="1",
@@ -246,7 +291,7 @@ async def SvApi(ctxt, input):
         print("pssvm_gen: pssc sv-api failed; see %s/pssc_sv_api.log" % rundir)
         return TaskDataResult(status=1, changed=True)
     return TaskDataResult(status=0, changed=True, output=out,
-                          memento={"sig": sig})
+                          memento={"sig": sig, "code": _code()})
 
 
 async def Check(ctxt, input):
@@ -277,4 +322,4 @@ async def Check(ctxt, input):
     if rc != 0:
         print("pssvm_gen: pssc parse failed; see %s" % log)
         return TaskDataResult(status=1, changed=True)
-    return TaskDataResult(status=0, changed=True)
+    return TaskDataResult(status=0, changed=True, memento={"code": _code()})

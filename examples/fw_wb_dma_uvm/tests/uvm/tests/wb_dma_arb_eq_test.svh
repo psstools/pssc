@@ -3,7 +3,7 @@
 // engine round-robins per chunk. The completion ORDER is scheduling freedom
 // (may differ SPL vs RTL), so this test asserts only per-channel copy
 // correctness and the done COUNT -- not a fixed order. The cross-comparator is
-// run with +CMP_BY_CHANNEL +CMP_NO_ORDER: per-channel data streams must still
+// run with wb_dma.cmp_by_channel=1 wb_dma.cmp_order=0: per-channel data streams must still
 // match exactly (channel-keying absorbs the interleave), and the SET of
 // completions must match, but not their sequence.
 class wb_dma_arb_eq_test extends wb_dma_base_test;

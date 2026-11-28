@@ -96,6 +96,9 @@ COMMON_PKG = """package zsp_rt_bc_pkg;
     static function zsp_rt_bc load(string img, string opts = "");
       return null;
     endfunction
+    static function string image_root(string img);
+      return "";
+    endfunction
   endclass
 endpackage
 """

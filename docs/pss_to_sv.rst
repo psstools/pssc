@@ -304,7 +304,7 @@ Level     Macro                   Output
 
 Set at simulation startup::
 
-    ./simv +zsp_verbosity=2
+    ./simv +pssvm.verbosity=2
 
 Or programmatically in your testbench::
 

@@ -12,7 +12,7 @@ the log into a fake for the checks.
 ``build`` generates the package (``gen_py.generate`` with op-model-sv),
 writes the testbench (the platform is generated from the import API) and
 builds one Verilator binary per root component, every exported test in it
-and chosen by ``+test=``. ``run`` runs one test; ``Log`` is what it made.
+and chosen by ``+pssvm.tb.test=``. ``run`` runs one test; ``Log`` is what it made.
 """
 
 from __future__ import annotations
@@ -187,8 +187,8 @@ module top;
     plat_c plat = new();
     @EXP_IF@ dut;
     string test, path;
-    if ($value$plusargs("served=%s", path)) plat.load(path);
-    if (!$value$plusargs("test=%s", test)) $fatal(1, "no +test=");
+    if ($value$plusargs("pssvm.tb.served=%s", path)) plat.load(path);
+    if (!$value$plusargs("pssvm.tb.test=%s", test)) $fatal(1, "no +pssvm.tb.test=");
     dut = @ROOT@ #(plat_c)::create(plat);
 @SETUP@
     case (test)
@@ -382,8 +382,8 @@ def run(built: Built, test: str, reads: Sequence[int] = (),
         for name, vs in (returns or {}).items():
             for v in vs:
                 f.write("%s %x\n" % (name, v & (1 << 64) - 1))
-    p = subprocess.run([built.sim, "+test=" + built.methods[test],
-                        "+served=" + path], cwd=work_dir,
+    p = subprocess.run([built.sim, "+pssvm.tb.test=" + built.methods[test],
+                        "+pssvm.tb.served=" + path], cwd=work_dir,
                        capture_output=True, text=True, timeout=RUN_TIMEOUT)
     return parse((p.stdout + p.stderr).splitlines(), built.imports)
 

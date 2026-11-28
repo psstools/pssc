@@ -13,7 +13,7 @@
 //                                       attribution)
 //   * pssvm_dbg_wait   -- hold sim time for a debugger
 //   * pssvm_runner     -- runs the image's pssunit tests
-//   * module pssvm_dbg -- where the model is, as signals (`+pssvm_dbgsig`)
+//   * module pssvm_dbg -- where the model is, as signals (load option `dbg_signal=1`, `+pssvm.dbg_signal=1`)
 //
 // Design: docs/design/pss-test-debug-env-design.md (§10),
 // docs/design/pssvm-in-practice.md (§2.1, §3.0.3).
@@ -75,7 +75,83 @@ package pssvm_pkg;
     return pssvm_report("bench", "error", kind, msg, keys);
   endfunction
 
-  // Runs the image's tests: those `+pssunit=SEL` selects (comma-separated
+  // Runtime options (docs/runtime-options.rst). An engine is named when
+  // the face loads it (`pssvm::load`: `name=`, else its root type) and
+  // reads `+pssvm.<name>.<key>=<value>`, else `+pssvm.<key>=<value>` while
+  // it is the only engine; with several engines a global engine option is
+  // a load error. Every option has a value (`=1` for a flag). This package
+  // is the only reader of plusargs: zsp_rt_bc_pkg gets load options.
+  class pssvm_plusargs;
+    static string         names[$];   // engines the face loaded, in order
+    static zsp_rt_bc_base engines[$];
+
+    // What an engine reads. The load options among them (`load_key`) go to
+    // zsp_rt_bc::load, a plusarg winning over the bench's `opts`.
+    static function void engine_keys(output string keys[$]);
+      keys = '{"img", "root", "platform", "seed", "seed_mode", "verbosity",
+               "dbg_signal", "dbg_start", "dbg_on_fail", "trace", "serve",
+               "run", "impl"};
+    endfunction
+
+    static function bit load_key(string key);
+      return key inside {"root", "platform", "seed", "seed_mode", "verbosity",
+                         "dbg_signal", "dbg_start"};
+    endfunction
+
+    // `+pssvm.<key>=<value>`, whatever is loaded.
+    static function bit global(string key, output string v);
+      return $value$plusargs({"pssvm.", key, "=%s"}, v);
+    endfunction
+
+    // Option `key` of engine `name`: `+pssvm.<name>.<key>`, else the global
+    // `+pssvm.<key>` while at most one engine is loaded.
+    static function bit get(string name, string key, output string v);
+      if (name != "" && $value$plusargs({"pssvm.", name, ".", key, "=%s"}, v))
+        return 1;
+      if (engines.size() <= 1 && global(key, v)) return 1;
+      return 0;
+    endfunction
+
+    // A flag: given, and not "0".
+    static function bit flag(string name, string key);
+      string v;
+      return get(name, key, v) && v != "0" && v != "";
+    endfunction
+
+    // The name the face loaded `e` under ("" for an engine it did not).
+    static function string name_of(zsp_rt_bc_base e);
+      foreach (engines[i]) if (engines[i] == e) return names[i];
+      return "";
+    endfunction
+
+    // Why engine `name` cannot be loaded now ("": it can).
+    static function string refusal(string name);
+      string keys[$], v, given = "", all = "";
+      if (name == "tb")
+        return "the engine name 'tb' is reserved (+pssvm.tb.* is the generic bench's)";
+      foreach (names[i])
+        if (names[i] == name)
+          return $sformatf("an engine named '%s' is loaded already: name the second one (name=)",
+                           name);
+      if (engines.size() == 0) return "";
+      engine_keys(keys);
+      foreach (keys[i])
+        if (global(keys[i], v))
+          given = {given, given == "" ? "" : ", ", "+pssvm.", keys[i]};
+      if (given == "") return "";
+      foreach (names[i]) all = {all, names[i], ", "};
+      return $sformatf({"%s applies to one engine, and %s%s makes two: ",
+                        "give it per engine, +pssvm.<name>.<key>"},
+                       given, all, name);
+    endfunction
+
+    static function void add(string name, zsp_rt_bc_base e);
+      names.push_back(name);
+      engines.push_back(e);
+    endfunction
+  endclass
+
+  // Runs the image's tests: those `+pssunit.tests=SEL` selects (comma-separated
   // globs, `*` and `?`, on `comp::fn` or `fn`), or every test. Each test
   // runs between the setup and teardown hooks; it passes when its calls
   // complete and no pssunit check fails (or, for a test that expects an
@@ -91,18 +167,18 @@ package pssvm_pkg;
   // the first test, and then keeps the model and design from one test to
   // the next (no fresh tree, no reset).
   //
-  // With `+pssvm_serve[=name]` the runner is in server mode instead: it
+  // With `+pssvm.serve=<name>` (`=1`: the default) the runner is in server mode instead: it
   // registers with the workspace daemon (`PSSC_SIM_SOCKET`, else the
   // cwd's) and answers its requests until the daemon ends the session;
   // each `run {sel}` request runs the tests `sel` selects, as above.
   //
-  // With `+pssvm_dbg_on_fail` a failing test holds the simulation instead
+  // With `+pssvm.dbg_on_fail=1` a failing test holds the simulation instead
   // of going on (`PSSVM-DBG: held name @t`; `pssvm_dbg_wait`): a debugger
   // can attach (`pssc sim attach`), the code be reloaded (`pssc sim
   // reload`), and `pssc sim resume [--rerun]` goes on, or runs the test
   // again first. Only the last run of a test counts.
   //
-  // With `+pssvm_trace=DIR` each run of a test writes a trace of its
+  // With `+pssvm.trace=DIR` each run of a test writes a trace of its
   // events, setup and teardown included, to `DIR/<test-id>.ndjson`
   // (`PSSVM-TRACE: file`), each event with its sim time: `pssc trace show
   // FILE --at 1.234us`.
@@ -122,12 +198,16 @@ package pssvm_pkg;
 
     function new(zsp_rt_bc_ctxt c);
       string arg;
+      string name = pssvm_plusargs::name_of(c.engine);
       ctxt = c;
-      if ($value$plusargs("pssunit=%s", arg)) split(arg);
-      if ($value$plusargs("pssvm_serve=%s", serve_name)) serving = 1;
-      else if ($test$plusargs("pssvm_serve")) serving = 1;
-      dbg_on_fail = $test$plusargs("pssvm_dbg_on_fail");
-      void'($value$plusargs("pssvm_trace=%s", trace_dir));
+      if ($value$plusargs("pssunit.tests=%s", arg)) split(arg);
+      // +pssvm.[<name>.]serve=<daemon name>; "1": the default one
+      if (pssvm_plusargs::get(name, "serve", serve_name) && serve_name != "0") begin
+        serving = 1;
+        if (serve_name == "1") serve_name = "";
+      end
+      dbg_on_fail = pssvm_plusargs::flag(name, "dbg_on_fail");
+      void'(pssvm_plusargs::get(name, "trace", trace_dir));
     endfunction
 
     // Server mode: register, then answer requests (simulation time moves
@@ -397,6 +477,8 @@ package pssvm_pkg;
   // root: "dma1").
   typedef struct { string name; string value; } pssvm_override_t;
   typedef pssvm_override_t pssvm_overrides_t[$];
+  // One run of a run list (`+pssvm.<name>.run=A:ov;A:ov`, pssvm_if::runs).
+  typedef struct { string action; pssvm_overrides_t ov; } pssvm_run_t;
 
   // What a listener hears.
   class pssvm_event;
@@ -489,9 +571,20 @@ package pssvm_pkg;
 
     // The generic runtime underneath.
     pure virtual function zsp_rt_bc runtime();
+
+    // ---- runtime options (docs/runtime-options.rst) -------------------------
+    // The engine's name: `+pssvm.<name>.<key>` reaches it.
+    pure virtual function string name();
+    // Option `key` of this engine: `+pssvm.<name>.<key>=<value>`, else
+    // `+pssvm.<key>` while it is the only engine. 1 when given.
+    pure virtual function bit    option(string key, output string value);
+    // Its run list, `+pssvm.<name>.run=A:ov;A:ov` ("A:ov" as parse_run):
+    // what a sequence that runs actions by name iterates.
+    pure virtual function void   runs(output pssvm_run_t list[$]);
   endclass
 
   typedef class pssvm_vm;
+  typedef class pssvm;
 
   // Carries the generic runtime's events to a pssvm_vm.
   class pssvm_relay implements zsp_rt_bc_listener;
@@ -517,11 +610,34 @@ package pssvm_pkg;
     protected pssvm_listener lsn[$];
     protected int            st_of[process];
     protected string         err_of[process];
+    protected string         nm;
 
-    function new(zsp_rt_bc eng);
+    function new(zsp_rt_bc eng, string name = "");
       pssvm_relay r = new(this);
       this.eng = eng;
+      this.nm  = name;
       eng.add_listener(r);
+    endfunction
+
+    virtual function string name();
+      return nm;
+    endfunction
+
+    virtual function bit option(string key, output string value);
+      return pssvm_plusargs::get(nm, key, value);
+    endfunction
+
+    virtual function void runs(output pssvm_run_t list[$]);
+      string v, items[$];
+      list.delete();
+      if (!option("run", v)) return;
+      pssvm_split(v, ";", items);
+      foreach (items[i]) begin
+        pssvm_run_t r;
+        if (items[i] == "") continue;
+        pssvm::parse_run(items[i], r.action, r.ov);
+        list.push_back(r);
+      end
     endfunction
 
     // ---- pssvm_if ------------------------------------------------------- //
@@ -817,14 +933,63 @@ package pssvm_pkg;
       pss_stim_id = id;
     endfunction
 
-    // Load image `img` (`opts`: "seed=7", ...; `+pss_seed` wins). null,
-    // with the load error printed, on failure.
-    static function pssvm_if load(string img, string opts = "");
-      zsp_rt_bc e = zsp_rt_bc::load(img, opts);
+    // Load image `img` as an engine named by `opts`'s `name=`, else its
+    // root type (`root=`, else the image's own). `img` "": the image of
+    // `+pssvm.<name>.img` / `+pssvm.img`. Each load option given as
+    // `+pssvm.[<name>.]<key>` wins over `opts` ("seed=7", ...). null, with
+    // the error printed (`PSSVM-ERROR: pssvm::load: ...`), on failure.
+    static function pssvm_if load(string img = "", string opts = "");
+      return load_as("", img, opts);
+    endfunction
+
+    // `load`, naming the engine `name` (an instance path, say).
+    static function pssvm_if load_as(string name, string img = "",
+                                     string opts = "");
+      string n = name, v, why;
+      zsp_rt_bc e;
       pssvm_vm vm;
+      v = zsp_rt_bc_take_opt(opts, "name");
+      if (n == "") n = v;
+      if (n == "" && img == "" && pssvm_plusargs::engines.size() > 0)
+        return refuse_load(n, {"a second engine needs a name: pssvm::load_as(name) ",
+                               "and +pssvm.<name>.img=FILE"});
+      if (img == "" && !pssvm_plusargs::get(n, "img", img))
+        return refuse_load(n, (n == "")
+          ? "no image: pass one, or +pssvm.img=FILE"
+          : $sformatf("no image: pass one, or +pssvm.%s.img=FILE", n));
+      if (n == "") begin
+        string ro = opts;
+        n = zsp_rt_bc_take_opt(ro, "root");
+      end
+      if (n == "") n = zsp_rt_bc::image_root(img);
+      // An engine that cannot read the image's root (the C variant) runs
+      // unnamed while it is the only one: the global options reach it.
+      if (n == "" && pssvm_plusargs::engines.size() > 0)
+        return refuse_load(n, $sformatf({"%s: cannot tell its root (this engine ",
+                                         "cannot read it): name the engine (name=)"},
+                                        img));
+      why = pssvm_plusargs::refusal(n);
+      if (why != "") return refuse_load(n, why);
+      begin
+        string keys[$];
+        pssvm_plusargs::engine_keys(keys);
+        foreach (keys[i])
+          if (pssvm_plusargs::load_key(keys[i]) && pssvm_plusargs::get(n, keys[i], v)) begin
+            void'(zsp_rt_bc_take_opt(opts, keys[i]));
+            opts = {opts, opts == "" ? "" : ",", keys[i], "=", v};
+          end
+      end
+      e = zsp_rt_bc::load(img, opts);
       if (e == null) return null;
-      vm = new(e);
+      pssvm_plusargs::add(n, e);
+      vm = new(e, n);
       return vm;
+    endfunction
+
+    local static function pssvm_if refuse_load(string name, string why);
+      $display("PSSVM-ERROR: pssvm::load%s: %s",
+               name == "" ? "" : {" ", name}, why);
+      return null;
     endfunction
 
     // "sz=64,mode=MEM2PERIPH" -> '{'{"sz","64"}, '{"mode","MEM2PERIPH"}}.
@@ -874,7 +1039,7 @@ package pssvm_pkg;
   endclass
 endpackage
 
-// Where the PSS model is, as signals (`+pssvm_dbgsig`): instantiate it
+// Where the PSS model is, as signals (load option `dbg_signal=1`, `+pssvm.dbg_signal=1`): instantiate it
 // anywhere (`pssvm_dbg u_pssvm_dbg();`) and add its signals to the
 // waveform. `cur_op` is the function a call runs, `cur_file`/`cur_line`
 // the statement it last stopped at; `seq` counts the updates.

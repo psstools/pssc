@@ -75,7 +75,7 @@ Seeds
 parent's seed and the action's name and position in the activity, so adding
 an unrelated action to a scenario leaves the other actions' values unchanged.
 Both engines give the same values for the same seed, in and out of
-simulation. In simulation, ``+pss_seed_mode=stream`` selects the older
+simulation. In simulation, ``+pssvm.seed_mode=stream`` selects the older
 positional seeds (see :doc:`simulation`).
 
 Seeing a solve: the ``solve`` trace event

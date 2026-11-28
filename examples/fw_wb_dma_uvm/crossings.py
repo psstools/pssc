@@ -25,10 +25,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = {
     "sw_copy":  ("wb_dma_sw_copy_test", []),
-    "arb":      ("wb_dma_arb_test", ["+CMP_BY_CHANNEL", "+CMP_NO_ORDER"]),
-    "par_xfer": ("wb_dma_par_xfer_test", ["+CMP_BY_CHANNEL", "+CMP_NO_ORDER"]),
+    "arb":      ("wb_dma_arb_test", ["+wb_dma.cmp_by_channel=1", "+wb_dma.cmp_order=0"]),
+    "par_xfer": ("wb_dma_par_xfer_test", ["+wb_dma.cmp_by_channel=1", "+wb_dma.cmp_order=0"]),
     "par_xfer_claim": ("wb_dma_par_xfer_test",
-                       ["+CMP_BY_CHANNEL", "+CMP_NO_ORDER", "+PARXFER_CLAIMED"]),
+                       ["+wb_dma.cmp_by_channel=1", "+wb_dma.cmp_order=0", "+wb_dma.par_xfer=claimed"]),
 }
 __doc__ += "".join(f"    {n}: {t} {' '.join(p)}\n" for n, (t, p) in CASES.items())
 
@@ -57,8 +57,8 @@ def run(view: str, name: str, outdir: str) -> dict:
                                            os.path.join(root, "src/pssc/share/py")]))
     log = os.path.join(outdir, f"{view}-{name}.log")
     with open(log, "w") as f:
-        subprocess.run([simv, f"+UVM_TESTNAME={test}", *plus, "+pss_impl=vm",
-                        f"+pss_img={img}"], cwd=outdir, env=env, stdout=f,
+        subprocess.run([simv, f"+UVM_TESTNAME={test}", *plus, "+pssvm.impl=vm",
+                        f"+pssvm.img={img}"], cwd=outdir, env=env, stdout=f,
                        stderr=subprocess.STDOUT)
     text = open(log, errors="replace").read()
     wall = re.search(r"walltime ([0-9.]+) s", text)

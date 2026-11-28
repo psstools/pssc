@@ -54,3 +54,19 @@ def test_scanner_finds_each_import_form(tmp_path):
         "import psscx\n")
     got = [(line, mod) for _, line, mod in _pssc_imports(tmp_path)]
     assert got == [(1, "pssc.cli"), (2, "pssc"), (4, "pssc")]
+
+
+def test_generic_sv_runtime_reads_no_plusargs():
+    """be-bc's zsp_rt_bc_pkg (both variants) reads no plusargs: pssvm_pkg,
+    the PSS face, reads ``+pssvm.*`` and passes load options
+    (docs/design/plusargs-plan.md R6)."""
+    import pathlib
+    import re
+    from zuspec.be.bc.share import sv_dir
+    from zuspec.rt import eng
+    read = re.compile(r"\$(value|test)\$plusargs")
+    bad = [f"{f}:{n}" for d in (sv_dir(), eng.SHARE_DIR)
+           for f in sorted(pathlib.Path(d).rglob("*.sv*"))
+           for n, line in enumerate(f.read_text().splitlines(), 1)
+           if read.search(line.split("//", 1)[0])]
+    assert not bad, bad

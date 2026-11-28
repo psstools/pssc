@@ -36,6 +36,7 @@ This package covers:
    hot-reload
    simulation
    python-host
+   runtime-options
    ctrf-report
    test-internals
    annotations

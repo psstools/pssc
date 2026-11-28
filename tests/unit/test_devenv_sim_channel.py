@@ -177,7 +177,7 @@ def test_daemon_keeps_alive_with_session_and_ends_it(pssd):
     _wait(lambda: registry.REGISTRY.list() == [])
 
 
-# -- P3.5a2: a Verilator testbench in server mode (`+pssvm_serve=NAME`) ------ #
+# -- P3.5a2: a Verilator testbench in server mode (`+pssvm.serve=NAME`) ------ #
 
 def _shim_tests():
     import sys
@@ -200,8 +200,8 @@ def test_verilator_serve(pssd, tmp_path, capsys):
     assert r.returncode == 0, r.stdout + r.stderr
     st._build(tmp_path, st.RUNNER_TB)
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          "+pssvm_serve=tbX"], cwd=tmp_path, env=env,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          "+pssvm.serve=tbX"], cwd=tmp_path, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         _wait(lambda: len(REGISTRY) == 1 or p.poll() is not None, 60)
@@ -452,8 +452,8 @@ def test_verilator_reload(pssd, tmp_path, capsys):
     st._build(tmp_path, st.RUNNER_TB)
     env = st._env()
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          "+pssvm_serve=tbV"], cwd=tmp_path, env=env,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          "+pssvm.serve=tbV"], cwd=tmp_path, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         _wait(lambda: len(REGISTRY) == 1 or p.poll() is not None, 60)
@@ -702,8 +702,8 @@ def test_verilator_attach(pssd, tmp_path, capsys):
     st._build(tmp_path, st.RUNNER_TB)
     env = st._env()
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          "+pssvm_serve=tbV"], cwd=tmp_path, env=env,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          "+pssvm.serve=tbV"], cwd=tmp_path, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         _wait(lambda: len(REGISTRY) == 1 or p.poll() is not None, 60)
@@ -734,7 +734,7 @@ def test_verilator_attach(pssd, tmp_path, capsys):
     assert m and m.group(1) == m.group(2), out
 
 
-# --- P3.7b: `+pssvm_dbg_on_fail`, `pssc sim resume` --------------------------
+# --- P3.7b: `+pssvm.dbg_on_fail=1`, `pssc sim resume` --------------------------
 
 def test_verilator_dbg_on_fail(pssd, tmp_path, capsys):
     """A failing test holds a simulation that is not serving: it registers
@@ -750,8 +750,8 @@ def test_verilator_dbg_on_fail(pssd, tmp_path, capsys):
     st._build(tmp_path, st.RUNNER_TB)
     env = st._env()
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          "+pssunit=t_v", "+pssvm_dbg_on_fail"], cwd=tmp_path,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          "+pssunit.tests=t_v", "+pssvm.dbg_on_fail=1"], cwd=tmp_path,
                          env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     try:
@@ -809,7 +809,7 @@ def test_shim_trace(tmp_path):
 
 
 def test_verilator_trace(tmp_path, capsys):
-    """``+pssvm_trace=DIR``: each test run writes its trace (``PSSVM-TRACE:
+    """``+pssvm.trace=DIR``: each test run writes its trace (``PSSVM-TRACE:
     file``), each event with its sim time; ``pssc trace show --at`` the
     test's end time gives its last event."""
     import json
@@ -821,8 +821,8 @@ def test_verilator_trace(tmp_path, capsys):
         pytest.skip("verilator or pyhdl-if not found")
     img = _rl_image(tmp_path, 5)
     st._build(tmp_path, st.RUNNER_TB)
-    p = subprocess.run([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                        "+pssvm_trace=tr"], cwd=tmp_path, env=st._env(),
+    p = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                        "+pssvm.trace=tr"], cwd=tmp_path, env=st._env(),
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, timeout=120)
     out = p.stdout
@@ -857,7 +857,7 @@ component tests_c {
 
 
 def test_verilator_dbgsig(tmp_path):
-    """``+pssvm_dbgsig``: module ``pssvm_dbg`` shows the function a call
+    """``+pssvm.dbg_signal=1``: module ``pssvm_dbg`` shows the function a call
     runs and the line it last stopped at; without the plusarg it stays
     still."""
     import re
@@ -884,7 +884,7 @@ def test_verilator_dbgsig(tmp_path):
     st._build(tmp_path, tb)
 
     def sim(*plusargs):
-        p = subprocess.run([str(tmp_path / "obj" / "simv"), f"+img={img}",
+        p = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
                             *plusargs], cwd=tmp_path, env=st._env(),
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, timeout=120)
@@ -892,7 +892,7 @@ def test_verilator_dbgsig(tmp_path):
         return re.findall(r"PSSVM-DBGSIG: (\d+) (\S+) (\S*):(\d+)", p.stdout)
 
     assert sim() == []
-    rows = sim("+pssvm_dbgsig")
+    rows = sim("+pssvm.dbg_signal=1")
     # t_v's `hw_v()` is d.pss line 8
     assert rows and all(op == "tests_c::t_v" for _, op, _, _ in rows), rows
     assert any(f.endswith("d.pss") and ln == "8" for _, _, f, ln in rows), rows

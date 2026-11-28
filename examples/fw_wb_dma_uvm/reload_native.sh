@@ -30,7 +30,7 @@ echo "// fixed" >> "$T/pss/wb_dma_ch_c/functions/configure_channel.pss"
 
 pssc daemon start > /dev/null || fail "daemon start"
 (cd "$SIMDIR" && exec env -u PYTHONPATH ./obj_dir/simv +UVM_TESTNAME=wb_dma_sw_copy_test \
-    +pss_impl=native +pss_img="$IMG" +pssvm_dbg_start) > "$T/sim.log" 2>&1 &
+    +pssvm.impl=native +pssvm.img="$IMG" +pssvm.dbg_start=1) > "$T/sim.log" 2>&1 &
 SIM=$!
 for _ in $(seq 60); do
     pssc sim list 2>/dev/null | grep -q "sim[0-9]" && break; sleep 1

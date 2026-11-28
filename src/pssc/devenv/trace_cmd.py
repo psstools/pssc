@@ -14,7 +14,7 @@ events may carry only a ``src_ref``, resolved through the model image
 ``--coro`` filter); ``--at IDX`` maps an event to its source line, with the
 lines around it (an event without a location, a call say, maps to the last
 located event before it); ``--line FILE:N`` lists every event that ran it.
-A trace from a simulation (``+pssvm_trace=DIR``) has the sim time of each
+A trace from a simulation (``+pssvm.trace=DIR``) has the sim time of each
 event, ``t`` in fs; there ``--at`` also takes a time with a unit
 (``1.234us``; fs, ps, ns, us, ms, s): the last event at or before it.
 

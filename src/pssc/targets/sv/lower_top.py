@@ -4,7 +4,8 @@ Produces an ``SVModuleDecl`` containing:
 - ``import zsp_rt_pkg::*``
 - Component tree construction
 - Root action instantiation, randomization, and activity invocation
-- Seed control via ``$value$plusargs``
+- Seed and verbosity from ``+pssvm.seed`` / ``+pssvm.verbosity``
+  (docs/runtime-options.rst)
 - ``$finish`` at completion
 - Optional deadlock watchdog fork
 """
@@ -93,12 +94,12 @@ def generate_top_module(
     body.append("")
 
     # Seed control
-    body.append('  if (!$value$plusargs("zsp_seed=%d", seed))')
+    body.append('  if (!$value$plusargs("pssvm.seed=%d", seed))')
     body.append("    seed = 42;")
     body.append("")
 
     # Verbosity control
-    body.append('  if ($value$plusargs("zsp_verbosity=%d", verbosity))')
+    body.append('  if ($value$plusargs("pssvm.verbosity=%d", verbosity))')
     body.append("    zsp_rt_pkg::zsp_rt_verbosity = verbosity;")
     body.append("")
 

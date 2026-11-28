@@ -5,8 +5,8 @@ pssvm_pkg) is built under Verilator on both engines -- the C engine over
 DPI-C and pyvm over pyhdl-if -- and runs a small image end to end: memory
 and register accesses, a register reset value, a memory file and an import
 logged to the output file. The same build then runs an action root by its
-qualified name (``+pssvm_entry=pss_top::T``, F2.1) on its own object, with
-a randomized field; with ``+pss_seed`` (F2.2) the same seed gives the same
+qualified name (``+pssvm.tb.entry=pss_top::T``, F2.1) on its own object, with
+a randomized field; with ``+pssvm.seed`` (F2.2) the same seed gives the same
 values, the seed is recorded in the trace header, and the values match a
 standalone run with that seed. A bench scoreboard failure during an
 action fails the test and is blamed on that action (F2.7c); with two
@@ -14,7 +14,7 @@ actions in flight, it is blamed on the one its `pss#<id>` token names (F2.8).
 A WAIT TIME lasts the image's ticks (``time_exp``) whatever the package's
 timescale (F5.7). Corpus cases with lists, maps and sets run on pyvm with
 a standalone run's messages and trace (F6.10f2); so do corpus cases with
-address claims, inside the image's regions (F7.6c). Under ``+pssvm_fuzz``
+address claims, inside the image's regions (F7.6c). Under ``+pssvm.tb.fuzz``
 the records stay the same and a ``parallel`` keeps each branch's and the
 activity's order, while pyvm interleaves the branches by seed (M8d4).
 """
@@ -210,10 +210,10 @@ def _run(tmp_path, img, dpi, trace=None):
     if dpi:
         env.pop("PYTHONPATH")          # no Python in the simulation
     tr = [] if trace is None else \
-        ["+pssvm_opts=trace=" + str(trace / "c.trace")] if dpi else [f"+pssvm_trace={trace}"]
+        ["+pssvm.tb.opts=trace=" + str(trace / "c.trace")] if dpi else [f"+pssvm.trace={trace}"]
     r = subprocess.run(
-        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_reg=ctl@4000=a5",
-         "+pssvm_mem=mem.hex", "+pssvm_out=out.txt", "+pssvm_str=host_note_str:0", *tr],
+        [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.reg=ctl@4000=a5",
+         "+pssvm.tb.mem=mem.hex", "+pssvm.tb.out=out.txt", "+pssvm.tb.str=host_note_str:0", *tr],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -295,8 +295,8 @@ def _run_action(tmp_path, dpi):
     if dpi:
         env.pop("PYTHONPATH")
     r = subprocess.run(
-        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::T",
-         "+pssvm_opts=seed=3,verbosity=2"],
+        [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=pss_top::T",
+         "+pssvm.tb.opts=seed=3,verbosity=2"],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -306,17 +306,17 @@ def _run_action(tmp_path, dpi):
 
 
 def _run_seeded(tmp_path, img, dpi, seed, extra=()):
-    """``pss_top::U`` with ``+pss_seed=<seed>`` (and ``extra`` plusargs): its
+    """``pss_top::U`` with ``+pssvm.seed=<seed>`` (and ``extra`` plusargs): its
     three w values and the seed in its trace header."""
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
     d = tmp_path / (f"tr{seed}" + "".join(x.strip("+").replace("=", "_") for x in extra))
     d.mkdir(exist_ok=True)
-    tr = ["+pssvm_opts=trace=" + str(d / "c.trace")] if dpi else [f"+pssvm_trace={d}"]
+    tr = ["+pssvm.tb.opts=trace=" + str(d / "c.trace")] if dpi else [f"+pssvm.trace={d}"]
     r = subprocess.run(
-        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::U",
-         f"+pss_seed={seed}", *extra, *tr],
+        [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=pss_top::U",
+         f"+pssvm.seed={seed}", *extra, *tr],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -343,8 +343,8 @@ def _check_seeds(tmp_path, dpi):
             opts=run.RunOpts(out=lines.append, verbosity=2)).check()
     assert [ln.split("=")[-1] for ln in lines if "act W" in ln] == a, (lines, a)
     if dpi:
-        # +pss_seed_mode=stream (F3.9d): positional seeds, as standalone's
-        st, _ = _run_seeded(tmp_path, img, dpi, 5, ("+pss_seed_mode=stream",))
+        # +pssvm.seed_mode=stream (F3.9d): positional seeds, as standalone's
+        st, _ = _run_seeded(tmp_path, img, dpi, 5, ("+pssvm.seed_mode=stream",))
         lines = []
         run.run(str(img), "pss_top::U", seed=5, opts=run.RunOpts(
             out=lines.append, verbosity=2, seed_mode="stream")).check()
@@ -386,15 +386,15 @@ def _check_cov(tmp_path):
 
 
 def _check_args(tmp_path, dpi):
-    """The exported action ``pss_top::X`` with ``+pssvm_args=<mode>`` (F2.3):
+    """The exported action ``pss_top::X`` with ``+pssvm.tb.args=<mode>`` (F2.3):
     the argument fixes ``mode``, and ``val`` is solved around it."""
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
     for mode, lo, hi in ((0, 100, 110), (5, 1, 10)):
         r = subprocess.run(
-            [str(tmp_path / "obj" / "simv"), f"+img={tmp_path / 'act.zbc'}",
-             "+pssvm_entry=pss_top::X", f"+pssvm_args={mode}", "+pss_seed=3"],
+            [str(tmp_path / "obj" / "simv"), f"+pssvm.img={tmp_path / 'act.zbc'}",
+             "+pssvm.tb.entry=pss_top::X", f"+pssvm.tb.args={mode}", "+pssvm.seed=3"],
             cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
         out = r.stdout
         assert r.returncode == 0, out + r.stderr
@@ -404,7 +404,7 @@ def _check_args(tmp_path, dpi):
 
 
 # A bench top calling the exported action through its typed task (`pssc
-# sv-api`, F2.3b; pssvm-plan 8c) instead of +pssvm_entry/+pssvm_args.
+# sv-api`, F2.3b; pssvm-plan 8c) instead of +pssvm.tb.entry/+pssvm.tb.args.
 API_TB = """\
 `timescale 1ns/1ns
 module api_tb;
@@ -420,7 +420,7 @@ module api_tb;
     imp_t          imp = new;
     string         img;
     int            mode;
-    void'($value$plusargs("img=%s", img));
+    void'($value$plusargs("pssvm.img=%s", img));
     void'($value$plusargs("mode=%d", mode));
     vm = pssvm::load(img);
     top = pss_top_rt::create(vm, imp);
@@ -434,7 +434,7 @@ endmodule
 
 def _check_sv_api(tmp_path):
     """The typed task ``X(mode)`` of the package ``pssc sv-api`` writes runs
-    the exported action with ``mode`` fixed, as ``+pssvm_args`` does
+    the exported action with ``mode`` fixed, as ``+pssvm.tb.args`` does
     (F2.3b). pyvm only: the C engine does not serve the handle calls
     ``pssvm_if`` makes (pssvm-plan step 6)."""
     d = tmp_path / "api"
@@ -455,7 +455,7 @@ def _check_sv_api(tmp_path):
                top="api_tb", mdir="obj_api")
     for mode, lo, hi in ((0, 100, 110), (5, 1, 10)):
         r = subprocess.run(
-            [str(tmp_path / "obj_api" / "simv"), f"+img={img}", f"+mode={mode}"],
+            [str(tmp_path / "obj_api" / "simv"), f"+pssvm.img={img}", f"+mode={mode}"],
             cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
         out = r.stdout
         assert r.returncode == 0, out + r.stderr
@@ -464,7 +464,7 @@ def _check_sv_api(tmp_path):
         assert int(m) == mode and lo <= int(v) <= hi, out
 
 def _check_hooks(tmp_path, dpi):
-    """``+pssvm_entry`` of an action in a tree with ``exec run_start`` /
+    """``+pssvm.tb.entry`` of an action in a tree with ``exec run_start`` /
     ``run_end`` (F2.5): the bench ends the run with entry ``$run_end``, so
     each runs once, in the action's tree. The C engine refuses the image."""
     from pssc import driver
@@ -478,7 +478,7 @@ def _check_hooks(tmp_path, dpi):
     if dpi:
         env.pop("PYTHONPATH")
     r = subprocess.run(
-        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::A"],
+        [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=pss_top::A"],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     if dpi:
@@ -509,15 +509,15 @@ def _check_reg_cov(tmp_path, img, dpi):
 
 
 def _check_windows(tmp_path, img, dpi):
-    """F7.6a: with ``+pssvm_win`` the bench only accepts memory accesses
+    """F7.6a: with ``+pssvm.tb.win`` the bench only accepts memory accesses
     inside the windows (or a register's); one outside fails the test that
     made it, and is not done."""
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
     r = subprocess.run(
-        [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_reg=ctl@4000=a5",
-         "+pssvm_mem=mem.hex", "+pssvm_win=100:8,1000:10"],
+        [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.reg=ctl@4000=a5",
+         "+pssvm.tb.mem=mem.hex", "+pssvm.tb.win=100:8,1000:10"],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     for t in ("t_mem", "t_reg", "t_note"):          # 0x100 in a window; 0x4000 a register
@@ -534,7 +534,7 @@ def _check_windows(tmp_path, img, dpi):
 
 
 def _check_fuzz(tmp_path, img, dpi):
-    """M8d2: ``+pssvm_fuzz=<seed>:<lo>:<hi>`` draws each access's latency and
+    """M8d2: ``+pssvm.tb.fuzz=<seed>:<lo>:<hi>`` draws each access's latency and
     a delay before each import returns from a seeded generator: the output
     records are the fixed-latency run's, their times differ by fuzz seed,
     and one fuzz seed gives the same times again."""
@@ -544,8 +544,8 @@ def _check_fuzz(tmp_path, img, dpi):
 
     def run(*fuzz):
         r = subprocess.run(
-            [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_reg=ctl@4000=a5",
-             "+pssvm_mem=mem.hex", "+pssvm_out=out.txt", "+pssvm_str=host_note_str:0", *fuzz],
+            [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.reg=ctl@4000=a5",
+             "+pssvm.tb.mem=mem.hex", "+pssvm.tb.out=out.txt", "+pssvm.tb.str=host_note_str:0", *fuzz],
             cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
         assert r.returncode == 0, r.stdout + r.stderr
         assert "PSSVM-TEST: FAIL" not in r.stdout, r.stdout
@@ -553,9 +553,9 @@ def _check_fuzz(tmp_path, img, dpi):
         return [int(t) for t, _ in lines], [rec for _, rec in lines]
 
     t0, rec0 = run()
-    t1, rec1 = run("+pssvm_fuzz=1:1:40")
-    t2, rec2 = run("+pssvm_fuzz=2:1:40")
-    t1b, _ = run("+pssvm_fuzz=1:1:40")
+    t1, rec1 = run("+pssvm.tb.fuzz=1:1:40")
+    t2, rec2 = run("+pssvm.tb.fuzz=2:1:40")
+    t1b, _ = run("+pssvm.tb.fuzz=1:1:40")
     assert rec0 and rec1 == rec0 and rec2 == rec0
     assert t1 != t2 and t1 != t0 and t1[-1] != t2[-1]
     assert t1b == t1
@@ -635,15 +635,15 @@ def _check_par_fuzz(tmp_path, dpi):
 
     def run(*fuzz):
         r = subprocess.run(
-            [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry=pss_top::P",
-             "+pssvm_opts=seed=1", "+pssvm_out=pfz.txt", *fuzz],
+            [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=pss_top::P",
+             "+pssvm.tb.opts=seed=1", "+pssvm.tb.out=pfz.txt", *fuzz],
             cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
         assert r.returncode == 0, r.stdout + r.stderr
         assert "PSSVM-ENTRY: PASS pss_top::P" in r.stdout, r.stdout
         lines = [ln.split(" ", 1) for ln in (tmp_path / "pfz.txt").read_text().splitlines()]
         return [int(t) for t, _ in lines], [int(rec.rsplit("'h", 1)[1], 16) for _, rec in lines]
 
-    runs = [run()] + [run(f"+pssvm_fuzz={s}:1:40") for s in (1, 2, 3, 4, 5)]
+    runs = [run()] + [run(f"+pssvm.tb.fuzz={s}:1:40") for s in (1, 2, 3, 4, 5)]
     orders = [recs for _, recs in runs]
     want = sorted(i + k for i in (1, 2, 3, 4) for k in (0, 100, 200))
     for recs in orders:
@@ -752,9 +752,9 @@ module bench_tb;
     bit              ok;
     out  = new;
     plat = new(out);
-    void'($value$plusargs("img=%s", img));
-    void'($value$plusargs("pssvm_trace=%s", dir));
-    eng = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    void'($value$plusargs("pssvm.trace=%s", dir));
+    eng = pssvm_pkg::pssvm::load(img).runtime();
     ctxt = new(eng, plat);
     bench = eng.bench_failed();
     f = eng.trace(dir, "top_a");
@@ -790,7 +790,7 @@ def test_sim_bench_fail_names_the_action(tmp_path):
     d = tmp_path / "tr"
     d.mkdir()
     r = subprocess.run(
-        [str(tmp_path / "obj_bench" / "simv"), f"+img={img}", f"+pssvm_trace={d}"],
+        [str(tmp_path / "obj_bench" / "simv"), f"+pssvm.img={img}", f"+pssvm.trace={d}"],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -840,7 +840,7 @@ def test_sim_bench_fail_names_the_tagged_action(tmp_path):
     d = tmp_path / "tr"
     d.mkdir()
     r = subprocess.run(
-        [str(tmp_path / "obj_par" / "simv"), f"+img={img}", f"+pssvm_trace={d}"],
+        [str(tmp_path / "obj_par" / "simv"), f"+pssvm.img={img}", f"+pssvm.trace={d}"],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -932,8 +932,8 @@ module route_tb;
     longint unsigned none[$];
     longint unsigned ret;
     bit              ok;
-    void'($value$plusargs("img=%s", img));
-    eng = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng = pssvm_pkg::pssvm::load(img).runtime();
     plat = new;
     plat.eng = eng;
     plat.agents["d0.core"] = new("d0", 10);
@@ -963,7 +963,7 @@ def _route(tmp_path, dpi):
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
-    r = subprocess.run([str(tmp_path / "obj_route" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_route" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -1054,8 +1054,8 @@ module mt_tb;
     longint unsigned none[$];
     longint unsigned ret;
     bit              ok;
-    void'($value$plusargs("img=%s", img));
-    eng  = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng  = pssvm_pkg::pssvm::load(img).runtime();
     plat = new;
     plat.eng = eng;
     ctxt = new(eng, plat);
@@ -1083,7 +1083,7 @@ def test_sim_executor_multitasks_imports_unordered_pyvm(tmp_path):
     top = tmp_path / "mt_tb.sv"
     top.write_text(MT_TB)
     _build_hif(tmp_path, tb=[str(top)], top="mt_tb", mdir="obj_mt")
-    r = subprocess.run([str(tmp_path / "obj_mt" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_mt" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120,
                        env=_env())
     out = r.stdout
@@ -1130,8 +1130,8 @@ module chan_tb;
     longint unsigned ret;
     bit              ok;
     int              chan;
-    void'($value$plusargs("img=%s", img));
-    eng = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng = pssvm_pkg::pssvm::load(img).runtime();
     out  = new;
     plat = new(out);
     ctxt = new(eng, plat);
@@ -1168,7 +1168,7 @@ def _chan(tmp_path, dpi):
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
-    r = subprocess.run([str(tmp_path / "obj_chan" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_chan" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -1245,8 +1245,8 @@ module prog_tb;
     longint unsigned none[$], args[$];
     longint unsigned ret, ret2;
     bit              ok, ok2;
-    void'($value$plusargs("img=%s", img));
-    eng  = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng  = pssvm_pkg::pssvm::load(img).runtime();
     plat = new;
     ctxt = new(eng, plat);
     plat.ctxt = ctxt;
@@ -1283,7 +1283,7 @@ def test_sim_progress_wakes_a_waiting_call_pyvm(tmp_path):
     top = tmp_path / "prog_tb.sv"
     top.write_text(PROG_TB)
     _build_hif(tmp_path, tb=[str(top)], top="prog_tb", mdir="obj_prog")
-    r = subprocess.run([str(tmp_path / "obj_prog" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_prog" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120,
                        env=_env())
     out = r.stdout
@@ -1345,8 +1345,8 @@ module obj_tb;
     longint unsigned ret;
     bit              ok;
     int              root, s, a, h, rid;
-    void'($value$plusargs("img=%s", img));
-    eng  = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng  = pssvm_pkg::pssvm::load(img).runtime();
     plat = new("plat");
     memh = new("mem");
     ctxt = new(eng, plat);
@@ -1395,7 +1395,7 @@ def test_sim_handles_links_and_step_pyvm(tmp_path):
     top = tmp_path / "obj_tb.sv"
     top.write_text(OBJ_TB)
     _build_hif(tmp_path, tb=[str(top)], top="obj_tb", mdir="obj_obj")
-    r = subprocess.run([str(tmp_path / "obj_obj" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_obj" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120,
                        env=_env())
     out = r.stdout
@@ -1451,8 +1451,8 @@ module field_tb;
     longint unsigned none[$];
     longint unsigned ret;
     bit              ok;
-    void'($value$plusargs("img=%s", img));
-    eng = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng = pssvm_pkg::pssvm::load(img).runtime();
     out  = new;
     plat = new(out);
     ctxt = new(eng, plat);
@@ -1480,7 +1480,7 @@ def _field(tmp_path, dpi):
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
-    r = subprocess.run([str(tmp_path / "obj_field" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_field" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -1518,8 +1518,8 @@ module wait_tb;
     longint unsigned ret;
     longint unsigned t0;
     bit              ok;
-    void'($value$plusargs("img=%s", img));
-    eng = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng = pssvm_pkg::pssvm::load(img).runtime();
     out  = new;
     plat = new(out);
     ctxt = new(eng, plat);
@@ -1563,7 +1563,7 @@ def _wait(tmp_path, dpi, timescale):
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")
-    r = subprocess.run([str(tmp_path / "obj_wait" / "simv"), f"+img={img}"],
+    r = subprocess.run([str(tmp_path / "obj_wait" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -1635,8 +1635,8 @@ def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
         img.write_bytes(model.to_bytes())
         d = tmp_path / f"tr_{name}"
         r = subprocess.run(
-            [str(tmp_path / "obj" / "simv"), f"+img={img}", "+pssvm_entry",
-             "+pssvm_platform=none", "+pss_seed=1", f"+pssvm_trace={d}",
+            [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=.",
+             "+pssvm.platform=none", "+pssvm.seed=1", f"+pssvm.trace={d}",
              *bench_plusargs(model)],
             cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
         out = r.stdout

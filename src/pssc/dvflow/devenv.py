@@ -20,6 +20,7 @@ import os
 import sys
 from typing import List
 
+from .fingerprint import code_fingerprint
 from .common import (compute_memento, gather_extra_args, gather_pss_sources,
                      _missing_cached_files)
 
@@ -116,7 +117,8 @@ async def Image(ctxt, input):
     digest = _md5(os.path.join(out_dir, name))
     changed = prev is None or prev.get("image") != digest
     return TaskDataResult(status=0, changed=changed, output=[out],
-                          memento={"hash": memento, "image": digest})
+                          memento={"hash": memento, "image": digest,
+                                   "code": code_fingerprint()})
 
 
 async def Test(ctxt, input):
@@ -145,4 +147,4 @@ async def Test(ctxt, input):
                               basedir=os.path.abspath(out_dir),
                               files=[ctrf]))
     return TaskDataResult(status=1 if rc != 0 else 0, changed=True,
-                          output=output)
+                          output=output, memento={"code": code_fingerprint()})

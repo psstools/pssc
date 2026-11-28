@@ -153,7 +153,7 @@ Limits and errors:
 **Seeing why an action ran.** An inferred action carries the id of the action
 it was inferred for:
 
-- in the run trace (``+pssvm_trace`` in simulation), its start record has
+- in the run trace (``+pssvm.trace`` in simulation), its start record has
   ``inferred_for``;
 - in the debugger (``pssc dbg``, and VS Code), its thread is named
   ``src (inferred for t#0.#0#0)``;

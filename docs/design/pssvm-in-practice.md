@@ -721,9 +721,7 @@ class dma_env extends uvm_env;
   dma_imp                  imp;
 
   function void build_phase(uvm_phase phase);
-    string img;
-    void'($value$plusargs("pss_img=%s", img));
-    vm  = pssvm::load(img, "seed=7");               // configure tracing, debug, ... here
+    vm  = pssvm::load("", "seed=7");  // the image: +pssvm.img; +pssvm.seed wins over seed=7
     vm.add_listener(pssvm_uvm_listener::get());     // errors -> uvm_error, fatals -> uvm_fatal
     imp = dma_imp::type_id::create("imp");  /* connect bus */
     dma = dma_rt_pkg::dma_c_rt::create(vm, imp, .base(64'h4000_0000));
@@ -753,15 +751,14 @@ endtask
 A regression sequence uses names and override lists:
 
 ```systemverilog
-// +pss_run=par_xfer_a:total=256 +pss_run=xfer_a:sz=4096,mode=MEM2PERIPH
+// +pssvm.dma_c.run='par_xfer_a:total=256;xfer_a:sz=4096,mode=MEM2PERIPH'
+// (the engine's name: its root type unless the bench named it; with one
+// engine loaded, +pssvm.run= works too -- docs/runtime-options.rst)
 task body();
-  string runs[$];
-  void'(uvm_cmdline_processor::get_inst().get_arg_values("+pss_run=", runs));  // or a config_db table
-  foreach (runs[i]) begin
-    string name;  pssvm_overrides_t ov;
-    pssvm::parse_run(runs[i], name, ov);         // "name:f=v,f=v" -> name, overrides
-    env.vm.traverse(name, ov);
-  end
+  pssvm_run_t runs[$];
+  env.vm.runs(runs);                             // "name:f=v,f=v;..." -> runs
+  foreach (runs[i])
+    env.vm.traverse(runs[i].action, runs[i].ov);
 endtask
 ```
 

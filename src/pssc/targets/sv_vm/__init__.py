@@ -10,7 +10,7 @@ functions and the factory it holds the facade (`facade.py`): a
 `<root>_root_vm::create`, which takes the engine (`zsp_rt_bc::load`) first.
 
 `--with-gen` keeps op-model-sv's whole package instead, the facade beside it,
-and adds `<root>_root_sel::create`, which `+pss_impl=vm|gen` steers: one
+and adds `<root>_root_sel::create`, which `+pssvm.<root>.impl=vm|gen` (else `+pssvm.impl`) steers: one
 testbench, compiled once, runs either implementation (plan T3.4).
 """
 from __future__ import annotations
@@ -99,7 +99,7 @@ class SvVmTarget(ProgSeqTarget):
             "--with-gen", dest="sv_vm_with_gen", action="store_true",
             help="op-model-sv-vm: also hold op-model-sv's generated "
                  "implementation, and <root>_root_sel::create, which "
-                 "+pss_impl=vm|gen (default gen) steers at run time")
+                 "+pssvm.impl=vm|gen (default gen) steers at run time")
 
     def backend_for(self, opts: argparse.Namespace):
         backend = super().backend_for(opts)

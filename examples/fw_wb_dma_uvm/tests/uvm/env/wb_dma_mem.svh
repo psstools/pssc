@@ -17,9 +17,9 @@ class wb_dma_mem extends fw_component;
     // engines abort at the same beat. Byte address, word-aligned.
     bit               err_en = 1'b0;
     logic [31:0]      err_addr;
-    // Timing fuzz (pssc-debug M8d4b): +wb_dma_fuzz=<seed>:<lo>:<hi> (decimal ns)
+    // Timing fuzz (pssc-debug M8d4b): +wb_dma.fuzz=<seed>:<lo>:<hi> (decimal ns)
     // adds a seeded wait of [lo, hi] ns to every access. xorshift64 as in be-bc
-    // pssvm_tb_pkg (+pssvm_fuzz); each memory mixes its creation index into the
+    // pssvm_tb_pkg (+pssvm.tb.fuzz); each memory mixes its creation index into the
     // seed, so the DUT and reference memories draw different delays.
     static int unsigned fuzz_n = 0;
     bit                 fuzz = 1'b0;
@@ -29,7 +29,7 @@ class wb_dma_mem extends fw_component;
     function new(string name, fw_component parent);
         string s;
         super.new(name, parent);
-        if ($value$plusargs("wb_dma_fuzz=%s", s)) set_fuzz(s, fuzz_n++);
+        if ($value$plusargs("wb_dma.fuzz=%s", s)) set_fuzz(s, fuzz_n++);
     endfunction
 
     function void set_fuzz(string arg, int unsigned idx);

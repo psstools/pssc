@@ -364,7 +364,7 @@ A trace file is be-bc's NDJSON trace, version 2: a header line
 ``{"zbc_trace": 2, "test": ..., "seed": ...}``, then one event per line
 (``seq``, ``kind``, ``coro``, ``src_ref``, ``detail``) with ``file`` and
 ``line`` added where the event has a location. ``seq`` is the index
-``--at`` takes. A trace from a simulation (``+pssvm_trace=DIR``, see
+``--at`` takes. A trace from a simulation (``+pssvm.trace=DIR``, see
 :doc:`simulation`) also has ``t`` on each event, its sim time in fs; there
 ``--at`` also takes a time with a unit (``--at 1.234us``; fs, ps, ns, us,
 ms, s): the last event at or before it.
@@ -383,12 +383,12 @@ Debugging in a simulation
 The same debugger works on a model running in a simulation
 (:doc:`simulation`): ``pssc sim attach`` opens a ``pssc dbg`` session on
 the engine in the simulator, and breakpoints, stepping and variables work
-as above while sim time stands still. ``+pssvm_dbg_on_fail`` holds the
+as above while sim time stands still. ``+pssvm.dbg_on_fail=1`` holds the
 simulation after a failed test for ``pssc sim attach``, then ``pssc sim
 resume --rerun`` runs the test again under the debugger. Two plusargs tie
-the model to the waveform: ``+pssvm_trace=DIR`` writes a trace per test
+the model to the waveform: ``+pssvm.trace=DIR`` writes a trace per test
 with each event's sim time (``pssc trace show --at 1.234us``), and
-``+pssvm_dbgsig`` drives module ``pssvm_dbg``'s ``cur_op``, ``cur_file``
+``+pssvm.dbg_signal=1`` drives module ``pssvm_dbg``'s ``cur_op``, ``cur_file``
 and ``cur_line`` signals with the function and line the model is at.
 
 Replay and time travel
@@ -406,7 +406,7 @@ the test at the first access or import that is not the recorded one::
 
 ``TRACE`` is one test's trace, or the directory of traces, from which each
 test takes its own. Either form is read: NDJSON, as ``pssc test`` and a
-simulation's ``+pssvm_trace`` write it, or the binary ``.pstrace`` form of
+simulation's ``+pssvm.trace`` write it, or the binary ``.pstrace`` form of
 the C engine (whose events have no source line, so the message gives the
 address only). The replay takes the recorded seed unless ``--seed`` is
 given, and raises the interrupts the recorded run raised at the access or

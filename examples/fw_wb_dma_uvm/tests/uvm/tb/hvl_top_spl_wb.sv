@@ -28,11 +28,13 @@ module hvl_top_spl_wb;
     // Signal-level DUT + transactors live in hdl_top_spl_wb.
     hdl_top_spl_wb hdl_top_spl_wb();
 
-    // Waveform dump, gated by the +trace runtime plusarg (image must be built
-    // trace-enabled, e.g. the `debug` config's SimElabArgsDbg). The run args
-    // pass +trace=waves.<fmt> so the file name matches the built format;
-    // a bare +trace falls back to waves.fst. Dumping from this top captures the
-    // whole hierarchy, including the DUT in hdl_top_spl_wb.
+    // Waveform dump, gated by +trace: dv-flow's hdlsim library passes it
+    // (bare, or +trace=waves.<fmt>) for a trace-enabled run, so it keeps
+    // the library's spelling -- the one plusarg here that is not the
+    // bench's own `+wb_dma.<key>` (docs/runtime-options.rst). The image
+    // must be built trace-enabled, e.g. the `debug` config's
+    // SimElabArgsDbg. Dumping from this top captures the whole hierarchy,
+    // including the DUT in hdl_top_spl_wb.
     initial begin
         string tracefile;
         if ($value$plusargs("trace=%s", tracefile)) begin
@@ -54,7 +56,7 @@ module hvl_top_spl_wb;
         automatic fw_component_root #(wb_dma_wb_model) root = new("root");
         automatic fw_clock_xtor_bridge clk_dom;
         automatic fw_clock_xtor_bridge ref_clk;
-        automatic bit perf = $test$plusargs("PERF");
+        automatic bit perf = wb_dma_flag("perf");
         wc_start = wc_now();
         $display("[PERF] %m START  wallclock=%0.3f s", wc_start);
         // Seat the host initiator vif before start() (build() needs vhost). The
@@ -107,9 +109,9 @@ module hvl_top_spl_wb;
         run_test();
     end
 
-    // Sim-time watchdog (skipped for +PERF runs, which are bounded by wall-clock).
+    // Sim-time watchdog (skipped for +wb_dma.perf=1 runs, which are bounded by wall-clock).
     initial begin
-        if (!$test$plusargs("PERF")) begin
+        if (!wb_dma_flag("perf")) begin
             #5ms;
             $fatal(1, "[hvl_top_spl_wb] TIMEOUT");
         end

@@ -1,5 +1,5 @@
 // ---- a corrupted claimed buffer is blamed on the action that owned it -----
-// pssc-debug (F7.7b): claimed par_xfer (+PARXFER_CLAIMED) with
+// pssc-debug (F7.7b): claimed par_xfer (wb_dma.par_xfer=claimed) with
 // wb_dma_par_xfer_corrupt_seq, which corrupts one word of channel 0's
 // destination after the copies and reports it with its address. The engine
 // logs

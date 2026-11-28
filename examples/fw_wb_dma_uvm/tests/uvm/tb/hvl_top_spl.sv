@@ -41,8 +41,8 @@ module hvl_top_spl;
         // Perf runs measure DUT throughput; the always-on reference (2x engine
         // work) would skew the number, so it is elaborated only for functional
         // runs. Comparison is meaningless without it (env disables the comparator).
-        automatic bit perf = $test$plusargs("PERF");
-        automatic bit no_ref = $test$plusargs("NO_REF");   // debug: skip the reference entirely
+        automatic bit perf = wb_dma_flag("perf");
+        automatic bit no_ref = !wb_dma_flag("ref", 1'b1);   // debug: +wb_dma.ref=0 skips the reference
         root = new("root");
         clk_dom = new("clock", root, hdl_top_spl.u_clk.u_if);
         wc_start = wc_now();
@@ -63,9 +63,9 @@ module hvl_top_spl;
             uvm_config_db #(wb_dma_ref_model)::set(null, "*", "ref_model", refroot);
             // Bind the fwvip-wb initiator to a TEE over both register files, so the
             // reference is programmed identically to the DUT with no separate monitor.
-            // +NO_TEE (debug): bind DUT-only, leaving the reference elaborated but
+            // +wb_dma.tee=0 (debug): bind DUT-only, leaving the reference elaborated but
             // unfed -- isolates a tee fault from a reference-engine fault.
-            if ($test$plusargs("NO_TEE")) begin
+            if (!wb_dma_flag("tee", 1'b1)) begin
                 fwvip_wb_initiator_config_ap #(32, 32)::set(
                     null, "uvm_test_top.env.m_init*", "cfg", root.rf_if());
             end else begin
@@ -81,9 +81,9 @@ module hvl_top_spl;
         run_test();
     end
 
-    // Sim-time watchdog (skipped for +PERF runs, which are bounded by wall-clock).
+    // Sim-time watchdog (skipped for +wb_dma.perf=1 runs, which are bounded by wall-clock).
     initial begin
-        if (!$test$plusargs("PERF")) begin
+        if (!wb_dma_flag("perf")) begin
             #5ms;
             $fatal(1, "[hvl_top_spl] TIMEOUT");
         end

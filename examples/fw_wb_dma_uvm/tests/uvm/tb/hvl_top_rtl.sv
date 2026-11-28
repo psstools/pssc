@@ -35,7 +35,7 @@ module hvl_top_rtl;
         automatic fw_component_root #(wb_dma_rtl_model) root = new("root");
         automatic fw_clock_xtor_bridge clk_dom;
         automatic fw_clock_xtor_bridge ref_clk;
-        automatic bit perf = $test$plusargs("PERF");
+        automatic bit perf = wb_dma_flag("perf");
         wc_start = wc_now();
         $display("[PERF] %m START  wallclock=%0.3f s", wc_start);
         // Seat the host initiator vif + the two RAM vifs before start().
@@ -83,9 +83,9 @@ module hvl_top_rtl;
         run_test();
     end
 
-    // Sim-time watchdog (skipped for +PERF runs, which are bounded by wall-clock).
+    // Sim-time watchdog (skipped for +wb_dma.perf=1 runs, which are bounded by wall-clock).
     initial begin
-        if (!$test$plusargs("PERF")) begin
+        if (!wb_dma_flag("perf")) begin
             #5ms;
             $fatal(1, "[hvl_top_rtl] TIMEOUT");
         end

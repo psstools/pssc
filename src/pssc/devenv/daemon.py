@@ -13,7 +13,7 @@ connected) it exits, ending the ``pssc dbg`` sessions it holds
 Next to the command socket it serves the Debug Adapter Protocol on
 ``<socket>.dap`` (:func:`dap_path`; ``pssc dap`` relays to it), one
 thread per client, on the same sessions as ``pssc dbg``, and takes
-server-mode testbenches (``+pssvm_serve``) on ``<socket>.sim``
+server-mode testbenches (``+pssvm.serve=1``) on ``<socket>.sim``
 (:mod:`.sim`); it does not idle-stop while one is connected.
 
 Started by :mod:`pssc.devenv.client` as

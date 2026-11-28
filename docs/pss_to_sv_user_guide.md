@@ -150,10 +150,10 @@ Pass `import_if_driver="my_dma_driver"` and `import_if_type="dma_c_import_if"` t
 The generated top module reads a seed from the simulator command line:
 
 ```bash
-./simv +zsp_seed=12345
+./simv +pssvm.seed=12345
 ```
 
-If `+zsp_seed` is not provided, the default seed is 42. The seed is passed to `$urandom()` for reproducible randomization. All `std::randomize()` calls use the simulator's built-in seeding, which is controlled by the simulator's own seed mechanisms.
+If `+pssvm.seed` is not provided, the default seed is 42. The seed is passed to `$urandom()` for reproducible randomization. All `std::randomize()` calls use the simulator's built-in seeding, which is controlled by the simulator's own seed mechanisms.
 
 ---
 
@@ -170,7 +170,7 @@ The runtime library provides trace macros controlled by `zsp_rt_verbosity`:
 Set at simulation time:
 
 ```bash
-./simv +zsp_verbosity=2
+./simv +pssvm.verbosity=2
 ```
 
 Or set in the generated code / your testbench:

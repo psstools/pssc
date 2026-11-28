@@ -22,6 +22,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
+from .fingerprint import code_fingerprint
+
 _log = logging.getLogger("pssc.dvflow")
 
 #: The fileset ``filetype`` PSS sources are tagged with (authored via
@@ -254,6 +256,9 @@ def compute_memento(sources: List[str], target: str,
     h = hashlib.md5()
     h.update(("target=" + target).encode())
     h.update(("|by=" + target_provenance(target)).encode())
+    # the code doing the generating, by content: a version string does not
+    # change in a source checkout (``fingerprint``)
+    h.update(("|code=" + code_fingerprint()).encode())
     for key in sorted(options):
         h.update(f"|opt:{key}={options[key]!r}".encode())
     for src in sorted(sources):
@@ -386,7 +391,7 @@ async def run_build(ctxt, input, *, target: str,
         return TaskDataResult(status=1, changed=True)
 
     output = classify_outputs(res["outputs"], input.name, out_dir)
-    new_memento = {"hash": memento,
+    new_memento = {"hash": memento, "code": code_fingerprint(),
                    "output": [fs.model_dump() for fs in output]}
     return TaskDataResult(status=0, changed=True, output=output,
                           memento=new_memento)

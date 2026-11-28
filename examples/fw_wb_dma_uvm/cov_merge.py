@@ -8,7 +8,7 @@
 Standalone, `pssc test --cov` runs the tests in tests/pss on the register
 fake and the PSS mock (fake.cdb) and on the Python model (model.cdb). In the
 bench, `wb_dma_par_xfer_test` runs the scenario with the model in pyvm and
-`+pssvm_trace=DIR`, once per seed and image; `pssc cov from-trace` bins the
+`+pssvm.trace=DIR`, once per seed and image; `pssc cov from-trace` bins the
 traces' `cov` samples (sim.cdb). `pssc cov merge` sums the three into
 wb_dma.cdb. Prints cfg_cg's samples per database and the merged bins; exits
 1 when a database has no cfg_cg samples. Output in rundir/cov_merge/.
@@ -95,8 +95,8 @@ def main(argv):
             os.makedirs(d)
             log = os.path.join(d, "sim.log")
             run(["timeout", "300", simv, "+UVM_TESTNAME=wb_dma_par_xfer_test",
-                 "+CMP_BY_CHANNEL", "+CMP_NO_ORDER", "+pss_impl=vm", "+pss_img=" + img,
-                 "+pss_seed=%d" % seed, "+pssvm_trace=trace"], log, cwd=d,
+                 "+wb_dma.cmp_by_channel=1", "+wb_dma.cmp_order=0", "+pssvm.impl=vm", "+pssvm.img=" + img,
+                 "+pssvm.seed=%d" % seed, "+pssvm.trace=trace"], log, cwd=d,
                 env=dict(env, PYHDL_IF_PYTHON=py, PYTHONPATH=pp))
             if "TEST PASSED" not in open(log).read():
                 sys.exit("bench %s seed %d failed: %s" % (top, seed, log))
@@ -108,7 +108,7 @@ def main(argv):
         sys.exit("pssc cov from-trace failed: %s" % log)
 
     cdbs = [os.path.join(OUT, n) for n in ("fake.cdb", "model.cdb", "sim.cdb")]
-    merged = os.path.join(OUT, "wb_dma.cdb")
+    merged = os.path.join(OUT, "+wb_dma.cdb")
     log = os.path.join(OUT, "merge.log")
     if run([py, "-m", "pssc", "cov", "merge", "-o", merged] + cdbs, log, env=env):
         sys.exit("pssc cov merge failed: %s" % log)

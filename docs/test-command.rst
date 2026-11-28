@@ -421,7 +421,7 @@ Other execution flags
       pssc test tests/ --platform fake --reg-semantics regs.xml
 
 ``--platform sim:SESSION``
-   Run the tests in a server-mode simulation (``+pssvm_serve=SESSION``, see
+   Run the tests in a server-mode simulation (``+pssvm.serve=SESSION``, see
    :doc:`simulation`) instead of pyvm. ``pssc test`` builds the image of the
    sources' root (as ``pssc build --image``) to ``.pssunit/sim/SESSION.zbc``,
    hot reloads it into the session when it differs from the image last sent

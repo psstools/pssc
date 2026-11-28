@@ -1,6 +1,6 @@
 """Server-mode simulation sessions (plan P3.5).
 
-A testbench run with ``+pssvm_serve`` connects out to the workspace daemon's
+A testbench run with ``+pssvm.serve=1`` connects out to the workspace daemon's
 sim socket (``<socket>.sim``, :func:`sim_path`) and registers a **session**;
 the connection then stays open as the session's control channel.
 

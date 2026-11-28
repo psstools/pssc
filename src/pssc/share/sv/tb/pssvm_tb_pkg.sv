@@ -7,14 +7,14 @@
 //   * pssvm_tb_obs   -- an observation-feed stub (notify kind 2)
 //   * pssvm_tb_plat  -- the platform: registers, then memory; imports
 //
-// Plusargs: +pssvm_mem=<file> (readmemh-style bytes), +pssvm_reg=<name>@<addr>[=<reset>],..,
-// +pssvm_irq=<id>@<time>,.., +pssvm_lat=<n>, +pssvm_out=<file>,
-// +pssvm_str=<import>:<arg>,.. (string arguments, logged as text),
-// +pssvm_win=<addr>:<size>,.. (the image's memory regions; an access outside
+// Plusargs (docs/runtime-options.rst): +pssvm.tb.mem=<file> (readmemh-style bytes), +pssvm.tb.reg=<name>@<addr>[=<reset>],..,
+// +pssvm.tb.irq=<id>@<time>,.., +pssvm.tb.lat=<n>, +pssvm.tb.out=<file>,
+// +pssvm.tb.str=<import>:<arg>,.. (string arguments, logged as text),
+// +pssvm.tb.win=<addr>:<size>,.. (the image's memory regions; an access outside
 // every window, and not a register's, is a bench failure),
-// +pssvm_fuzz=<seed>:<lo>:<hi> (timing fuzz: each access takes, and each
+// +pssvm.tb.fuzz=<seed>:<lo>:<hi> (timing fuzz: each access takes, and each
 // import waits before it returns, a delay drawn from [lo, hi] by a generator
-// seeded with <seed>; replaces +pssvm_lat). Numbers in hex.
+// seeded with <seed>; replaces +pssvm.tb.lat). Numbers in hex.
 
 package pssvm_tb_pkg;
   import zsp_rt_bc_pkg::*;
@@ -117,10 +117,10 @@ package pssvm_tb_pkg;
       vals.push_back(rst);
     endfunction
 
-    // `+pssvm_reg=<name>@<hex addr>[=<hex reset>],..`
+    // `+pssvm.tb.reg=<name>@<hex addr>[=<hex reset>],..`
     function void add_plusargs();
       string arg, parts[$];
-      if (!$value$plusargs("pssvm_reg=%s", arg)) return;
+      if (!$value$plusargs("pssvm.tb.reg=%s", arg)) return;
       pssvm_tb_split(arg, parts);
       foreach (parts[k]) begin
         string p = parts[k], name, a, r;
@@ -130,7 +130,7 @@ package pssvm_tb_pkg;
           else if (p[i] == "=" && eq < 0) eq = i;
         end
         if (at <= 0) begin
-          $display("PSSVM-ERROR: +pssvm_reg: bad '%s' (want name@addr[=reset])", p);
+          $display("PSSVM-ERROR: +pssvm.tb.reg: bad '%s' (want name@addr[=reset])", p);
           continue;
         end
         name = p.substr(0, at - 1);
@@ -174,9 +174,9 @@ package pssvm_tb_pkg;
 
     function new();
       string path;
-      if ($value$plusargs("pssvm_out=%s", path)) begin
+      if ($value$plusargs("pssvm.tb.out=%s", path)) begin
         fd = $fopen(path, "w");
-        if (fd == 0) $display("PSSVM-ERROR: +pssvm_out: cannot open %s", path);
+        if (fd == 0) $display("PSSVM-ERROR: +pssvm.tb.out: cannot open %s", path);
       end
     endfunction
 
@@ -219,17 +219,17 @@ package pssvm_tb_pkg;
       join_none
     endtask
 
-    // `+pssvm_irq=<hex id>@<hex time>,..`, counted from now.
+    // `+pssvm.tb.irq=<hex id>@<hex time>,..`, counted from now.
     task start_plusargs();
       string arg, parts[$];
-      if (!$value$plusargs("pssvm_irq=%s", arg)) return;
+      if (!$value$plusargs("pssvm.tb.irq=%s", arg)) return;
       pssvm_tb_split(arg, parts);
       foreach (parts[k]) begin
         string p = parts[k];
         int at = -1;
         for (int i = 0; i < p.len(); i++) if (p[i] == "@") at = i;
         if (at <= 0) begin
-          $display("PSSVM-ERROR: +pssvm_irq: bad '%s' (want id@time)", p);
+          $display("PSSVM-ERROR: +pssvm.tb.irq: bad '%s' (want id@time)", p);
           continue;
         end
         raise_at(int'(pssvm_tb_hex(p.substr(0, at - 1))),
@@ -262,11 +262,11 @@ package pssvm_tb_pkg;
     longint unsigned lat = 10;
     int           n_access;
     zsp_rt_bc  engine;       // set by the bench; looks up string arguments
-    bit           str_arg[string];  // "<import>:<arg>" from +pssvm_str
-    // +pssvm_win: memory windows [lo, lo + size); none = any address
+    bit           str_arg[string];  // "<import>:<arg>" from +pssvm.tb.str
+    // +pssvm.tb.win: memory windows [lo, lo + size); none = any address
     longint unsigned win_lo[$], win_size[$];
     int           n_outside;
-    // +pssvm_fuzz: delays from [fuzz_lo, fuzz_hi], xorshift64 state
+    // +pssvm.tb.fuzz: delays from [fuzz_lo, fuzz_hi], xorshift64 state
     bit           fuzz;
     longint unsigned fuzz_lo, fuzz_hi, fuzz_state;
 
@@ -276,15 +276,15 @@ package pssvm_tb_pkg;
       mem  = new;
       regs = new;
       regs.add_plusargs();
-      if ($value$plusargs("pssvm_lat=%s", s)) lat = pssvm_tb_hex(s);
-      if ($value$plusargs("pssvm_str=%s", s)) begin
+      if ($value$plusargs("pssvm.tb.lat=%s", s)) lat = pssvm_tb_hex(s);
+      if ($value$plusargs("pssvm.tb.str=%s", s)) begin
         string parts[$];
         pssvm_tb_split(s, parts);
         foreach (parts[i]) str_arg[parts[i]] = 1;
       end
-      if ($value$plusargs("pssvm_win=%s", s)) add_windows(s);
-      if ($value$plusargs("pssvm_fuzz=%s", s)) set_fuzz(s);
-      if ($value$plusargs("pssvm_mem=%s", mem_path)) load_mem();
+      if ($value$plusargs("pssvm.tb.win=%s", s)) add_windows(s);
+      if ($value$plusargs("pssvm.tb.fuzz=%s", s)) set_fuzz(s);
+      if ($value$plusargs("pssvm.tb.mem=%s", mem_path)) load_mem();
     endfunction
 
     // `<hex seed>:<hex lo>:<hex hi>`
@@ -292,7 +292,7 @@ package pssvm_tb_pkg;
       int c[$];
       for (int i = 0; i < arg.len(); i++) if (arg[i] == ":") c.push_back(i);
       if (c.size() != 2 || c[0] == 0 || c[1] == c[0] + 1 || c[1] == arg.len() - 1) begin
-        $display("PSSVM-ERROR: +pssvm_fuzz: bad '%s' (want seed:lo:hi)", arg);
+        $display("PSSVM-ERROR: +pssvm.tb.fuzz: bad '%s' (want seed:lo:hi)", arg);
         return;
       end
       fuzz_state = pssvm_tb_hex(arg.substr(0, c[0] - 1));
@@ -333,7 +333,7 @@ package pssvm_tb_pkg;
         int c = -1;
         for (int i = 0; i < p.len(); i++) if (p[i] == ":" && c < 0) c = i;
         if (c <= 0 || c == p.len() - 1) begin
-          $display("PSSVM-ERROR: +pssvm_win: bad '%s' (want addr:size)", p);
+          $display("PSSVM-ERROR: +pssvm.tb.win: bad '%s' (want addr:size)", p);
           continue;
         end
         win_lo.push_back(pssvm_tb_hex(p.substr(0, c - 1)));
@@ -367,7 +367,7 @@ package pssvm_tb_pkg;
 
     function void load_mem();
       if (mem_path != "" && mem.load(mem_path) < 0)
-        $display("PSSVM-ERROR: +pssvm_mem: cannot open %s", mem_path);
+        $display("PSSVM-ERROR: +pssvm.tb.mem: cannot open %s", mem_path);
     endfunction
 
     protected task rd(longint unsigned addr, int size, output longint unsigned data);
@@ -440,9 +440,9 @@ package pssvm_tb_pkg;
     // Message imports go to the output channel; the back door (above) is
     // served; any other import is logged
     // by name and returns 0 (a struct result: field i is i + 1, a stub
-    // value that shows the field order). A string argument (+pssvm_str)
+    // value that shows the field order). A string argument (+pssvm.tb.str)
     // arrives as a model-string index; it is logged as its text. Under
-    // +pssvm_fuzz the import waits a fuzz delay before it returns (the
+    // +pssvm.tb.fuzz the import waits a fuzz delay before it returns (the
     // back door stays zero-time).
     virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
       string a = "";

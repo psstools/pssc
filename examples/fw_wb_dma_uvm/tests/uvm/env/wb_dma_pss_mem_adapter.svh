@@ -39,11 +39,11 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
 
     // The generated device handle. Built here because it is bound to THIS
     // import object for the life of the simulation.
-    // pssc-debug: the facade both implementations share; `+pss_impl=gen|vm`
+    // pssc-debug: the facade both implementations share; `+pssvm.impl=gen|vm`
     // (default gen) picks the generated model or the engine's at run time.
     wb_dma_c_exp_if                     dma;
 
-    // pssc-debug: the engine under `+pss_impl=vm` (null under gen), for the
+    // pssc-debug: the engine under `+pssvm.impl=vm` (null under gen), for the
     // tests that read its counters (bench errors taken).
     static zsp_rt_bc                    engine;
 
@@ -68,33 +68,32 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
     function new(wb_dma_model_base model, addr_handle_t base = 0);
         wb_dma_regs_c probe;
         this.model = model;
-        // pssc-debug: `+pss_impl=vm` runs the model on the engine this
+        // pssc-debug: `+pssvm.impl=vm` runs the model on the engine this
         // build compiled (zsp_rt_bc_pkg's pyvm variant, or the C engine's in
-        // the `native` build), loaded from the image `+pss_img=<file.zbc>`
+        // the `native` build), loaded from the image `+pssvm.img=<file.zbc>`
         // (`pssc build --api --root wb_dma_c`).
         begin
             string impl = wb_dma_c_root_sel #(wb_dma_c_imp_if)::impl();
             if (impl == "vm" && engine == null) begin
-                string img;
-                if (!$value$plusargs("pss_img=%s", img))
-                    `uvm_fatal("PSSVM", {"+pss_impl=", impl, " needs +pss_img=<image.zbc>"})
-                vm = pssvm::load(img);
+                // the image is +pssvm.img=<file.zbc> (pssvm::load reads it)
+                vm = pssvm::load();
                 if (vm == null)
-                    `uvm_fatal("PSSVM", {"cannot load ", img, " (see the PSSVM-ERROR above)"})
+                    `uvm_fatal("PSSVM", {"+pssvm.impl=", impl, ": cannot load the image ",
+                                         "(+pssvm.img=<image.zbc>; see the PSSVM-ERROR above)"})
                 // A failed call is a uvm_error (a fatal a uvm_fatal), id PSSVM.
                 vm.add_listener(pssvm_uvm_pkg::pssvm_uvm_listener::get());
                 // The generated model's facade (below) runs on the same engine.
                 engine = vm.runtime();
-                // `+pssvm_trace=DIR`: the whole run's events (`cov` samples
+                // `+pssvm.trace=DIR`: the whole run's events (`cov` samples
                 // too) go to DIR/<UVM_TESTNAME>.ndjson, for `pssc cov
                 // from-trace` (cov_merge.sh). pyvm only: the C engine traces
                 // through its `trace=` load option.
                 begin
                     string dir, name, f;
-                    if ($value$plusargs("pssvm_trace=%s", dir)) begin
+                    if (vm.option("trace", dir)) begin
                         if (!$value$plusargs("UVM_TESTNAME=%s", name)) name = "sim";
                         f = engine.trace(dir, name);
-                        if (f == "") `uvm_error("PSSVM", {"+pssvm_trace: ", engine.error(0)})
+                        if (f == "") `uvm_error("PSSVM", {"+pssvm.trace: ", engine.error(0)})
                         else `uvm_info("PSSVM", {"PSSVM-TRACE: ", f}, UVM_LOW)
                     end
                 end
@@ -133,9 +132,9 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
     // are fatal rather than silently narrowed -- if that ever stops being true,
     // a wrong-width bus access is far harder to find than a stopped simulation.
 
-    // pssc-debug: `+pss_bus_log` prints every model access as
-    // `PSSBUS <time> R|W <addr> <data>`, to compare `+pss_impl=gen` and `vm`.
-    static bit m_bus_log = $test$plusargs("pss_bus_log");
+    // pssc-debug: `+wb_dma.bus_log=1` prints every model access as
+    // `PSSBUS <time> R|W <addr> <data>`, to compare `+pssvm.impl=gen` and `vm`.
+    static bit m_bus_log = wb_dma_flag("bus_log");
 
     virtual task write32(addr_handle_t addr, bit [31:0] data);
         check_seq("write32");

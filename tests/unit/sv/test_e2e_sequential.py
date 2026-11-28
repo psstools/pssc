@@ -152,7 +152,7 @@ class TestTopLevelGeneration:
             root_action_type="my_c__act",
         )
         text = "\n".join(mod.body_lines)
-        assert "zsp_seed" in text
+        assert "pssvm.seed=" in text
         assert "$value$plusargs" in text
 
     def test_top_module_with_watchdog(self):
@@ -210,7 +210,7 @@ class TestTopLevelGeneration:
             comp_type="c", root_action_type="c__a",
         )
         text = "\n".join(mod.body_lines)
-        assert "zsp_verbosity" in text
+        assert "pssvm.verbosity=" in text
 
 
 class TestTraceEmission:

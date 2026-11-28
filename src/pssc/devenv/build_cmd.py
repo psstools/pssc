@@ -553,7 +553,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         if why:
             print(f"pssc: error: --native: {root} needs Python doubles of "
                   f"platform {spec!r}, and a simulation on the C engine has "
-                  "no Python (use a PSS mock hook, or +pss_impl=vm):",
+                  "no Python (use a PSS mock hook, or +pssvm.impl=vm):",
                   file=sys.stderr)
             for line in why:
                 print(f"  {line}", file=sys.stderr)

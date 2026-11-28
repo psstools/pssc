@@ -1,13 +1,13 @@
 """`pssc sim`: server-mode simulations (plan P3.5).
 
-A testbench run with ``+pssvm_serve[=NAME]`` registers with the workspace
+A testbench run with ``+pssvm.serve=NAME`` registers with the workspace
 daemon and waits for work; these commands go to it through the daemon:
 ``list`` the sessions, ``run`` tests in one (the simulation keeps running
 between runs), ``log`` its events, ``reload`` a rebuilt image into it (hot
 reload, plan P3.6c: the next run is on the new code), ``end`` it (the
 simulation finishes), ``attach`` a debugger to it (plan P3.7: a ``pssc dbg``
 session whose breakpoints stop the calls SV makes, and with them sim time),
-``resume`` a test held after it failed (``+pssvm_dbg_on_fail``, plan P3.7b).
+``resume`` a test held after it failed (``+pssvm.dbg_on_fail=1``, plan P3.7b).
 ``--session`` names one by id or name; with one session it may be left out.
 
 ``--json`` prints one JSON object (not versioned; see docs/simulation.rst).
@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 def add_parser(sub) -> None:
     """Register `pssc sim` on the top-level subparsers *sub*."""
     sm = sub.add_parser("sim", help="server-mode simulations "
-                        "(`+pssvm_serve`) registered with the workspace daemon")
+                        "(`+pssvm.serve=1`) registered with the workspace daemon")
     _add_commands(sm)
     sm.set_defaults(func=lambda a: _run(a, None))
 
@@ -45,7 +45,7 @@ def _add_commands(sm) -> None:
     cmd("list", "list the simulations waiting for work", session=False)
     r = cmd("run", "run the selected tests in a simulation and wait for them")
     r.add_argument("sel", nargs="*", metavar="SEL",
-                   help="test name or glob, as for `+pssunit=` (none: every "
+                   help="test name or glob, as for `+pssunit.tests=` (none: every "
                    "test)")
     r.add_argument("--timeout", type=float, metavar="SECONDS",
                    help="give up waiting after this long (default: wait)")
@@ -66,7 +66,7 @@ def _add_commands(sm) -> None:
                     "simulation answers once a run ends)")
     cmd("attach", "debug a simulation: a `pssc dbg` session on its VM (not "
         "stopped; set breakpoints, then `pssc dbg continue` waits for a stop)")
-    rs = cmd("resume", "go on from a test held by `+pssvm_dbg_on_fail` (the "
+    rs = cmd("resume", "go on from a test held by `+pssvm.dbg_on_fail=1` (the "
              "simulation is held after it failed; `held` in `pssc sim log`)")
     rs.add_argument("--rerun", action="store_true",
                     help="run the failed test again first (after a `pssc sim "

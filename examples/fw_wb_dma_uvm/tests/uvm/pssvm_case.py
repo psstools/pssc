@@ -1,7 +1,7 @@
 """dv-flow task: `hdlsim.vlt.SimUVMCase` with the model running in pyvm.
 
-The run itself is the stock Verilator UVM case; the `+pss_impl=vm
-+pss_img=...` plusargs come from `pss.op-model-vm-img`'s SimRunArgs. What the
+The run itself is the stock Verilator UVM case; the `+pssvm.impl=vm
++pssvm.img=...` plusargs come from `pss.op-model-vm-img`'s SimRunArgs. What the
 stock case cannot say is the simulator's environment, which pyhdl-if needs to
 start this repo's Python (`PYHDL_IF_PYTHON=$PSSC_PYTHON`) and import the pssvm
 shim (`PYTHONPATH` = `pssc sv-pssvm-path --py`).

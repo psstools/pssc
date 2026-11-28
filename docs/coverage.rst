@@ -291,8 +291,8 @@ coverage of the same run.
 
 The engine writes each sample to the run's trace as a ``cov`` record, so a
 simulation's coverage is the same as a standalone run's with the same
-seed. To get it, record the traces in the simulator (``+pssvm_trace=DIR``
-on the Python engine, ``+pssvm_opts=trace=<file>`` on the C engine), bin
+seed. To get it, record the traces in the simulator (``+pssvm.trace=DIR``
+on the Python engine, ``+pssvm.tb.opts=trace=<file>`` on the C engine), bin
 them with ``pssc cov from-trace --image``, and merge with the standalone
 runs:
 
@@ -431,8 +431,8 @@ the current directory, then the report's directory.
 
 ``pssc cov from-trace``
    The statement, branch-arm and register coverage of recorded runs: the
-   traces a simulation writes (``+pssvm_trace=DIR`` on the Python engine,
-   ``+pssvm_opts=trace=<file>`` on the C engine), or ``pssc test --trace``
+   traces a simulation writes (``+pssvm.trace=DIR`` on the Python engine,
+   ``+pssvm.tb.opts=trace=<file>`` on the C engine), or ``pssc test --trace``
    files. A directory stands for every file in it. ``--image`` adds the
    points the runs never reached, with their source lines. A ``.cdb`` output
    has a test per trace, and merges with a standalone run's. With

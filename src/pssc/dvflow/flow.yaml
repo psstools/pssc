@@ -107,6 +107,7 @@ package:
   - name: Check
     shell: pytask
     run: pssc.dvflow.check.Check
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     passthrough: all
@@ -142,6 +143,7 @@ package:
   - name: RegPkg
     shell: pytask
     run: pssc.dvflow.reference.RegPkg
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     passthrough: all
     consumes: none
     desc: Emit the bundled SV reg_pkg (+ runtime) as a systemVerilogSource fileset
@@ -160,6 +162,7 @@ package:
   - name: CoreC
     shell: pytask
     run: pssc.dvflow.reference.CoreC
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     passthrough: all
     consumes: none
     desc: Emit the bundled C seam headers (+ optional zsp_bridge) as a cSource fileset
@@ -181,6 +184,7 @@ package:
   - name: CoreCpp
     shell: pytask
     run: pssc.dvflow.reference.CoreCpp
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     passthrough: all
     consumes: none
     desc: Emit the bundled C++ core header (pssc_reg.hpp) as a cppSource fileset
@@ -190,6 +194,7 @@ package:
   - name: PySource
     shell: pytask
     run: pssc.dvflow.build.PySource
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -205,6 +210,7 @@ package:
   - name: SvNative
     shell: pytask
     run: pssc.dvflow.build.SvNative
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -232,6 +238,7 @@ package:
   - name: SvDpi
     shell: pytask
     run: pssc.dvflow.build.SvDpi
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -246,6 +253,7 @@ package:
   - name: SvDpiBridge
     shell: pytask
     run: pssc.dvflow.build.SvDpiBridge
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -262,6 +270,7 @@ package:
   - name: CHost
     shell: pytask
     run: pssc.dvflow.build.CHost
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -276,6 +285,7 @@ package:
   - name: CHostPresolved
     shell: pytask
     run: pssc.dvflow.build.CHostPresolved
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -290,6 +300,7 @@ package:
   - name: CEmbedded
     shell: pytask
     run: pssc.dvflow.build.CEmbedded
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -304,6 +315,7 @@ package:
   - name: CEmbeddedPresolved
     shell: pytask
     run: pssc.dvflow.build.CEmbeddedPresolved
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -318,6 +330,7 @@ package:
   - name: OpModelSv
     shell: pytask
     run: pssc.dvflow.build.OpModelSv
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -348,6 +361,7 @@ package:
   - name: OpModelC
     shell: pytask
     run: pssc.dvflow.build.OpModelC
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -413,6 +427,7 @@ package:
   - name: OpModelCpp
     shell: pytask
     run: pssc.dvflow.build.OpModelCpp
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -447,6 +462,7 @@ package:
   - name: OpModelPy
     shell: pytask
     run: pssc.dvflow.build.OpModelPy
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -500,6 +516,7 @@ package:
   - name: SvProgSeq
     shell: pytask
     run: pssc.dvflow.build.SvProgSeq
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -515,6 +532,7 @@ package:
   - name: CProgSeq
     shell: pytask
     run: pssc.dvflow.build.CProgSeq
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -533,6 +551,7 @@ package:
   - name: CppProgSeq
     shell: pytask
     run: pssc.dvflow.build.CppProgSeq
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -550,6 +569,7 @@ package:
   - name: Image
     shell: pytask
     run: pssc.dvflow.devenv.Image
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
@@ -584,6 +604,7 @@ package:
   - name: Test
     shell: pytask
     run: pssc.dvflow.devenv.Test
+    uptodate: pssc.dvflow.fingerprint.UpToDate
     consumes:
     - filetype: pssVmImage
     - type: pssc.PsscArgs

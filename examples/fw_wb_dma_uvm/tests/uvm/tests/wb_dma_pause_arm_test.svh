@@ -1,5 +1,5 @@
 // ---- pause / arm / release: model-vs-RTL equivalence probe ----------------
-// Two INDEPENDENT runs, selected by +PAUSE_ARM_MODE=<1|2>, because the first
+// Two INDEPENDENT runs, selected by +wb_dma.pause_arm_mode=<1|2>, because the first
 // one deliberately leaves the device wedged and state must not leak between
 // them (see wb_dma_pause_arm_seq.svh).
 //
@@ -12,7 +12,7 @@ class wb_dma_pause_arm_test extends wb_dma_base_test;
     task run_phase(uvm_phase phase);
         wb_dma_pause_arm_seq seq;
         int mode = 1;
-        void'($value$plusargs("PAUSE_ARM_MODE=%d", mode));
+        void'($value$plusargs("wb_dma.pause_arm_mode=%d", mode));
         phase.raise_objection(this);
 
         seq = wb_dma_pause_arm_seq::type_id::create("seq");

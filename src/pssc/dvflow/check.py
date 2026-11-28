@@ -223,7 +223,9 @@ async def Check(ctxt, input):
         ctxt.error("pssc.Check: exited with status %d (see %s)"
                    % (rc, os.path.join(out_dir, "pssc_check.log")))
         return TaskDataResult(status=1, changed=True)
-    return TaskDataResult(status=res.get("status", 1), changed=True)
+    from .fingerprint import code_fingerprint
+    return TaskDataResult(status=res.get("status", 1), changed=True,
+                          memento={"code": code_fingerprint()})
 
 
 def main(argv=None) -> int:

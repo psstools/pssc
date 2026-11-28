@@ -215,8 +215,8 @@ module tb;
     bit ok;
     longint unsigned none[$];
     string img;
-    void'($value$plusargs("img=%s", img));
-    eng = zsp_rt_bc::load(img);
+    void'($value$plusargs("pssvm.img=%s", img));
+    eng = pssvm_pkg::pssvm::load(img).runtime();
     ctxt = new(eng, plat);
     ctxt.call("wb_dma_fx_c::bind_dma", "", none, ret, ok);
     $display("BIND ok=%0d", ok);
@@ -252,8 +252,8 @@ module tb;
     pssvm_runner runner;
     string img;
     int failed;
-    void'($value$plusargs("img=%s", img));
-    ctxt = new(zsp_rt_bc::load(img), plat);
+    void'($value$plusargs("pssvm.img=%s", img));
+    ctxt = new(pssvm_pkg::pssvm::load(img).runtime(), plat);
     runner = new(ctxt);
     runner.run(failed);
     $display("FAILED=%0d", failed);
@@ -292,13 +292,13 @@ def _sim(tmp_path, *plusargs):
 @needs_sim
 def test_verilator_runner(tmp_path, image):
     _build(tmp_path, RUNNER_TB)
-    out = _sim(tmp_path, f"+img={image}", "+pssunit=*prio*")
+    out = _sim(tmp_path, f"+pssvm.img={image}", "+pssunit.tests=*prio*")
     assert "PSSVM-TEST: PASS wb_dma_fx_c::t_csr_prio_bits" in out, out
     assert out.count("PSSVM-TEST:") == 1, out
     assert "PSSVM-SUMMARY: 1 passed, 0 failed" in out and "FAILED=0" in out, out
-    out = _sim(tmp_path, f"+img={image}", "+pssunit=t_csr_*,nope")
+    out = _sim(tmp_path, f"+pssvm.img={image}", "+pssunit.tests=t_csr_*,nope")
     assert out.count("PSSVM-TEST: PASS") == 2, out
-    out = _sim(tmp_path, f"+img={image}")
+    out = _sim(tmp_path, f"+pssvm.img={image}")
     eng = shim.Engine()
     assert eng.load(str(image)) == 0
     n = 0
@@ -311,7 +311,7 @@ def test_verilator_runner(tmp_path, image):
 @needs_sim
 def test_verilator(tmp_path, image):
     _build(tmp_path, TB)
-    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+img={image}"], cwd=tmp_path,
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={image}"], cwd=tmp_path,
                        capture_output=True, text=True, timeout=120, env=_env())
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
@@ -364,7 +364,7 @@ def _sim_dpi(tmp_path, *plusargs):
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
 def test_verilator_dpi_native(tmp_path, image):
     _build_dpi(tmp_path, DPI_TB)
-    out = _sim_dpi(tmp_path, f"+img={image}")
+    out = _sim_dpi(tmp_path, f"+pssvm.img={image}")
     # as the pyvm engine (test_verilator): one CSR read and write, 10 ns each
     assert "BIND ok=1" in out, out
     assert "TEST ok=1 n=2 t=20 failed=0" in out, out
@@ -396,18 +396,18 @@ component c_x : fixture_c {
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
 def test_verilator_runner_dpi_native(tmp_path, image):
     _build_dpi(tmp_path, RUNNER_DPI_TB)
-    out = _sim_dpi(tmp_path, f"+img={image}", "+pssunit=*prio*")
+    out = _sim_dpi(tmp_path, f"+pssvm.img={image}", "+pssunit.tests=*prio*")
     assert "PSSVM-TEST: PASS wb_dma_fx_c::t_csr_prio_bits" in out, out
     assert out.count("PSSVM-TEST:") == 1, out
     assert "PSSVM-SUMMARY: 1 passed, 0 failed" in out and "FAILED=0" in out, out
     # every test of the image, as build_cmd lists them for the C engine
-    out = _sim_dpi(tmp_path, f"+img={image}")
+    out = _sim_dpi(tmp_path, f"+pssvm.img={image}")
     model, _ = build_cmd.read(str(image))
     n = model.meta[build_cmd.NATIVE].count("test\t")
     assert n > 1 and out.count("PSSVM-TEST:") == n, out
     # a failing check is counted against its test
     bad = _image(tmp_path, "bad", FAIL_PSS, "c_x")
-    out = _sim_dpi(tmp_path, f"+img={bad}")
+    out = _sim_dpi(tmp_path, f"+pssvm.img={bad}")
     assert "PSSVM-TEST: PASS c_x::t_ok" in out, out
     assert "PSSVM-TEST: FAIL c_x::t_bad" in out, out
     assert "PSSVM-SUMMARY: 1 passed, 1 failed" in out and "FAILED=1" in out, out
@@ -478,23 +478,23 @@ def test_verilator_fresh_tree_and_reset_between_tests(tmp_path):
     sess = _image(tmp_path, "sess", SESSION_PSS, "s_f")
     _build(tmp_path, RESET_TB)
     # every test on a clean model, the platform reset before each but the first
-    out = _sim(tmp_path, f"+img={fresh}")
+    out = _sim(tmp_path, f"+pssvm.img={fresh}")
     assert out.count("PSSVM-TEST: PASS") == 3, out
     assert "FAILED=0 RESETS=2" in out, out
     assert "PSSVM-SUMMARY: 3 passed, 0 failed\n" in out, out
     # a platform that cannot reset: one test per simulation
-    out = _sim(tmp_path, f"+img={fresh}", "+no_reset", "+pssunit=t_b,t_c")
+    out = _sim(tmp_path, f"+pssvm.img={fresh}", "+no_reset", "+pssunit.tests=t_b,t_c")
     assert "PSSVM-TEST: PASS c_f::t_b" in out, out
     assert ("PSSVM-TEST: SKIP c_f::t_c (platform cannot reset: one test per sim)"
             in out), out
     assert "PSSVM-SUMMARY: 1 passed, 0 failed, 1 skipped" in out, out
     assert "FAILED=0 RESETS=0" in out, out
     # session functions: run once, then the tests share model and design
-    out = _sim(tmp_path, f"+img={sess}")
+    out = _sim(tmp_path, f"+pssvm.img={sess}")
     assert out.count("PSSVM-TEST: PASS") == 2, out
     assert "FAILED=0 RESETS=0" in out, out
     # ... even on a platform that cannot reset
-    out = _sim(tmp_path, f"+img={sess}", "+no_reset")
+    out = _sim(tmp_path, f"+pssvm.img={sess}", "+no_reset")
     assert out.count("PSSVM-TEST: PASS") == 2 and "SKIP" not in out, out
 
 
@@ -568,8 +568,8 @@ def _serve_dpi(tmp_path, pssd, img, name):
     env = _env()
     env.pop("PYTHONPATH")      # no Python in the simulation
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          f"+pssvm_serve={name}"], cwd=tmp_path, env=env,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          f"+pssvm.serve={name}"], cwd=tmp_path, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     ch._wait(lambda: len(REGISTRY) == 1 or p.poll() is not None, 60)
     assert p.poll() is None, p.stdout.read()
@@ -715,8 +715,8 @@ def test_verilator_dbg_on_fail_dpi_native(pssd, tmp_path, capsys):
     env = _env()
     env.pop("PYTHONPATH")      # no Python in the simulation
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          "+pssunit=t_v", "+pssvm_dbg_on_fail"], cwd=tmp_path,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          "+pssunit.tests=t_v", "+pssvm.dbg_on_fail=1"], cwd=tmp_path,
                          env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     try:
@@ -792,7 +792,7 @@ def test_verilator_attach_dpi_native(pssd, tmp_path, capsys):
 
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
 def test_verilator_dbg_start_dpi_native(pssd, tmp_path, capsys):
-    """``+pssvm_dbg_start`` on the C engine, in a testbench that does not
+    """``+pssvm.dbg_start=1`` on the C engine, in a testbench that does not
     serve: the engine holds after loading (it registers, a `held` event);
     ``pssc sim attach``, a breakpoint and ``pssc sim resume``; the test's
     call then stops at the breakpoint with nobody polling the server, and
@@ -805,8 +805,8 @@ def test_verilator_dbg_start_dpi_native(pssd, tmp_path, capsys):
     env = _env()
     env.pop("PYTHONPATH")      # no Python in the simulation
     env["PSSC_SIM_SOCKET"] = pssd.sim_path
-    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+img={img}",
-                          "+pssunit=t_v", "+pssvm_dbg_start"], cwd=tmp_path,
+    p = subprocess.Popen([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}",
+                          "+pssunit.tests=t_v", "+pssvm.dbg_start=1"], cwd=tmp_path,
                          env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     try:
@@ -892,7 +892,7 @@ def test_engine_string_ret_needs_a_call(tmp_path):
 def test_verilator_import_returns_string(tmp_path):
     img = _str_image(tmp_path)
     _build(tmp_path, STR_TB)
-    out = _sim(tmp_path, f"+img={img}")
+    out = _sim(tmp_path, f"+pssvm.img={img}")
     assert "PSSVM-TEST: PASS c_tb::t_str" in out, out
     assert "PSSVM-SUMMARY: 1 passed, 0 failed" in out, out
 

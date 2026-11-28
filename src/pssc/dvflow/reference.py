@@ -25,9 +25,10 @@ _C_FLAVOR_HEADER = {
 
 
 def _memento(input, files: List[str]) -> dict:
-    """Memento keyed on the pssc version + selected files (invalidate on upgrade)."""
-    from pssc.__version__ import version
-    return {"version": version, "files": sorted(files)}
+    """Memento keyed on the code that ships the files + the selected files
+    (``fingerprint``: invalidated by any change, not only a version bump)."""
+    from .fingerprint import code_fingerprint
+    return {"code": code_fingerprint(), "files": sorted(files)}
 
 
 def _unchanged(input, memento: dict) -> bool:

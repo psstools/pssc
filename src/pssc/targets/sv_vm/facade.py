@@ -338,7 +338,8 @@ def root_sel_name(root) -> str:
 
 def emit_root_sel(model) -> str:
     """``<root>_root_sel #(Timp)``, with `--with-gen` only: `create(eng,
-    imp, <ctor args>)` builds the model `+pss_impl=vm|gen` names (default
+    imp, <ctor args>)` builds the model `+pssvm.<root>.impl=vm|gen` (else
+    `+pssvm.impl`) names (default
     `gen`) -- `<root>_root_vm`'s over engine `eng`, or op-model-sv's
     `<root>_root` (which ignores `eng`; it may be null). One testbench,
     compiled once, then runs either implementation. Which interpreter is
@@ -354,11 +355,12 @@ def emit_root_sel(model) -> str:
     fwd = "".join(f", {mangle(a.arg)}" for a in args)
     return "\n".join([
         f"  class {name} #(type Timp = {imp_if_name(root)});",
-        "    // The implementation +pss_impl names: \"vm\" (the facade over the",
-        "    // engine) or \"gen\" (default).",
+        f"    // The implementation +pssvm.{_strip_pkg(root.name)}.impl (else +pssvm.impl)",
+        "    // names: \"vm\" (the facade over the engine) or \"gen\" (default).",
         "    static function string impl();",
         "      string pss_s;",
-        '      if (!$value$plusargs("pss_impl=%s", pss_s)) pss_s = "gen";',
+        f'      if (!$value$plusargs("pssvm.{_strip_pkg(root.name)}.impl=%s", pss_s)',
+        '          && !$value$plusargs("pssvm.impl=%s", pss_s)) pss_s = "gen";',
         "      return pss_s;",
         "    endfunction",
         "",
@@ -369,7 +371,7 @@ def emit_root_sel(model) -> str:
         f"        return {root_vm_name(root)} #(Timp)::create(pss_eng, pss_imp{fwd});",
         '      if (pss_s == "gen")',
         f"        return {factory_name(root)} #(Timp)::create(pss_imp{fwd});",
-        f'      $display("PSSVM-ERROR: {name}::create: +pss_impl=%s: '
+        f'      $display("PSSVM-ERROR: {name}::create: +pssvm.impl=%s: '
         f'expected vm or gen", pss_s);',
         "      return null;",
         "    endfunction",

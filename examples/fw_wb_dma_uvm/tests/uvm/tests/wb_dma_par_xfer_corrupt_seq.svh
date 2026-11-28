@@ -1,6 +1,6 @@
 // ---- claimed par_xfer whose destination is corrupted after the copy ------
 //
-// pssc-debug (F7.7b): runs the claimed variant (+PARXFER_CLAIMED), then, after
+// pssc-debug (F7.7b): runs the claimed variant (wb_dma.par_xfer=claimed), then, after
 // both copies are done, flips one word of channel 0's destination through the
 // RAM back door. A dst==src word check sees it and reports it to the PSS
 // engine with the address (`pssvm_bench_fail("mem.corrupt", keys{addr})`); no

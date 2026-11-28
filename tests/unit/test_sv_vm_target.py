@@ -224,7 +224,7 @@ module tb;
     wb_dma_c_exp_if m;
     wb_dma_status_e st;
     string img;
-    void'($value$plusargs("img=%s", img));
+    void'($value$plusargs("pssvm.img=%s", img));
     m = wb_dma_c_root_vm #(mem_imp)::create(zsp_rt_bc::load(img), imp, 'h1000);
     $display("CREATED %0d", m != null);
     m.pause_engine(1);
@@ -272,7 +272,7 @@ def _run_sim(simv, *plusargs, ok=True):
                     reason="verilator or pyhdl-if not found")
 def test_verilator_runs_calls(outs, api_image, tmp_path):
     _, vm = outs
-    out = _run_sim(_build_sim(tmp_path, vm, SIM_TB), f"+img={api_image}")
+    out = _run_sim(_build_sim(tmp_path, vm, SIM_TB), f"+pssvm.img={api_image}")
     assert "PSSVM-ERROR" not in out and "CREATED 1" in out, out
     seen, rets = _py_calls(api_image)
     assert re.findall(r"ACC: (.*)", out) == seen, out
@@ -281,7 +281,7 @@ def test_verilator_runs_calls(outs, api_image, tmp_path):
     assert f"CTRL 1 CH1 40 t={10 * len(seen)}" in out, out
 
 
-# The same testbench through `<root>_root_sel`: `+pss_impl` picks the model.
+# The same testbench through `<root>_root_sel`: `+pssvm.impl` picks the model.
 SEL_TB = SIM_TB.replace("wb_dma_c_root_vm #(mem_imp)::create",
                         "wb_dma_c_root_sel #(mem_imp)::create")
 
@@ -304,7 +304,7 @@ def test_with_gen_holds_both(outs, with_gen):
         if f.name != "wb_dma_c_pkg.sv":
             assert (with_gen / f.name).read_text() == f.read_text(), f.name
     sel = (with_gen / "wb_dma_c_root_sel.svh").read_text()
-    assert '$value$plusargs("pss_impl=%s"' in sel
+    assert '$value$plusargs("pssvm.wb_dma_c.impl=%s"' in sel and '$value$plusargs("pssvm.impl=%s"' in sel
     assert "wb_dma_c_root_vm #(Timp)::create(pss_eng, pss_imp, base)" in sel
     assert "wb_dma_c_root #(Timp)::create(pss_imp, base)" in sel
     assert not (vm / "wb_dma_c_root_sel.svh").exists()
@@ -313,12 +313,12 @@ def test_with_gen_holds_both(outs, with_gen):
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
 def test_pss_impl_vm_and_gen_same_bus_trace(with_gen, api_image, tmp_path):
-    """T3.4: one testbench, compiled once; +pss_impl=vm and +pss_impl=gen
+    """T3.4: one testbench, compiled once; +pssvm.impl=vm and +pssvm.impl=gen
     make the same bus accesses at the same times, and return the same."""
     simv = _build_sim(tmp_path, with_gen, SEL_TB)
     runs = {}
     for impl in ("vm", "gen"):
-        out = _run_sim(simv, f"+img={api_image}", f"+pss_impl={impl}")
+        out = _run_sim(simv, f"+pssvm.img={api_image}", f"+pssvm.impl={impl}")
         assert "PSSVM-ERROR" not in out and "CREATED 1" in out, out
         runs[impl] = (re.findall(r"ACC: (.*)", out),
                       re.search(r"STATUS .*", out).group(0),
@@ -326,12 +326,12 @@ def test_pss_impl_vm_and_gen_same_bus_trace(with_gen, api_image, tmp_path):
     assert runs["vm"][0], runs
     assert runs["vm"] == runs["gen"], runs
     assert runs["vm"][0] == _py_calls(api_image)[0]
-    # No +pss_impl: gen; anything else is refused.
-    assert "CREATED 1" in _run_sim(simv, f"+img={api_image}")
+    # No +pssvm.impl: gen; anything else is refused.
+    assert "CREATED 1" in _run_sim(simv, f"+pssvm.img={api_image}")
     # (the testbench then calls through null: the sim stops)
     # `native` is gone: the build's zsp_rt_bc_pkg variant chooses the engine
-    out = _run_sim(simv, f"+img={api_image}", "+pss_impl=native", ok=False)
-    assert "+pss_impl=native: expected vm or gen" in out and "CREATED 0" in out, out
+    out = _run_sim(simv, f"+pssvm.img={api_image}", "+pssvm.impl=native", ok=False)
+    assert "+pssvm.impl=native: expected vm or gen" in out and "CREATED 0" in out, out
 
 
 def _spec(vm):

@@ -177,7 +177,7 @@ module tb;
     rec r = new;
     pssvm_overrides_t ov;
     pssvm_action acts[$];
-    void'($value$plusargs("img=%s", img));
+    void'($value$plusargs("pssvm.img=%s", img));
     vm = pssvm::load(img);
     vm.add_listener(r);
     vm.roots(s);
@@ -253,7 +253,7 @@ def test_verilator_runs_the_generated_api(dma, tmp_path):
          "tb.sv", "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stderr[-3000:]
-    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+img={dma}"],
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}"],
                        cwd=tmp_path, capture_output=True, text=True,
                        timeout=120, env=_env())
     out = r.stdout

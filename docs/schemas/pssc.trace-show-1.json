@@ -32,7 +32,7 @@
         "line": {"type": ["integer", "null"]},
         "detail": {"type": "object", "description": "The kind's payload, as in the trace."},
         "text": {"type": ["string", "null"], "description": "The source line, stripped; null when the file is not found."},
-        "t": {"type": "integer", "description": "The sim time of the event in fs; only in a simulation trace (+pssvm_trace)."}
+        "t": {"type": "integer", "description": "The sim time of the event in fs; only in a simulation trace (+pssvm.trace)."}
       }
     }
   }

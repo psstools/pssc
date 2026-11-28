@@ -1,6 +1,6 @@
 // Runs wb_dma_perf_seq and reports transfers/s + words/s. Same test on all three
-// DUT flavours (TLM / SPL+xtors / RTL). Plusargs: +PERF_WORDS=<n> +PERF_SECS=<f>
-// +PERF_LABEL=<str>. The top must be launched with +PERF (disables the sim-time
+// DUT flavours (TLM / SPL+xtors / RTL). Plusargs: +wb_dma.perf_words=<n> +wb_dma.perf_secs=<f>
+// +wb_dma.perf_label=<str>. The top must be launched with +wb_dma.perf=1 (disables the sim-time
 // watchdog so the run is bounded by wall-clock, not sim time).
 class wb_dma_perf_test extends wb_dma_base_test;
     `uvm_component_utils(wb_dma_perf_test)
@@ -28,9 +28,9 @@ class wb_dma_perf_test extends wb_dma_base_test;
         int    tot   = 256;
         real   secs  = 5.0;
         string label = "?";
-        void'($value$plusargs("PERF_WORDS=%d", tot));
-        void'($value$plusargs("PERF_SECS=%f", secs));
-        void'($value$plusargs("PERF_LABEL=%s", label));
+        void'($value$plusargs("wb_dma.perf_words=%d", tot));
+        void'($value$plusargs("wb_dma.perf_secs=%f", secs));
+        void'($value$plusargs("wb_dma.perf_label=%s", label));
         seq.model = model; seq.tot = tot; seq.secs = secs;
 
         phase.raise_objection(this);

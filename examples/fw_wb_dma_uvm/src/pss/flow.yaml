@@ -137,6 +137,7 @@ fragment:
   - name: check
     shell: pytask
     run: pssvm_gen.Check
+    uptodate: pssvm_gen.UpToDate
     needs: [reg-model-pss, src]
     consumes:
     - filetype: pssSource
@@ -153,11 +154,12 @@ fragment:
   # pssc-debug: built by THIS repo's pssc (src/pss/pssvm_gen.py), target
   # `op-model-sv-vm --with-gen`: the generated model and the pyvm facade in one
   # package, picked at run time by `wb_dma_c_root_sel::create` from
-  # `+pss_impl=gen|vm` (default gen). The runtime (`zsp_rt_bc_pkg.sv`, pyvm's
+  # `+pssvm.impl=gen|vm` (default gen). The runtime (`zsp_rt_bc_pkg.sv`, pyvm's
   # variant, then `pssvm_pkg.sv`) comes first in the output.
   - root: op-model-sv
     shell: pytask
     run: pssvm_gen.OpModelSvVm
+    uptodate: pssvm_gen.UpToDate
     needs: [check]
     with:
       root: { type: str, value: wb_dma_c }
@@ -176,12 +178,13 @@ fragment:
       include: [wb_dma_mem_map.pss, wb_dma_claimed_xfer.pss, wb_dma_infer_xfer.pss, wb_dma_irq.pss]
 
   # pssc-debug: the pyvm image of the same model (`pssc build --api --image`),
-  # for the `+pss_impl=vm` cells (`dfm run uvm.tests-vm`). Its output is the
-  # SimRunArgs `+pss_impl=vm +pss_img=<rundir>/wb_dma_c.zbc`. The par_xfer
+  # for the `+pssvm.impl=vm` cells (`dfm run uvm.tests-vm`). Its output is the
+  # SimRunArgs `+pssvm.impl=vm +pssvm.img=<rundir>/wb_dma_c.zbc`. The par_xfer
   # actions are exported: the bench runs them through `op-model-rt-api`.
   - root: op-model-vm-img
     shell: pytask
     run: pssvm_gen.PssvmImage
+    uptodate: pssvm_gen.UpToDate
     needs: [reg-model-pss, src, mem-map]
     with:
       root: { type: str, value: wb_dma_c }
@@ -198,6 +201,7 @@ fragment:
   - root: op-model-rt-api
     shell: pytask
     run: pssvm_gen.SvApi
+    uptodate: pssvm_gen.UpToDate
     needs: [op-model-sv, op-model-vm-img]
     with:
       package_name: { type: str, value: wb_dma_c_rt_pkg }
@@ -205,10 +209,11 @@ fragment:
   # pssc-debug: the same package for the `native` build (pssc's C engine over
   # DPI-C: the C engine's `zsp_rt_bc_pkg.sv` variant, the engine library
   # linked, no pyhdl-if and so no Python in the simulator), and its image with
-  # `+pss_impl=vm` (`dfm run uvm.tests-native`).
+  # `+pssvm.impl=vm` (`dfm run uvm.tests-native`).
   - root: op-model-sv-native
     shell: pytask
     run: pssvm_gen.OpModelSvVm
+    uptodate: pssvm_gen.UpToDate
     needs: [check]
     with:
       root: { type: str, value: wb_dma_c }
@@ -220,6 +225,7 @@ fragment:
   - root: op-model-native-img
     shell: pytask
     run: pssvm_gen.PssvmImage
+    uptodate: pssvm_gen.UpToDate
     needs: [reg-model-pss, src]
     with:
       root: { type: str, value: wb_dma_c }
@@ -229,6 +235,7 @@ fragment:
   - root: op-model-rt-api-native
     shell: pytask
     run: pssvm_gen.SvApi
+    uptodate: pssvm_gen.UpToDate
     needs: [op-model-sv-native, op-model-vm-img]
     with:
       package_name: { type: str, value: wb_dma_c_rt_pkg }
