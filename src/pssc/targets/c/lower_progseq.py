@@ -1807,22 +1807,41 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
 
     # channels ---------------------------------------------------------------
 
-    def _chan_name(self, call) -> Optional[str]:
-        """The channel field a call is made on, or ``None``."""
+    def _chan_chain(self, call):
+        """The access chain of the channel a call is made on, or ``None``:
+        `ch`/`ch[i]` in this component, or `sub[i]...ch[j]` in a
+        sub-component (bug 31). Walks names only, so it is safe before the
+        expression hooks are ready (the `try_get` scan in `__init__`)."""
         func = call.func
         if _dt_name(func) != "ExprAttribute":
             return None
         chain = self._chain(func.value)
-        if not chain or len(chain) != 1 or chain[0][0] not in self.chan_fields:
+        if not chain:
             return None
-        return chain[0][0]
+        comp, subs, k = self.comp, self.subs, 0
+        while k < len(chain) - 1 and chain[k][0] in subs:
+            comp = subs[chain[k][0]].dtype
+            subs = {s.name: s for s in sub_components(comp)}
+            k += 1
+        if k != len(chain) - 1 or chain[k][0] not in {
+                f.name for f in channel_fields(comp)}:
+            return None
+        return chain
+
+    def _chan_name(self, call) -> Optional[str]:
+        """The channel field a call is made on (`sub.ch` for one in a
+        sub-component), or ``None``."""
+        chain = self._chan_chain(call)
+        return None if chain is None else ".".join(c[0] for c in chain)
 
     def _chan_ref(self, call) -> str:
-        """`&_self->ch`, or `&_self->ch[i]` for an element of an array of
-        channels (E10)."""
-        name, idx = self._chain(call.func.value)[0]
-        ref = f"&{self.h}->{mangle(name)}"
-        return ref if idx is None else f"{ref}[{self.expr(idx)}]"
+        """`&_self->ch`, `&_self->ch[i]` for an element of an array of
+        channels (E10), or `&_self->sub[i].ch[j]` for one in a
+        sub-component (bug 31)."""
+        path, _prefix, _comp, rest = self._sub_walk(self._chan_chain(call))
+        name, idx = rest[0]
+        m = mangle(name) if idx is None else f"{mangle(name)}[{self.expr(idx)}]"
+        return f"&{self.h}->{path + '.' if path else ''}{m}"
 
     def _is_chan_method(self, call, method: str) -> bool:
         return (_dt_name(getattr(call, "func", None)) == "ExprAttribute"
