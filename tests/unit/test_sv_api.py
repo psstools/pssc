@@ -74,10 +74,12 @@ def test_the_package_from_the_image(dma, tmp_path, capsys):
     assert cli.main(["sv-api", str(dma), "-o", str(out)]) == 0
     text = out.read_text()
     assert "package dma_c_rt_pkg;" in text
-    # only the imports reachable under the root, typed and named
+    # the image's import API: every user import it declares, reached or not
+    # (num_channels is not), typed and named; never pssunit_pkg's
     assert "interface class dma_c_imp_if extends pss_mem_if;" in text
     assert "pure virtual task wait_done(input bit [7:0] ch);" in text
-    assert "num_channels" not in text and "check_eq" not in text
+    assert "pure virtual function bit [7:0] num_channels();" in text
+    assert "check_eq" not in text
     assert ("virtual class dma_c_imp_base #(type BaseT = pssvm_void) "
             "extends BaseT") in text
     # a uvm_object base gets its name; each request publishes its action run
@@ -97,9 +99,20 @@ def test_the_package_from_the_image(dma, tmp_path, capsys):
     assert 'pss_vm.call_fn("", "dma_pkg::chan_mask", pss_args, pss_ret);' in text
     assert ("static function dma_c_exp_if create(pssvm_if vm, dma_c_imp_if "
             "imp, input addr_handle_t b);") in text
-    from zuspec.be.bc.model import ZbcModel
-    h = ZbcModel.from_bytes(dma.read_bytes()).api_hash
-    assert f'make_root("dma_c", pss_plat, "{h:016x}")' in text
+    from zuspec.be.bc.model import (ZbcModel, entry_hash_of, import_hash_of,
+                                    import_sigs_of)
+    m = ZbcModel.from_bytes(dma.read_bytes())
+    h = import_hash_of(m.imports, m.apis, ("pssunit_pkg",))
+    assert f'make_root("dma_c", pss_plat, "{h:016x}",' in text
+    # and the import API one import at a time, for a refusal to name them
+    sigs = import_sigs_of(m.imports, m.apis, ("pssunit_pkg",))
+    assert set(sigs) == {"dma_pkg::num_channels", "dma_pkg::wait_done"}, sigs
+    assert ('"' + ";".join(f"{q} {v}" for q, v in sigs.items()) + '"))') in text
+    # each typed entry is checked by its own signature
+    sym = next(s for s, e in m.entries.items() if e.qname == "dma_c::xfer_a")
+    assert (f'pss_ents.push_back("{sym} {entry_hash_of(sym, m.entries[sym]):016x}");'
+            in text)
+    assert "if (!pss_v.check_entries(pss_ents)) return null;" in text
     # stdout without -o
     assert cli.main(["sv-api", str(dma)]) == 0
     assert capsys.readouterr().out == text
@@ -276,3 +289,50 @@ def test_verilator_runs_the_generated_api(dma, tmp_path):
     assert ("NOPE 0 no exported action 'nope'; exported: dma_c::par_xfer_a, "
             "dma_c::xfer_a") in out, out
     assert "FATALS 0" in out, out
+
+
+def _hashes(path):
+    from pssc.image_api import RootApi, root_rows
+    from zuspec.be.bc.model import ZbcModel
+    m = ZbcModel.from_bytes(path.read_bytes())
+    row = root_rows(m)[0]
+    r = RootApi(row, m.root_model(row["type"]), lambda n: n)
+    return (r.api_hash, r.import_hash, {e.symbol: e.hash for e in r.exports()},
+            r.import_sigs)
+
+
+def test_import_hash_is_the_imports_alone(dma, tmp_path_factory):
+    """A newer image that adds an action keeps the import hash (a package
+    generated before still binds), and every typed entry's own hash; one
+    that adds an import does not."""
+    api0, imp0, ents0, sigs0 = _hashes(dma)
+    more_action = DMA_B.replace(
+        "component dma_c {",
+        "component dma_c {\n    action extra_a { exec body { wait_done(1); } }", 1)
+    assert more_action != DMA_B
+    d1 = tmp_path_factory.mktemp("dma_action")
+    api1, imp1, ents1, _ = _hashes(_build(d1, "dma", more_action, "--root", "dma_c"))
+    assert imp1 == imp0 and api1 != api0
+    assert all(ents1.get(s) == h for s, h in ents0.items())
+    more_import = DMA_B.replace(
+        "    import target function wait_done;",
+        "    import target function wait_done;\n"
+        "    function void spare(bit[8] x);\n    import target function spare;", 1)
+    assert more_import != DMA_B
+    d2 = tmp_path_factory.mktemp("dma_import")
+    _, imp2, _, sigs2 = _hashes(_build(d2, "dma", more_import, "--root", "dma_c"))
+    assert imp2 != imp0
+    # one import at a time: the old ones keep their hashes, the new one is
+    # what a package generated before does not serve
+    from zuspec.be.bc.model import import_mismatch
+    assert {q: sigs2[q] for q in sigs0} == sigs0
+    assert import_mismatch(sigs2, sigs0) == ["dma_pkg::spare (not served)"]
+    # a package that serves more than the image declares serves it
+    assert import_mismatch(sigs0, sigs2) == []
+    retyped = DMA_B.replace(
+        "    import target function wait_done;",
+        "    import target function wait_done;\n"
+        "    function void spare(bit[16] x);\n    import target function spare;", 1)
+    d3 = tmp_path_factory.mktemp("dma_retyped")
+    _, _, _, sigs3 = _hashes(_build(d3, "dma", retyped, "--root", "dma_c"))
+    assert import_mismatch(sigs3, sigs2) == ["dma_pkg::spare (signature differs)"]

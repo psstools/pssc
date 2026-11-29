@@ -42,6 +42,8 @@ import inspect
 import os
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from zuspec.be.bc.model import entry_hash_of, import_mismatch
+
 from .image_api import API_MEM, Export, RootApi, root_rows, short
 
 __all__ = ["load", "Vm", "Root", "PssvmError", "ENGINES"]
@@ -141,13 +143,24 @@ class Vm:
 
     def create(self, imp, *ctor_args, root: Optional[str] = None,
                api_hash: Optional[str] = None,
+               import_hash: Optional[str] = None,
+               imports: Optional[Dict[str, str]] = None,
+               entries: Optional[Dict[str, str]] = None,
                wait_time: Optional[Callable[[int], Any]] = None) -> "Root":
         """Make root candidate ``root`` (default: the image's) the root of
         this VM, constructed with ``ctor_args``, its imports served by
         ``imp``. One root at a time: release the last first.
-        ``api_hash`` (16 hex digits; a generated facade passes its own) is
-        refused if the image's differs. ``wait_time(ticks)`` is the host's
-        clock for a PSS wait (none: it passes at once)."""
+        ``import_hash`` (16 hex digits) and ``imports`` (qualified name ->
+        signature hash) are the import API ``imp`` serves (a generated
+        facade passes its own): when the image's differs, it is refused if
+        it declares an import ``imp`` does not serve or serves with another
+        signature, naming each (without ``imports``, any difference is
+        refused). ``entries``
+        (symbol -> signature hash, the entries a facade types) if one is
+        missing or changed; other entries may come and go. ``api_hash``
+        (the whole API: every entry and import) is refused if it differs.
+        ``wait_time(ticks)`` is the host's clock for a PSS wait (none: it
+        passes at once)."""
         if self._root is not None and not self._root.released:
             raise PssvmError(f"the VM's root is {self._root.api.qname}: "
                              f"release it first")
@@ -156,6 +169,35 @@ class Vm:
             raise PssvmError(f"{api.qname}: the image's API hash is "
                              f"{api.api_hash}, not {api_hash} (regenerate "
                              f"the facade from this image)")
+        if (import_hash is not None and api.import_hash
+                and import_hash != api.import_hash):
+            if imports is None:
+                raise PssvmError(f"{api.qname}: the image's import API hash "
+                                 f"is {api.import_hash}, not {import_hash}, "
+                                 f"and the facade does not list its imports "
+                                 f"(regenerate it with this pssc)")
+            bad = import_mismatch(api.import_sigs, imports)
+            if bad:
+                raise PssvmError(
+                    f"{api.qname}: the image declares imports the platform "
+                    f"does not serve: {', '.join(bad)}. The facade serves the "
+                    f"imports of the PSS it was generated from; either the "
+                    f"platform serves these too (declare them there and "
+                    f"regenerate the facade with pssc py-api), or the image "
+                    f"must not declare them")
+        if entries:
+            have = {e.symbol: e.hash for e in api.exports() + (
+                [api.ctor_entry] if api.ctor_entry else [])}
+            have.update({sym: f"{entry_hash_of(sym, e):016x}"
+                         for sym, e in api.model.entries.items()
+                         if sym not in have})
+            bad = [f"{s} (not in the image)" if s not in have
+                   else f"{s} (signature changed)"
+                   for s, h in sorted(entries.items()) if have.get(s) != h]
+            if bad:
+                raise PssvmError(f"{api.qname}: the facade's typed entries do "
+                                 f"not match the image: {', '.join(bad)} "
+                                 f"(regenerate the facade from this image)")
         n = len(api.ctor_params)
         if len(ctor_args) != n:
             raise PssvmError(f"{api.qname} is constructed with {n} "

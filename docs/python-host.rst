@@ -88,6 +88,14 @@ factory that only casts ``vm.create``:
    dma = create_dma_c(pssvm.load("dma.zbc"), Platform(), 0x1000)
    n: int = dma.chan_mask(3)
 
-The factory passes the image's API hash, so an image rebuilt with a
-different API is refused at ``create`` rather than misbehaving.
+The factory passes the import API the platform serves (``IMPORT_HASH_DMA``,
+and ``IMPORTS_DMA``: each import's signature hash by qualified name) and the
+signature hash of each action and constructor it types. An image that
+declares an import the platform does not serve, or serves with another
+signature, or that renames or changes a typed action, is refused at
+``create`` with a message naming each, rather than misbehaving. An image
+that adds actions, or declares fewer imports, still loads; run its actions
+by name (``root.traverse``). ``DmaImportApi`` lists every import the image
+declares, reachable or not.
+
 ``--py-await async`` types the async form.

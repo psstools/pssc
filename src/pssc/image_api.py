@@ -16,6 +16,9 @@ from typing import Callable, Dict, List, Optional
 #: runtime's
 BUILTIN_APIS = (0, 1, 2)
 API_MEM = 0
+#: APIs whose imports pssc's engines serve themselves (pssunit's checks and
+#: platform doubles): never part of the import API a host implements
+HOST_APIS = ("pssunit_pkg",)
 
 
 def short(qname: str) -> str:
@@ -28,10 +31,13 @@ class Export:
     ``qname`` its PSS name."""
 
     def __init__(self, symbol, qname, kind, params, returns, comp_type,
-                 exported):
+                 exported, hash=""):
         self.symbol, self.qname, self.kind = symbol, qname, kind
         self.params, self.returns = params, returns
         self.comp_type, self.exported = comp_type, exported
+        #: the entry's signature hash (``entry_hash_of``), 16 hex digits:
+        #: what a typed method for it checks the image against
+        self.hash = hash
 
 
 class RootApi:
@@ -41,9 +47,31 @@ class RootApi:
 
     def __init__(self, row: dict, model, mangle: Callable[[str], str]):
         from zuspec.be.bc.interp.handles import reachable_uses
+        from zuspec.be.bc.model import (entry_hash_of, import_api_of,
+                                        import_hash_of, import_sigs_of)
         self.qname = row["type"]
         self.model = model
         self.api_hash = f"{model.api_hash:016x}" if model.api_hash else ""
+        imps = model.imports or {}
+        #: the import-API hash (``import_hash_of``): what a generated
+        #: package's imports are bound to; "" when the image carries no
+        #: import signatures
+        self.import_hash = ("" if getattr(model, "import_names", None) and not imps
+                            else f"{import_hash_of(imps, model.apis, HOST_APIS):016x}")
+        #: the import API one import at a time: qualified name ->
+        #: signature hash (``import_sigs_of``), what a generated package
+        #: lists so a refusal can name the imports that differ; {} when the
+        #: image carries no import signatures
+        self.import_sigs = ({} if not self.import_hash
+                            else import_sigs_of(imps, model.apis, HOST_APIS))
+        decl = import_api_of(imps, model.apis, HOST_APIS)
+        #: ``(name, signature)`` of each import of the import API: every
+        #: user import the image declares, reached or not, by qualified name.
+        #: What a generated package declares, so one package serves every
+        #: image with the same imports.
+        self.import_api = sorted(
+            ((n, sg) for n, sg in imps.items() if (sg.get("qname") or n) in decl),
+            key=lambda x: x[1].get("qname") or x[0])
         self.ctor = row.get("ctor")
         uses = reachable_uses(model)
         #: the memory methods the root can reach (``read32``, ``write8``...)
@@ -61,7 +89,8 @@ class RootApi:
             ((n, s) for n, s in (model.imports or {}).items() if n in used),
             key=lambda x: x[1]["fn_id"])
         ents = [Export(sym, e.qname or sym, e.kind, list(e.params), e.returns,
-                       e.comp_type, getattr(e, "exported", False))
+                       e.comp_type, getattr(e, "exported", False),
+                       f"{entry_hash_of(sym, e):016x}")
                 for sym, e in model.entries.items()]
         ctor = (self.ctor or {}).get("name")
         # exported global functions only: a component function cannot be

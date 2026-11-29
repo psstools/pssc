@@ -118,18 +118,26 @@ def _root(r: RootApi, enums, adef: str) -> List[str]:
     cls = _class(r.qname)
     imp = f"{cls}ImportApi"
     target = "async def" if adef == "async def" else "def"
-    out = ["", f"#: {r.qname}'s API hash; create_* passes it, and pssvm "
-               f"refuses an image whose differs",
-           f"API_HASH_{cls.upper()} = {r.api_hash!r}", "", "",
+    ents = {e.symbol: e.hash for e in r.exports() + (
+        [r.ctor_entry] if r.ctor_entry else []) if e.hash}
+    out = ["", f"#: {r.qname}'s import API hash; create_* passes it, and pssvm "
+               f"refuses an image declaring imports this API lacks",
+           f"IMPORT_HASH_{cls.upper()} = {r.import_hash!r}",
+           f"#: the same, one import at a time (qualified name -> signature",
+           f"#: hash), so a refusal names the imports that differ",
+           f"IMPORTS_{cls.upper()} = {r.import_sigs!r}",
+           f"#: the signature hash of each entry this facade types; pssvm",
+           f"#: refuses an image missing one or with another signature",
+           f"ENTRIES_{cls.upper()} = {ents!r}", "", "",
            f"class {imp}(Protocol):",
-           f'    """The platform under {r.qname}: a method per import it '
-           f'can reach."""', ""]
+           f'    """The platform under {r.qname}: a method per import the '
+           f'image declares."""', ""]
     for m in r.mem_methods:
         if m.startswith("read"):
             out.append(f"    {target} {m}(self, addr: int) -> int: ...")
         else:
             out.append(f"    {target} {m}(self, addr: int, data: int) -> None: ...")
-    for n, s in r.imports:
+    for n, s in r.import_api:
         if "params" not in s:
             raise PyApiError(f"import {n}: the image does not carry its "
                              f"parameters (rebuild it with this pssc)")
@@ -138,7 +146,7 @@ def _root(r: RootApi, enums, adef: str) -> List[str]:
                        result=True)
         d = target if s.get("blocking", True) else "def"
         out.append(f"    {d} {_mangle(short(n))}({ps}) -> {ret}: ...")
-    if not (r.mem_methods or r.imports):
+    if not (r.mem_methods or r.import_api):
         out.append("    pass")
     out += ["", "", f"class {cls}(Protocol):",
             f'    """The root {r.qname}: its exported functions and actions '
@@ -167,7 +175,9 @@ def _root(r: RootApi, enums, adef: str) -> List[str]:
     out += [f"def {fn}({args}) -> {cls}:",
             f'    """vm.create for {r.qname}, typed."""',
             f"    return cast({cls}, {vm}.create({pass_}, root={r.qname!r},",
-            f"                          api_hash=API_HASH_{cls.upper()}))"]
+            f"                          import_hash=IMPORT_HASH_{cls.upper()},",
+            f"                          imports=IMPORTS_{cls.upper()},",
+            f"                          entries=ENTRIES_{cls.upper()}))"]
     return out
 
 
