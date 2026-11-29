@@ -232,6 +232,37 @@ def test_compound_pre_post_solve_run():
     assert trace(src) == ["T.pre", "T.post", "B"]
 
 
+@pytest.mark.parametrize("kind", ["pre_solve", "post_solve"])
+@pytest.mark.parametrize("ref", ["a.x", "this.a.x", "bs[1].x"])
+def test_compound_solve_exec_may_not_read_a_sub_action(kind, ref):
+    """A compound's pre_solve/post_solve runs before its activity, when
+    every action handle is uninitialized, so reading a sub-action's
+    attribute there is illegal (13.4.8, 13.4.12 a). It used to read the
+    slot's initial 0 silently (bug 8, probe D2b)."""
+    src = _ACTIONS % ("""action X { rand bit[4] x; exec body { message(NONE, "X"); } }
+    action T {
+        X a; X bs[2];
+        bit[8] s;
+        exec %s { s = %s; }
+        activity { a; bs[1]; }
+    }""" % (kind, ref))
+    with pytest.raises(LoweringError, match=r"reads sub-action '(a|bs\[1\])'.*13\.4\.8") as ex:
+        _lower(src)
+    assert ex.value.loc is not None and ex.value.loc.line, "a refusal says where"
+
+
+def test_compound_solve_exec_may_use_its_own_fields_and_flow_refs():
+    """The check is for sub-action handles only: a compound's own rand
+    fields are solved before its post_solve."""
+    src = _ACTIONS % ("""action T {
+        rand bit[4] k; bit[8] s;
+        constraint k == 3;
+        exec post_solve { s = k + 1; }
+        activity { if (s == 4) do B; else do C; }
+    }""")
+    assert trace(src) == ["B"]
+
+
 def test_pre_solve_value_reaches_the_activity():
     src = _ACTIONS % ("""action T {
         int k;
@@ -547,7 +578,7 @@ component pss_top {
 
 
 def _select_seen(pool: int, extra: str, body: str) -> set:
-    return {ln for seed in range(8)
+    return {ln for seed in range(16)
             for ln in trace(_SELECT_FEAS % (pool, extra, body), seed=seed)}
 
 
@@ -570,3 +601,81 @@ def test_select_skips_branch_locking_what_a_parallel_sibling_holds(pool, seen):
 def test_select_with_no_branch_that_can_run_rejected():
     with pytest.raises(UnsupportedConstructError, match="no branch of this select"):
         _lower(_SELECT_FEAS % (1, "", "parallel { do H; select { do C; do L; } }"))
+
+
+# --- select picks only branches the constraints in force allow (bug 19) -------
+# 11.4.4.1 f: a branch is valid "according to the active constraint and
+# scheduling requirements"; one no solution can run is never chosen.
+
+_SELECT_CON = """\
+import std_pkg::*;
+component pss_top {
+    action X {
+        rand bit[8] in [1..3] ch;
+        rand bit[8] tag;
+        exec body { message(NONE, "%%u", tag); }
+    }
+    action T {
+        %s
+        activity { repeat (40) { %s } }
+    }
+}
+"""
+
+
+def _tags(decl: str, body: str, seeds=range(4)) -> set:
+    return {ln for seed in seeds
+            for ln in trace(_SELECT_CON % (decl, body), seed=seed)}
+
+
+def test_select_skips_branch_whose_with_contradicts_the_action():
+    """Probe E3: branch 2's `ch == 5` contradicts X's own `ch in [1..3]`."""
+    assert _tags("", "select { do X with { tag == 1; }; "
+                     "do X with { tag == 2; ch == 5; }; "
+                     "do X with { tag == 3; }; }") == {"1", "3"}
+
+
+def test_select_skips_branch_a_parent_constraint_rules_out():
+    """The contradiction is in the compound's constraint over the handle the
+    branch traverses (lookahead from the select into the branch)."""
+    assert _tags("X x; constraint x.tag > 4;",
+                 "select { x with { tag == 2; }; do X with { tag == 7; }; }") == {"7"}
+
+
+def test_select_skips_branch_a_committed_value_rules_out():
+    """The branch is feasible on its own; the value `p` chose before the
+    select makes it impossible on the iterations where `p.tag` is 0."""
+    src = _SELECT_CON % ("X p, q; constraint p.tag < 2; constraint q.tag == p.tag;",
+                         "p; select { q with { tag == 1; }; do X with { tag == 9; }; }")
+    pairs = set()
+    for seed in range(4):
+        got = trace(src, seed=seed)
+        pairs |= set(zip(got[0::2], got[1::2]))
+    assert pairs <= {("0", "9"), ("1", "1"), ("1", "9")}
+    assert ("0", "9") in pairs and ("1", "1") in pairs
+
+
+def test_weighted_select_is_random_not_a_rotation():
+    """Bug 20 (probe E3b): weights 1:3 gave exactly 75:225 on every seed, as
+    the pattern `3331` (next_below read the LCG's low bits). The draws now
+    vary with the seed and do not repeat every four."""
+    src = _SELECT_CON % ("", "select { [1]: do X with { tag == 1; }; "
+                             "[3]: do X with { tag == 3; }; }")
+    src = src.replace("repeat (40)", "repeat (200)")
+    model = _lower(src)
+    counts = set()
+    for seed in range(4):
+        lines: List[str] = []
+        run_model(model, seed=seed, solve_backend=NativeBlobBackend(),
+                  out=lines.append)
+        got = [ln.strip() for ln in lines if ln.strip()]
+        assert len(got) == 200 and got[:4] * 50 != got
+        assert 20 <= got.count("1") <= 80
+        counts.add(got.count("1"))
+    assert len(counts) > 1
+
+
+def test_select_with_no_feasible_branch_is_an_error():
+    with pytest.raises(Exception, match="no branch can run"):
+        trace(_SELECT_CON % ("", "select { do X with { ch == 5; }; "
+                                 "do X with { ch == 0; }; }"))
