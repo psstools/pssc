@@ -797,6 +797,11 @@ class AstToIrTranslator:
         from .targets import action_inherit
         action_inherit.complete(ctx)
 
+        # Activities and inheritance (LRM 17.1, Table 27): a derived action
+        # with no activity runs its base's; `super;` runs the base's inline.
+        from . import activity_inherit
+        activity_inherit.complete(ctx)
+
         # The built-in `uid` (PSS 3.1, clause 9): a field of each action and
         # component when the model reads it, so the backends need no new name.
         _add_uid_fields(ctx)
