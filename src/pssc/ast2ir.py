@@ -2553,6 +2553,10 @@ class AstToIrTranslator:
         # Handle abstract flag
         if hasattr(action, 'getIs_abstract') and action.getIs_abstract():
             action_ir.is_abstract = True
+        # `override action` (LRM 9.2.2): virtual in its component; a
+        # traversal of its base is dispatched to it (action_override).
+        if hasattr(action, 'getIs_override') and action.getIs_override():
+            action_ir.is_override = True
             
         # Translate children -- the dispatch shared with every other type
         # body and with `extend action`.

@@ -166,8 +166,9 @@ EX226 = """\
 def test_lrm_example_226(tmp_path):
     """LRM 20.5.2 Example 226: type and instance overrides with inheritance."""
     assert _calls(tmp_path, EX226, "reg2axi_top") == [20, 10, 20, 10]
-    # reg2axi_top_x inherits its activity, which bc does not run yet (a
-    # derived action without an activity runs nothing): check its types.
+    # reg2axi_top_x inherits its activity (LRM 17.1), and its overrides
+    # reach it.
+    assert _calls(tmp_path, EX226, "reg2axi_top_x") == [30, 40, 30, 40]
     c = _translate(tmp_path, EX226)
     tm = c.type_map
     base = tm[tm["pss_top::reg2axi_top_x"].super.ref_name]
@@ -312,3 +313,73 @@ def test_struct_field_inside_a_struct_is_refused(tmp_path):
                    "  action T { override { type S with S2; } rand W w; }\n")
     assert any("the type of a field of struct 'W', is not supported yet"
                in str(e) for e in c.errors), c.errors
+
+
+# -- override action (LRM 9.2.2, Ex 61): dispatch by component instance ------
+
+VIRT = """\
+function void probe(int x) { }
+component tg_c {
+  int k;
+  exec init_down { k = 1; }
+  action S { rand bit[8] n; constraint n in [1..9];
+    exec body { probe(10 + comp.k); } }
+}
+component pcie_c : tg_c {
+  exec init_down { k = 2; }
+  override action S { exec body { probe(20 + comp.k); } }
+}
+component usb_c : tg_c {
+  exec init_down { k = 3; }
+  override action S { constraint n == 7; exec body { probe(30 + comp.k); } }
+}
+component pss_top {
+  %s
+  action T { activity { %s } }
+}
+"""
+
+
+def _virt_calls(tmp_path, insts, act, seeds=(1,)):
+    p = tmp_path / "v.pss"
+    p.write_text(VIRT % (insts, act))
+    c = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+    assert not c.errors, c.errors
+    model = bc_session.lower(c, "pss_top", debug=True)
+    calls = []
+    entry = next(i for i, co in enumerate(model.coros) if co.name == "T")
+    for seed in seeds:
+        result, _ = bc_session.run(model, entry, seed, out=lambda line: None,
+                                   bindings={"probe": calls.append})
+        assert result.verdict == "ok", result.error
+    return calls
+
+
+def test_override_action_runs_in_the_instance_it_lands_on(tmp_path):
+    """LRM Ex 61: `do tg_c::S` lands on a pcie_c or a usb_c, and runs that
+    component's override, never tg_c's own S."""
+    calls = _virt_calls(tmp_path, "pcie_c pc1; usb_c us1;",
+                        "repeat (8) { do tg_c::S; } do pcie_c::S;", seeds=(1, 2))
+    assert set(calls) == {22, 33}, calls
+    assert calls[8] == 22 and calls[17] == 22
+
+
+def test_override_action_one_candidate_is_retyped(tmp_path):
+    assert _virt_calls(tmp_path, "usb_c us1;", "do tg_c::S; do tg_c::S;") == [33, 33]
+
+
+def test_base_action_runs_only_where_not_overridden(tmp_path):
+    """With a plain tg_c beside a pcie_c, tg_c::S itself runs only on the
+    tg_c (k == 1), never on the pcie_c."""
+    calls = _virt_calls(tmp_path, "tg_c t; pcie_c pc1;",
+                        "repeat (8) { do tg_c::S; }", seeds=(1, 2, 3))
+    assert set(calls) == {11, 22}, calls
+
+
+def test_override_action_through_a_handle_is_refused_when_ambiguous(tmp_path):
+    p = tmp_path / "v.pss"
+    p.write_text((VIRT % ("pcie_c pc1; usb_c us1;", "h;")).replace(
+        "action T {", "action T { tg_c::S h;"))
+    c = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+    assert any("override action" in str(e) and "not supported yet" in str(e)
+               for e in c.errors), c.errors
