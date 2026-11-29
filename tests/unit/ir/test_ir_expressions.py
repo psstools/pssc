@@ -159,7 +159,7 @@ def test_a_bool_cast_tests_for_nonzero(tmp_path):
 ])
 def test_floating_point_in_a_body_is_refused(tmp_path, src, what):
     ctx = translate(tmp_path, in_function("", "    " + src))
-    assert any(what in e and e.startswith("line ") for e in ctx.errors), \
+    assert any(what in e and ".pss:" in e.split(" ", 1)[0] for e in ctx.errors), \
         ctx.errors
 
 
@@ -174,7 +174,7 @@ def test_a_parameter_is_never_dropped(tmp_path, params, what):
     ctx = translate(tmp_path, _PRE + f"""component pss_top {{
   function int h({params}) {{ return a; }}
 }}""")
-    assert any(what in e and e.startswith("line ") for e in ctx.errors), \
+    assert any(what in e and ".pss:" in e.split(" ", 1)[0] for e in ctx.errors), \
         ctx.errors
 
 
@@ -192,7 +192,7 @@ def test_a_reduction_operator_is_refused_with_its_line(tmp_path, op):
     and now located."""
     ctx = translate(tmp_path, in_function("", f"    int x = {op}n;",
                                           params="int n"))
-    assert any(e.startswith("line 5: ") and
+    assert any(":5:" in e.split(" ", 1)[0] and
                f"bit-reduction operator '{op}'" in e for e in ctx.errors), \
         ctx.errors
 
@@ -202,7 +202,7 @@ def test_a_template_string_is_refused_not_taken_as_text(tmp_path):
     evaluated (4.7.1); a TQS `v={{n}}` printed `v={{n}}` (I7)."""
     ctx = translate(tmp_path, in_function(
         "", '    string t = """v={{n}}""";', params="int n"))
-    assert any(e.startswith("line 5: ") and "mustache" in e
+    assert any(":5:" in e.split(" ", 1)[0] and "mustache" in e
                for e in ctx.errors), ctx.errors
 
 
@@ -212,5 +212,5 @@ def test_compile_has_in_a_body_is_refused(tmp_path):
   int a;
   function bool h() { return compile has(a); }
 }""")
-    assert any("`compile has`" in e and e.startswith("line 4")
+    assert any("`compile has`" in e and ":4:" in e.split(" ", 1)[0]
                for e in ctx.errors), ctx.errors

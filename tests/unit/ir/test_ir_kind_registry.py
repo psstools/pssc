@@ -168,7 +168,7 @@ def _check(seen, errors, name, refused):
     if refused is None:
         assert errors == [], errors
     else:
-        assert any(re.search(refused.pattern, e) and e.startswith("line ")
+        assert any(re.search(refused.pattern, e) and ".pss:" in e.split(" ", 1)[0]
                    for e in errors), errors
 
 

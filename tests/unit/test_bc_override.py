@@ -89,14 +89,14 @@ def test_an_override_makes_an_abstract_do_run(tmp_path):
 def test_with_type_must_be_a_subtype(tmp_path):
     c = _translate(tmp_path, "  action T { override { type A with AC; } "
                              "activity { do A; } }\n")
-    assert any("line 8" in str(e) and "'pss_top::AC' does not inherit from "
+    assert any(":8:" in str(e) and "'pss_top::AC' does not inherit from "
                "'pss_top::A'" in str(e) for e in c.errors), c.errors
 
 
 def test_an_action_type_override_in_a_component_is_an_error(tmp_path):
     c = _translate(tmp_path, "  override { type A with B; }\n"
                              "  action T { activity { do A; } }\n")
-    assert any("line 8" in str(e) and "an override of an action type in "
+    assert any(":8:" in str(e) and "an override of an action type in "
                "component 'pss_top' is an error" in str(e)
                for e in c.errors), c.errors
 

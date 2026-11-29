@@ -84,7 +84,7 @@ def test_a_width_that_is_not_a_positive_constant_is_refused(tmp_path, decl,
                     + "\n}\n")
     errs = [e for e in ctx.errors if "width" in str(e)]
     assert len(errs) == 1 and msg in str(errs[0]), ctx.errors
-    assert str(errs[0]).startswith("line "), errs
+    assert ".pss:" in str(errs[0]).split(" ", 1)[0], errs
 
 
 @pytest.mark.parametrize("decl", ["bit[0] a;", "bit[k::M - 3] a;"])
@@ -124,7 +124,7 @@ def test_an_array_size_that_does_not_fold_is_refused(tmp_path):
   int n;
   array<int, n> a;
 }""")
-    assert any(e.startswith("line ") and "size must be a constant" in e
+    assert any(".pss:" in e.split(" ", 1)[0] and "size must be a constant" in e
                for e in ctx.errors), ctx.errors
 
 
@@ -192,7 +192,7 @@ def test_a_type_with_no_ir_form_is_refused_with_its_line(tmp_path, decl,
     """Each was "Failed to translate field type for a", with no line."""
     ctx = translate(tmp_path, _PRE + f"component pss_top {{\n  {decl}\n}}\n")
     # Line 8: the prelude `translate` writes, _PRE, then the component.
-    assert any(e.startswith("line 8: ") and what in e for e in ctx.errors), \
+    assert any(":8:" in e.split(" ", 1)[0] and what in e for e in ctx.errors), \
         ctx.errors
 
 
@@ -245,7 +245,7 @@ def test_a_specialization_name_taken_by_a_struct_is_refused(tmp_path, order):
     src = tmpl + (user + comp if order == "struct first" else comp + user)
     ctx = translate(tmp_path, src)
     assert len(ctx.errors) == 1 and "s_s_4" in str(ctx.errors[0]), ctx.errors
-    assert str(ctx.errors[0]).startswith("line "), ctx.errors
+    assert ".pss:" in str(ctx.errors[0]).split(" ", 1)[0], ctx.errors
 
 
 @pytest.mark.parametrize("decl, value", [

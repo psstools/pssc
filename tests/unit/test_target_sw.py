@@ -1091,3 +1091,27 @@ def test_chost_root_action_option(tmp_path):
     pssc.compile(str(p), target="c-host", output_dir=str(out),
                  root_action="Root")
     assert "pss_top__Root_body(&root, &tb)" in (out / "main.c").read_text()
+
+
+TEMPLATE_EXEC_SRC = """component pss_top {
+    action A {
+        rand bit[8] v;
+        exec body C = \"\"\"
+            f({{v}});
+        \"\"\";
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("target", ["c-host", "op-model-c"])
+def test_template_exec_refusal_names_file_and_line(tmp_path, target):
+    # Bug 34: the refusal named only the line ("line 4: ..."); with several
+    # source files the user could not tell which one.
+    src = tmp_path / "tmpl.pss"
+    src.write_text(TEMPLATE_EXEC_SRC)
+    with pytest.raises(pssc.driver.CompileError) as ei:
+        pssc.compile(str(src), target=target, output_dir=str(tmp_path / "o"))
+    errs = ei.value.errors
+    assert any(e.startswith(f"{src}:4:")
+               and "a target-template exec block" in e for e in errs), errs

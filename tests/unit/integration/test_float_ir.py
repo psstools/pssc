@@ -1,6 +1,7 @@
 """Floats reach the IR (F6.6a): with ``floats`` on, a float32/float64 local is
 a `DataTypeFloat` of its width and a float literal an `ExprConstant` holding a
 Python float; off (every target today), each use is refused where it stands."""
+import re
 import dataclasses
 
 import pytest
@@ -58,10 +59,9 @@ def test_floats_reach_the_ir(src):
 def test_floats_are_refused_where_they_stand(src):
     errors = translate(src).errors
     text = "\n".join(errors)
-    assert "line 3: parameter 'y' of 'g' is floating point" in text
-    assert "line 5: local 'f' is floating point" in text
-    assert "line 6: local 'h' is floating point" in text
+    assert re.search(r":3:\d+: parameter 'y' of 'g' is floating point", text), text
+    assert re.search(r":5:\d+: local 'f' is floating point", text), text
+    assert re.search(r":6:\d+: local 'h' is floating point", text), text
     # One refusal per float literal, each located.
     lits = [e for e in errors if "this expression is floating point" in e]
-    assert sorted(e.split(":")[0] for e in lits) == \
-        ["line 5", "line 6", "line 7"]
+    assert sorted(e.split(":")[1] for e in lits) == ["5", "6", "7"]

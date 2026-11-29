@@ -29,7 +29,7 @@ def _translate(tmp_path, body):
 def test_do_of_an_abstract_action_is_a_located_error(tmp_path):
     c = _translate(tmp_path, "  action T { activity { do AB; } }\n")
     msgs = [str(e) for e in c.errors]
-    assert any("line 4" in m and "'AB' is an abstract action, which may not be "
+    assert any(":4:" in m and "'AB' is an abstract action, which may not be "
                "traversed directly" in m for m in msgs), msgs
 
 
