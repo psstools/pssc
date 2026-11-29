@@ -368,6 +368,35 @@ def test_c_chan_wait_poll_spins_on_the_flag_and_yields(tmp_path):
     _cc_syntax(tmp_path)
 
 
+_C_SUB = _C_MODEL.replace("""    chan_c ch[2];
+""", """    chan_c ch[2];
+    chan_c one;
+
+    target function void wait_one() {
+        bit t;
+        t = one.wake.get();
+        t = ch[1].wake.get();
+    }
+""")
+
+
+def test_c_reaches_a_channel_in_a_sub_component(tmp_path):
+    """Bug 31: `sub.ch.try_put(1)` and `subs[i].ch.get()` from the root.
+
+    The channel is a member of the sub-component's struct, so the call takes
+    its address through the sub-component path. It used to be an internal
+    error, "'try_put' is classified CHANNEL, but call_channel() did not
+    recognise it": only a channel of the component itself was looked for.
+    """
+    _gen_c(tmp_path, _C_SUB, root="chan_top_c", c_chan_wait="poll",
+           c_prefix_map=["chan_c=sub"])
+    c = (tmp_path / "chan.c").read_text()
+    assert "pssc_chan1_try_put(&_self->ch[i].wake, 1)" in c
+    assert "t = pssc_chan1_get_poll(&_self->one.wake, yield_);" in c
+    assert "t = pssc_chan1_get_poll(&_self->ch[1].wake, yield_);" in c
+    _cc_syntax(tmp_path)
+
+
 def test_c_chan_wait_yield_is_a_nop_by_default(tmp_path):
     """`--chan-wait yield` lowers get() like a PSS `yield`: under the default
     `--yield none` nothing is waited for, and no yield_() is required."""
