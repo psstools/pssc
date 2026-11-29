@@ -31,7 +31,7 @@ component pss_top {""" + ONE + """
     message(LOW, "m=%n ok=%n m=%d b=%d b=%u b=%x 100%%", m, ok, m, b, b, b);
     a.STS.write_val(1);
   }
-}""", ["m=FAST ok=true m=6 b=-1 b=255 b=ff 100%", "write 32 0x1004 0x1"],
+}""", ["m=FAST ok=true m=6 b=255 b=255 b=ff 100%", "write 32 0x1004 0x1"],
         covers=("LIB-MSG", "DT-ENUM", "DT-BOOL", "LIB-MSG.3", "LIB-MSG.4",
                 "LIB-MSG.7", "LIB-MSG.8")),
 
@@ -147,7 +147,8 @@ component pss_top {""" + ONE + """
     message(LOW, "%o %b %x %d%%", o, o, o, i);
   }
   target function void run() { go(0xFFFFFFFF, -1, -1, 0xFFFFFFFFFFFFFFFF, 8); }
-}""", ["-1 ffffffff 255 -1 18446744073709551615", "10 1000 8 -1%"],
+}""", ["4294967295 ffffffff 255 18446744073709551615 18446744073709551615",
+         "10 1000 8 -1%"],
         covers=("LIB-MSG", "EX-WIDTH.6", "IP-67", "LIB-MSG.3", "LIB-MSG.4",
                 "LIB-MSG.7")),
 

@@ -42,8 +42,8 @@ void message(const char *fmt, ...);
 void fatal(int status);
 
 // PSS FORMATTING (LRM 21.1.1). A PSS format is not a printf format: `%d`
-// prints a value at its PSS width (an unsigned value converted to signed, rule
-// c), `%b` exists, and `%n` prints an enum's item name -- where printf's `%n`
+// prints a value at its PSS width (an unsigned value converted to a signed type
+// wide enough to keep it, rule c, so it prints non-negative), `%b` exists, and `%n` prints an enum's item name -- where printf's `%n`
 // STORES through a pointer argument. So the generated code formats every
 // integer and enum field itself, with the two functions below, and hands
 // `pssc::message` a format containing only `%s` and `%%`. No library is used.
@@ -56,8 +56,11 @@ void fatal(int status);
 template <int N> struct fmt_buf { char s[N]; };
 
 // FLAGS of a conversion.
+// FMT_UNSIGNED is not a printf flag: V is of an unsigned type, which `%d`
+// converts to a signed type wide enough to keep it (21.1.1 c, as
+// SystemVerilog's `%d`), so it prints non-negative.
 enum : int { FMT_MINUS = 1, FMT_PLUS = 2, FMT_SPACE = 4, FMT_HASH = 8,
-             FMT_ZERO = 16 };
+             FMT_ZERO = 16, FMT_UNSIGNED = 32 };
 
 // V, read at WIDTH bits (1..64), formatted by CONV (one of "duxXobB") with
 // FLAGS, field width FWIDTH (0: none) and precision PREC (-1: none). N is at
@@ -78,7 +81,7 @@ inline fmt_buf<N> fmt_int(unsigned long long v, int width, char conv,
     int nd = 0, nprefix, ndig, zeros = 0, len, i, o = 0;
     v &= mask;
     mag = v;
-    if (conv == 'd' && ((v >> (width - 1)) & 1u)) {
+    if (conv == 'd' && !(flags & FMT_UNSIGNED) && ((v >> (width - 1)) & 1u)) {
         sign = '-';
         mag = (~v + 1u) & mask;
         if (mag == 0) mag = 1ull << (width - 1);  // the most negative value

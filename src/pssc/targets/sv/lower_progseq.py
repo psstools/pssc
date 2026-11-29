@@ -599,8 +599,10 @@ class _BodyEmitter(BodyWalker):
         operand's width (`%d` of a `bit[8]` 5 is "  5"), and SV has no `%n`. Each
         specifier is translated at its argument's PSS type:
 
-        * `%d` prints the value signed at its own width (rule c), `%u`
-          unsigned; both unpadded (`%0d`).
+        * `%d` prints a signed value signed at its own width; an unsigned one
+          converts to a signed type wide enough to keep it (rule c, as SV's
+          `%d` does), so it prints non-negative. `%u` prints it unsigned;
+          both unpadded (`%0d`).
         * `%x %o %b` print it unsigned, unpadded.
         * `%n` prints a bool as `true`/`false` and an enum as its item name.
 
@@ -752,7 +754,10 @@ class _BodyEmitter(BodyWalker):
         if kind in ("bool", "enum"):
             x = f"int'({x})"
         if conv == "d":
-            return "%0d", (x if signed else f"$signed({x})")
+            # An unsigned value converts to a signed type wide enough to
+            # keep it (21.1.1 c), so it prints non-negative -- which is what
+            # SV's `%d` of an unsigned value prints: no `$signed`.
+            return "%0d", x
         if conv == "u":
             return "%0d", (f"$unsigned({x})" if signed else x)
         return {"x": "%0h", "o": "%0o", "b": "%0b", "B": "%0b"}[conv], x
