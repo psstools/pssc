@@ -27,8 +27,10 @@ def _model(src, root="pss_top::T"):
     return _lower(src, root=root)
 
 
-def _runs(model, seeds=range(40), footprints=True):
+def _runs(model, seeds=range(40), footprints=True, unmirrored=None):
     """Each seed's run: the printed lines, each split into its words."""
+    if unmirrored:
+        model.act_sweep_unmirrored = unmirrored
     out = []
     for seed in seeds:
         if not footprints:
@@ -77,6 +79,30 @@ def test_parallel_locks_take_different_instances():
     got = _runs(_model(_pool(2, "action T { activity { parallel { do L; do L; } } }")))
     for r in got:
         assert sorted(int(x[1]) for x in r) == [0, 1]
+
+
+_NO_LOOKAHEAD_IN_C = "C deals footprints branch by branch, without the bug 27 retry"
+
+
+@pytest.mark.parametrize("branches", [
+    "do L; do L with { r.instance_id == 1; };",
+    "do L with { r.instance_id == 1; }; do L;",
+])
+def test_parallel_locks_look_ahead_at_constrained_claims(branches):
+    """Bug 27: a free branch probed first must not take the instance a later
+    branch is pinned to; the branches' instances are chosen together."""
+    got = _runs(_model(_pool(2, "action T { activity { parallel { %s } } }" % branches)),
+                seeds=range(200), unmirrored=_NO_LOOKAHEAD_IN_C)
+    for r in got:
+        assert sorted(int(x[1]) for x in r) == [0, 1]
+
+
+def test_parallel_locks_look_ahead_past_several_free_branches():
+    got = _runs(_model(_pool(4, "action T { activity { parallel { "
+                                "do L; do L; do L; do L with { r.instance_id == 2; }; } } }")),
+                seeds=range(40), unmirrored=_NO_LOOKAHEAD_IN_C)
+    for r in got:
+        assert sorted(int(x[1]) for x in r) == [0, 1, 2, 3]
 
 
 def test_parallel_over_subscription_is_an_error():
