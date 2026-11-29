@@ -150,13 +150,26 @@ def _no_ir_form(node: Any) -> str:
     return known.get(kind, f"a '{kind}', which has no translation")
 
 
+#: fileid -> path of the translation in progress (`AstToIrTranslator.translate`
+#: sets it), so `_ast_where` can name the file (bug 34).
+_WHERE_FILES: Dict[int, str] = {}
+
+
 def _ast_where(node: Any) -> str:
-    """``line N: `` for an AST node the parser located, else ``''``."""
+    """``file:line:col: `` for an AST node the parser located in a file it
+    named (the form `pssc.diag.Located` gives), ``line N: `` when the file is
+    not known, else ``''``."""
     try:
-        line = node.getLocation().lineno
+        loc = node.getLocation()
+        line = loc.lineno
     except Exception:
         return ""
-    return f"line {line}: " if line and line > 0 else ""
+    if not line or line <= 0:
+        return ""
+    path = _WHERE_FILES.get(getattr(loc, "fileid", None))
+    if path:
+        return f"{path}:{line}:{getattr(loc, 'linepos', 0) or 1}: "
+    return f"line {line}: "
 
 
 #: LRM 4.7 Table 4: the character each escape stands for.
@@ -766,6 +779,8 @@ class AstToIrTranslator:
         self._pending_sched = {}
         #: fileid -> path, for an IR node's location (``ast_loc``)
         self._files = dict(files or {})
+        _WHERE_FILES.clear()
+        _WHERE_FILES.update(self._files)
 
         ctx = AstToIrContext()
         ctx.symbol_root = ast_root

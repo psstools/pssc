@@ -317,4 +317,4 @@ component pss_top {
         ctx = AstToIrTranslator().translate(parser.link(), files=parser.file_map)
     finally:
         os.unlink(fname)
-    assert any("line 7" in e and "constant and closed" in e for e in ctx.errors), ctx.errors
+    assert any(":7:" in e and "constant and closed" in e for e in ctx.errors), ctx.errors

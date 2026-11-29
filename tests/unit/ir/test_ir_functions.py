@@ -136,4 +136,4 @@ def test_a_static_function_by_its_type_is_refused_with_its_line(tmp_path):
 component pss_top {
   function void f() { int x = u_c::sg(2); }
 }""")
-    assert any(e.startswith("line 6: ") for e in ctx.errors), ctx.errors
+    assert any(":6:" in e.split(" ", 1)[0] for e in ctx.errors), ctx.errors

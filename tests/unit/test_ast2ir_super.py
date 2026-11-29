@@ -85,5 +85,5 @@ component pss_top {
   }
 }
 """)
-    assert any("ProceduralStmtRandomize" in e and "line 7" in e
+    assert any("ProceduralStmtRandomize" in e and ":7:" in e
                for e in ctx.errors), ctx.errors

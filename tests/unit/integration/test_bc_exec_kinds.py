@@ -185,6 +185,6 @@ def test_target_template_exec_is_refused_with_line(form, where):
         return
     hit = [e for e in errors if "target-template exec block" in e]
     assert hit, errors
-    assert all("line 4" in e for e in hit), hit
+    assert all(".pss:4:" in e for e in hit), hit  # file:line:col (bug 34)
     with pytest.raises(AssertionError, match="target-template exec block"):
         _lower(src)
