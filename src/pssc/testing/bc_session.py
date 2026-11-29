@@ -51,6 +51,7 @@ def lower(ctx, comp: str, functions: Sequence[str] = (), debug: bool = False,
     claims = _bind_claims(ctx, comp)
     _refuse_alloc_modes(ctx, claims)
     _place_claims(ctx, comp, claims)
+    _mark_flow_carry(ctx)
     module = PSSToScenarioPass(root=comp).lower(ctx)
     model = lower_module(module, solve_unconstrained=True,
                          entry_functions=list(functions), reg_offset=_reg_offset,
@@ -304,21 +305,40 @@ def _place_claims(ctx, root: str, claims: List[Dict]) -> None:
             out = bin_(out, op, t)
         return out
 
-    escaped: Dict[str, Dict[str, object]] = {}
+    stores: Dict[str, Dict[tuple, Dict[str, object]]] = {}
     for (action, claim), spaces in space_of.items():
         adt = tm.get(action)
         if adt is None:
             continue
         sites = {".".join(p): (p, f) for p, f in _claim_fields(adt)}
         fpath, f = sites[claim]
-        if action not in escaped:
-            escaped[action] = _escaped_claims(adt, set(sites))
-        # a handle from the claim stored in a flow or resource object
-        # outlives the action (LRM 24.8.5, Table 29): the claim is kept to
-        # the end of the test, as a permanent one (design §6.2)
+        outs = _buffer_fields(adt, FieldKind.Output)
+        if action not in stores:
+            stores[action] = _flow_stores(adt, set(sites))
+        if fpath[0] in _buffer_fields(adt, FieldKind.Input):
+            # A claim in a buffer input is its producer's allocation, which
+            # the object carries to this consumer (LRM Table 29): it is not
+            # placed or claimed again here, only let through the validator
+            adt.functions.append(Function(
+                name="_claim_in_%d" % len(adt.functions), body=[],
+                metadata={"_is_constraint": True, "_claim_alloc": claim}))
+            continue
+        # A claim in a buffer output, or one whose handle is stored in a
+        # buffer output, lives as long as that buffer object (LRM 24.8.5,
+        # Table 29): the run's ledger keeps it until the object's last
+        # consumer ends (``_claim_carry``)
+        dests = stores[action].get(("claim", claim), {})
+        carry = sorted({d for d in dests if d in outs}
+                       | ({fpath[0]} if fpath[0] in outs else set()))
+        other = {d: l for d, l in dests.items() if d not in outs}
+        # a handle from the claim stored in any other flow or resource
+        # object outlives the action too: the claim is kept to the end of
+        # the test, as a permanent one (design §6.2)
         keep = []
-        if claim in escaped[action]:
-            loc = escaped[action][claim]
+        if other:
+            carry = []
+            loc = min(other.values(), key=lambda l: (
+                getattr(l, "line", 0), getattr(l, "pos", 0)))
             # the library's `default permanent == false` is disabled, so a
             # contrary hard constraint is an unsat report naming both
             keep = [StmtDefaultDisable(target=ref(fpath, "permanent"), loc=loc),
@@ -367,7 +387,7 @@ def _place_claims(ctx, root: str, claims: List[Dict]) -> None:
                 name="_claim_%d" % n,
                 body=[StmtExpr(expr=e, loc=f.getLoc()) for e in body] + keep,
                 metadata={"_is_constraint": True, "_claim_alloc": claim,
-                          "_claim_space": spaces[0]}))
+                          "_claim_space": spaces[0], "_claim_carry": carry}))
             continue
         fixed = sorted((r for r in regions.get(spaces[0], [])
                         if r["allocatable"] and r["addr"] is not None),
@@ -438,12 +458,43 @@ def _place_claims(ctx, root: str, claims: List[Dict]) -> None:
             name="_claim_%d" % n,
             body=[StmtExpr(expr=e, loc=f.getLoc()) for e in body] + keep,
             metadata={"_is_constraint": True, "_claim_alloc": claim,
-                      "_claim_space": spaces[0]}))
+                      "_claim_space": spaces[0], "_claim_carry": carry}))
 
 
 class ClaimEscapeWarning(UserWarning):
     """An address claim is kept to the end of the test because a handle made
     from it is stored in a flow or resource object (``_escaped_claims``)."""
+
+
+def _mark_flow_carry(ctx) -> None:
+    """Mark each action type that stores a handle from one of its buffer
+    inputs (a handle leaf of it, or one made from a claim in it) into one of
+    its buffer outputs: the output object carries the input's allocations on
+    (LRM 24.8.5), so the run keeps them until the output's consumers end.
+    The mark is a constraint function with no body, ``_flow_carry``:
+    ``[(input, output), ...]`` (ir-core action_tree.py)."""
+    from zuspec.ir.core.data_type import DataTypeComponent, Function
+    from zuspec.ir.core.fields import FieldKind
+    from zuspec.ir.core.xf.validate import _claim_fields
+    for qname, adt in (getattr(ctx, "type_map", None) or {}).items():
+        if (isinstance(adt, DataTypeComponent) or "::" not in qname
+                or type(adt).__name__ != "DataTypeClass"
+                or getattr(adt, "flow_kind", None) is not None):
+            continue
+        ins = _buffer_fields(adt, FieldKind.Input)
+        outs = _buffer_fields(adt, FieldKind.Output)
+        if not ins or not outs or any(
+                (g.metadata or {}).get("_flow_carry") is not None
+                for g in adt.functions or ()):
+            continue
+        claims = {".".join(p) for p, _ in _claim_fields(adt)}
+        fwd = sorted({(src[1].split(".")[0], d)
+                      for src, ds in _flow_stores(adt, claims).items()
+                      for d in ds if d in outs and src[1].split(".")[0] in ins})
+        if fwd:
+            adt.functions.append(Function(
+                name="_flow_carry", body=[],
+                metadata={"_is_constraint": True, "_flow_carry": fwd}))
 
 
 def _escaped_claims(adt, claims) -> Dict[str, object]:
@@ -454,14 +505,57 @@ def _escaped_claims(adt, claims) -> Dict[str, object]:
     ``make_handle_from_claim(c, ...)`` through locals (also through
     ``make_handle_from_handle``); any value computed from one counts, so
     this may keep a claim too long, never too short."""
-    from zuspec.ir.core import expr as ie
+    out: Dict[str, object] = {}
+    for src, dests in _flow_stores(adt, claims).items():
+        if src[0] == "claim":
+            out[src[1]] = min(dests.values(), key=lambda l: (
+                getattr(l, "line", 0), getattr(l, "pos", 0)))
+    return out
+
+
+def _flow_field_kinds(adt) -> Dict[str, Tuple[object, object]]:
+    """*adt*'s flow and resource fields: name -> (FieldKind, flow kind)."""
     from zuspec.ir.core.fields import FieldKind
-    from zuspec.ir.core.stmt import StmtAnnAssign, StmtAssign
-    flow = {f.name for f in getattr(adt, "fields", ()) or ()
+    return {f.name: (f.kind, getattr(f.datatype, "flow_kind", None))
+            for f in getattr(adt, "fields", ()) or ()
             if f.kind in (FieldKind.Input, FieldKind.Output,
                           FieldKind.Lock, FieldKind.Share)}
+
+
+def _buffer_fields(adt, kind) -> set:
+    """The names of *adt*'s buffer fields of FieldKind *kind*."""
+    from zuspec.ir.core.data_type import FlowKind
+    return {n for n, (k, fk) in _flow_field_kinds(adt).items()
+            if k == kind and fk == FlowKind.BUFFER}
+
+
+def _flow_stores(adt, claims) -> Dict[tuple, Dict[str, object]]:
+    """What the execs of action type *adt* store into its flow and resource
+    fields (input, output, lock, share): ``source -> {field: location of the
+    first store}``. A source is ``("claim", path)``, a handle made from claim
+    *path* of *claims* (``make_handle_from_claim``), or ``("input", name)``,
+    a handle read from buffer input *name* (a ``chandle`` leaf of it). Traced
+    through locals (and ``make_handle_from_handle``); any value computed from
+    a source counts, so this may keep an allocation too long, never too
+    short (LRM 24.8.5)."""
+    from zuspec.ir.core import expr as ie
+    from zuspec.ir.core.data_type import DataTypeAddrHandle, DataTypeChandle
+    from zuspec.ir.core.fields import FieldKind
+    from zuspec.ir.core.stmt import StmtAnnAssign, StmtAssign
+    flow = set(_flow_field_kinds(adt))
     if not flow:
         return {}
+    inputs = _buffer_fields(adt, FieldKind.Input)
+    ftype = {f.name: f.datatype for f in getattr(adt, "fields", ()) or ()}
+
+    def is_handle(p):
+        # does path p ("src.h") name a chandle leaf
+        parts = p.split(".")
+        dt = ftype.get(parts[0])
+        for name in parts[1:]:
+            dt = next((f.datatype for f in getattr(dt, "fields", ()) or ()
+                       if f.name == name), None)
+        return isinstance(dt, (DataTypeChandle, DataTypeAddrHandle))
 
     def nodes(x):
         # every IR node under x (statements and expressions alike)
@@ -493,9 +587,13 @@ def _escaped_claims(adt, claims) -> Dict[str, object]:
                     and o.func.attr == "make_handle_from_claim" and o.args:
                 c = path(o.args[0])
                 if c in claims:
-                    out.add(c)
+                    out.add(("claim", c))
             elif isinstance(o, ie.ExprRefLocal):
                 out |= taint.get(o.name, set())
+            elif isinstance(o, ie.ExprAttribute):
+                p = path(o)
+                if p and "." in p and p.split(".")[0] in inputs and is_handle(p):
+                    out.add(("input", p.split(".")[0]))
         return out
 
     def root(e):
@@ -514,7 +612,7 @@ def _escaped_claims(adt, claims) -> Dict[str, object]:
              if (fn.metadata or {}).get("exec_kind")]
     stores = [s for fn in execs for s in nodes(fn.body)
               if isinstance(s, (StmtAssign, StmtAnnAssign))]
-    out: Dict[str, object] = {}
+    out: Dict[tuple, Dict[str, object]] = {}
     changed = True
     while changed:                      # locals: to a fixed point
         changed = False
@@ -532,7 +630,9 @@ def _escaped_claims(adt, claims) -> Dict[str, object]:
                     changed = True
                 elif field in flow:
                     for c in cs:
-                        out.setdefault(c, s.loc)
+                        if c == ("input", field):
+                            continue    # a handle read back into its own input
+                        out.setdefault(c, {}).setdefault(field, s.loc)
     return out
 
 

@@ -15,6 +15,9 @@
 ["ignore-lock"]
 tests = ["resource.lock.array.001", "resource.select.lock.enum.001"]
 
+["short-claim"]
+tests = ["mem.handle.escape.001"]
+
 ["skip-buffer-wait"]
 tests = ["flow.buffer.implicit.001"]
 
