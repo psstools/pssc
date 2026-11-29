@@ -40,6 +40,13 @@ component pss_top {
 
 
 def _files(out):
+    if isinstance(out, tuple):
+        # pyvm / native: the lowered bytecode model -- its code and imports
+        # (the image also holds source positions, which the spellings move).
+        m = out[1]
+        return {"code": repr([(c.name, [(i.op, i.args) for i in c.code])
+                              for c in m.coros]),
+                "imports": repr(sorted(m.imports.items()))}
     return {p.relative_to(out).as_posix(): p.read_text()
             for p in sorted(out.rglob("*")) if p.is_file()}
 
