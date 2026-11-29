@@ -1050,6 +1050,50 @@ Open (not blocking): `zbrt` for the SV generic package as well (§8 Q4).
     can be exported yet), string arguments to exports, returning an
     action's chosen fields (step "later").
 
+- 2026-11-28: separate import and entry hashes (pssc, be-bc; uncommitted).
+  Owner direction: a newer image may keep the import signature while adding
+  actions retrieved by name, so a typed package must bind to the imports and
+  to the actions it types, not to the whole API.
+  - be-bc `model.py`: `import_api_of(imports, apis, exclude)` (declared user
+    imports by qname, builtin-kind APIs and `exclude` left out),
+    `import_hash_of` (qname plus `blocking`, `target`, `solve`, `arg_types`,
+    `ret_type(s)`, `string_at`, `params`, `returns`; not `fn_id` or the api
+    id), `entry_hash_of(sym, e)` (sym, kind, comp type, params, returns,
+    fixed). Engine py: `import_hash()`, `entry_hash(sym)`
+    (`rt_bc_api.py`; the C engine refuses both); `HOST_APIS` names the
+    APIs the host serves (`pssunit_pkg`), set from `pssc.image_api`.
+  - pssc `image_api.py`: `RootApi.import_api` (declared, sorted, minus
+    `HOST_APIS`) and `import_hash`; each `Export` carries its `hash`.
+    `RootApi.imports` (reachable) stays for the link check. `api_hash` is
+    unchanged and still guards reload.
+  - `pssvm_pkg.sv`: `make_root(type, plat, import_hash = "")` compares
+    `import_hash()`; `check_entries(string entries[$])` ("sym hash" each)
+    releases the root and names an entry not in the image or changed.
+  - sv-api: `T_imp_if`/`T_imp_base`/`T_vm_plat` over `import_api`;
+    `create` passes the import hash and checks the typed actions and the
+    constructor. py-api: `IMPORT_HASH_<T>`, `ENTRIES_<T>`; `pssvm.create`
+    takes `import_hash=` and `entries=`.
+  - Tests: `test_sv_api.py` (new `test_import_hash_is_the_imports_alone`),
+    `test_pssvm_py.py` (import-hash and entry refusals); be-bc
+    `test_rt_bc_api`, `test_model`. SV end to end (pss-registers-up
+    `probes/pssc/logs/svapi/e2e.sh`, Verilator): one package loads its own
+    image and one with an extra action; refuses an extra import and a
+    renamed typed action. Docs: `cli.md` (sv-api), `python-host.rst`.
+  - Follow-up (owner: the image should name its imports so the connector
+    can say what is present or missing): be-bc `import_sig_hash_of`,
+    `import_sigs_of` (qname -> signature hash), `import_mismatch(image,
+    served)`; engine method `import_sigs()` (`"<qname> <hash>;..."`).
+    `RootApi.import_sigs`. sv-api passes the list to `make_root(type, plat,
+    import_hash, import_sigs)` ("" serves none); on a hash mismatch it
+    diffs and refuses only an import the package does not serve
+    (`(not served)`) or serves with another signature (`(signature
+    differs)`), naming each; an image declaring fewer imports loads.
+    py-api: `IMPORTS_<T>`; `pssvm.create(imports=)`, the same rule
+    (`imports=None` with another hash: refused, "does not list its
+    imports"). Tests extended in `test_sv_api.py` (per-import hashes, both
+    mismatch kinds, the subset rule) and `test_pssvm_py.py`; the SV end to
+    end adds a package with one more import serving an image with fewer.
+
 ## Performance notes (pyvm)
 
 2026-11-25 quick measurement on CPython 3.12.3, which has no JIT:
