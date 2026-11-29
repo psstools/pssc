@@ -550,9 +550,10 @@ pssc sv-pssvm-path [--file | --rt-bc {py,c} | --rt-bc-incdir | --py | --lib]
 
 Write the typed SystemVerilog package of a `pssc build --image` image, from
 the image alone. For each root candidate `T` of the image it declares
-`T_imp_if extends pss_mem_if` (the imports reachable under `T`: a target
-import is a task, a solve import a function), `T_imp_base #(BaseT =
-pssvm_void)` (every import reports it is not implemented; extend it and
+`T_imp_if extends pss_mem_if` (every import the image declares, reachable
+under `T` or not, so one package serves every image built against the same
+platform: a target import is a task, a solve import a function), `T_imp_base
+#(BaseT = pssvm_void)` (every import reports it is not implemented; extend it and
 override what the testbench has, with `BaseT` a `uvm_object` if you like;
 its `new(name)` passes the name on; `pssvm::stim_id()` names the action run
 behind the request being served),
@@ -562,7 +563,20 @@ f;` at package scope; a component function cannot be exported yet -- and
 `vm()`), and
 `T_rt::create(pssvm_if vm, T_imp_if imp, <constructor arguments>)`, which
 makes `T` the root of `vm`. `create` returns null, with an error event, when
-the image's API hash for `T` is not the one the package was generated from.
+the image declares an import the package does not serve, or serves with
+another signature, or when an action or constructor the package types is
+missing from the image or has a different signature; the message names each
+one (`lab_pkg::poke (not served)`, `dma_pkg::wait_done (signature differs)`,
+`xfer_a (not in the image)`). Nothing else is checked: an image that adds
+actions loads and runs them by name (`pssvm_if::traverse`), and one that
+declares fewer imports than the package serves loads too. So a platform
+generates its package once, from its own PSS, and every image built on it
+fits. The package carries its import API's hash, and each import's
+signature hash by qualified name, for the image's to be compared against
+(engine methods `import_hash()`, `import_sigs()`). A signature is an
+import's parameters, result and kind, not its numbering, and the APIs the
+runtime serves itself (`pssunit_pkg`) are left out. The image's whole API
+hash (`pssc image ls`) still covers everything, for reload.
 Compile it after `zsp_rt_bc_pkg`, `pssvm_pkg.sv` and `pssc_reg_pkg.sv`.
 
 ```

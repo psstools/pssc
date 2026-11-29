@@ -756,12 +756,21 @@ package pssvm_pkg;
     // ---- for generated packages ------------------------------------------ //
 
     // Make root candidate `type_name` the root, its requests served by
-    // `plat`, when the root's API hash is `api_hash` (a generated
-    // package's; "" skips the check). One root per VM. 1, or 0 with
-    // error() and an error event.
+    // `plat`, a generated package's implementation of the imports. The
+    // package passes `import_hash`, its import API's hash, and
+    // `import_sigs`, the same API one import at a time ("<qname> <hash>",
+    // joined by ";", as `import_sigs()` gives the image's; "" serves none).
+    // When the hashes differ, the image is refused only if it declares an
+    // import the package does not serve, or serves with another signature,
+    // and the refusal names each; an import the package serves and the
+    // image does not declare is no mismatch. An `import_hash` of "" skips
+    // the check. An image may add or change
+    // actions: the typed actions a package calls are checked by
+    // `check_entries`. One root per VM. 1, or 0 with error() and an error
+    // event.
     function bit make_root(string type_name, zsp_rt_bc_platform_if plat,
-                           string api_hash = "");
-      string have;
+                           string import_hash = "", string import_sigs = "");
+      string have, why;
       if (root_h != 0) begin
         refuse(type_name, "", $sformatf("the VM's root is %s already (one root per VM)",
                                          root_t));
@@ -772,18 +781,76 @@ package pssvm_pkg;
         refuse(type_name, "", eng.error(0));
         return 0;
       end
-      have = eng.api_hash();
-      if (api_hash != "" && have != api_hash) begin
-        void'(eng.release_obj(root_h));
-        root_h = 0;
-        refuse(type_name, "", $sformatf(
-            "the image's API (hash %s) is not the one this package was generated from (%s): run pssc sv-api on this image",
-            have, api_hash));
-        return 0;
+      have = eng.import_hash();
+      if (import_hash != "" && have != import_hash) begin
+        if (have == "")
+          why = "this engine or image cannot tell its import API: rebuild the image with this pssc, on pssc's Python VM";
+        else
+          why = import_mismatch(import_sigs);
+        if (why != "") begin
+          void'(eng.release_obj(root_h));
+          root_h = 0;
+          refuse(type_name, "", why);
+          return 0;
+        end
       end
       root_t = type_name;
       ctxt = new(eng, plat);
       return 1;
+    endfunction
+
+    // Why a package serving `served` ("<qname> <hash>;...") cannot serve
+    // the image's imports, naming each one; "" when it can.
+    protected function string import_mismatch(string served);
+      string img[$], pkg[$], kv[$], bad[$];
+      string by_name[string];
+      if (served != "") pssvm_split(served, ";", pkg);
+      foreach (pkg[i]) begin
+        pssvm_split(pkg[i], " ", kv);
+        if (kv.size() == 2) by_name[kv[0]] = kv[1];
+      end
+      pssvm_split(eng.import_sigs(), ";", img);
+      foreach (img[i]) begin
+        pssvm_split(img[i], " ", kv);
+        if (kv.size() != 2) continue;
+        if (!by_name.exists(kv[0]))
+          bad.push_back({kv[0], " (not served)"});
+        else if (by_name[kv[0]] != kv[1])
+          bad.push_back({kv[0], " (signature differs)"});
+      end
+      if (bad.size() == 0) return "";
+      return {"the image declares imports this package does not serve: ",
+              pssvm_join(bad, ", "),
+              ". The package serves the imports of the PSS it was generated from; ",
+              "either the testbench serves these too (declare them there and ",
+              "regenerate the package with pssc sv-api), or the image must not ",
+              "declare them"};
+    endfunction
+
+    // Check that the root's image has each entry `entries` names, as
+    // "<symbol> <hash>" (a generated package's typed actions), with that
+    // signature. On a mismatch the root is released. 1, or 0 with error()
+    // naming every entry that is missing or changed.
+    function bit check_entries(string entries[$]);
+      string bad = "";
+      foreach (entries[i]) begin
+        string sym, want, have;
+        int sp = pssvm_str_find(entries[i], " ");
+        sym  = (sp > 0) ? entries[i].substr(0, sp - 1) : entries[i];
+        want = (sp > 0) ? entries[i].substr(sp + 1, entries[i].len() - 1) : "";
+        have = eng.entry_hash(sym);
+        if (have == "")
+          bad = {bad, bad == "" ? "" : ", ", sym, " (not in the image)"};
+        else if (want != "" && have != want)
+          bad = {bad, bad == "" ? "" : ", ", sym, " (signature changed)"};
+      end
+      if (bad == "") return 1;
+      if (root_h != 0) void'(eng.release_obj(root_h));
+      root_h = 0;
+      refuse(root_t, "", {"this package's typed actions do not match the image: ", bad,
+                          "; run pssc sv-api on this image, or run them by name"});
+      root_t = "";
+      return 0;
     endfunction
 
     // Call function `fn` of the root without letting time pass (a

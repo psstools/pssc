@@ -22,6 +22,9 @@ BENCH_IMPORTS = frozenset(("mem_poke", "mem_peek"))
 class Engine(_base.Engine):
     """be-bc's engine on pssc images and ``testing.vm.Session``."""
 
+    # pssunit_pkg's imports are served here, never by the host
+    from pssc.image_api import HOST_APIS
+
     # -- set-up ------------------------------------------------------------ #
 
     def _load_image(self, path: str):

@@ -6,8 +6,9 @@ runtime) over ``zsp_rt_bc_pkg``, either variant. For each root candidate
 ``T`` of the image it holds:
 
 * ``T_imp_if extends pss_mem_if``: the imports the testbench implements --
-  the ones reachable under ``T`` (``handles.reachable_uses``), a target
-  import a task, a solve import a function;
+  the image's import API (``RootApi.import_api``: every user import it
+  declares, reached or not), a target import a task, a solve import a
+  function;
 * ``T_imp_base #(BaseT = pssvm_void)``: every import as a backstop that
   reports it is not implemented, so a testbench overrides what it has;
   ``BaseT`` lets the implementation also be a ``uvm_object``;
@@ -16,8 +17,13 @@ runtime) over ``zsp_rt_bc_pkg``, either variant. For each root candidate
   yet) and per exported action (its export's parameters typed; a wildcard
   export takes none), and ``vm()``;
 * ``T_rt::create(pssvm_if vm, T_imp_if imp, <constructor args>)``: makes
-  ``T`` the root of ``vm``, refused (null, an error event) when the image's
-  API hash for ``T`` is not the one the package was generated from.
+  ``T`` the root of ``vm``, refused (null, an error event) when the image
+  declares an import the package does not serve, or serves with another
+  signature (the refusal names each), or when an entry the package types
+  (an exported action or function, the constructor) is missing or has
+  another signature. An image that adds or changes other actions, or
+  declares fewer imports, keeps working: the bench runs its actions by
+  name.
 
 It reads ENTRY, IMPORT (names and declared types), ROOT and the enum
 descriptors; never the PSS sources. Names follow op-model-sv's, so one
@@ -85,7 +91,7 @@ class _Root(RootApi):
     def __init__(self, row: dict, model, enums: Dict[str, dict]):
         super().__init__(row, model, mangle)
         self.name = mangle(_short(self.qname))
-        for n, s in self.imports:
+        for n, s in self.import_api:
             if "params" not in s:
                 raise SvApiError(f"import {n}: the image does not carry its "
                                  f"parameters (rebuild it with this pssc)")
@@ -163,7 +169,7 @@ def _root(r: _Root, enums) -> List[str]:
         "",
         "  // The imports the testbench implements (memory: pss_mem_if).",
         f"  interface class {T}_imp_if extends pss_mem_if;"]
-    for n, s in r.imports:
+    for n, s in r.import_api:
         lines.append(f"    pure virtual {_import_proto(n, s, enums)};")
     lines += ["  endclass", "",
               "  // Every import as a backstop that reports it is not",
@@ -185,7 +191,7 @@ def _root(r: _Root, enums) -> List[str]:
                 f'not implemented", addr);'
                 + ("\n      data = 0;" if rd else ""),
                 "    endtask"]
-    for n, s in r.imports:
+    for n, s in r.import_api:
         proto = _import_proto(n, s, enums)
         lines.append(f"    virtual {proto};")
         lines.append(f'      $display("PSSVM-ERROR: {T}_imp_base: import {n} '
@@ -224,7 +230,7 @@ def _root(r: _Root, enums) -> List[str]:
               "      ret = 0;",
               "      pssvm::set_stim_id(stim_id);",
               "      case (req.name)"]
-    for n, s in r.imports:
+    for n, s in r.import_api:
         args = []
         for i, (p, t, d) in enumerate(_params(s["params"], enums, f"import {n}")):
             args.append(f"pss_eng.string_at(int'(req.args[{i}]))"
@@ -321,8 +327,19 @@ def _root(r: _Root, enums) -> List[str]:
         "        return null;",
         "      end",
         "      pss_plat = new(imp, pss_v.runtime());",
-        f'      if (!pss_v.make_root("{r.qname}", pss_plat, "{r.api_hash}")) '
-        f"return null;"]
+        f'      if (!pss_v.make_root("{r.qname}", pss_plat, "{r.import_hash}",',
+        f'                           "{";".join(f"{q} {h}" for q, h in r.import_sigs.items())}"))',
+        "        return null;"]
+    # the typed actions and functions this package calls, each checked
+    # against the image's entry of that name: an image may add entries
+    typed = [e for e in r.exports() + ([ctor] if ctor else []) if e.hash]
+    if typed:
+        lines.append("      begin")
+        lines.append("        string pss_ents[$];")
+        for e in typed:
+            lines.append(f'        pss_ents.push_back("{e.symbol} {e.hash}");')
+        lines.append("        if (!pss_v.check_entries(pss_ents)) return null;")
+        lines.append("      end")
     if ctor:
         lines.append("      begin")
         lines.append("        longint unsigned pss_args[$];")

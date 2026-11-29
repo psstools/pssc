@@ -264,11 +264,30 @@ def test_facade_types_what_pssvm_finds(dma, tmp_path):
     # Protocol declares is one pssvm serves by name
     assert type(root) is pssvm.Root
     assert all(hasattr(root, m) for m in _members(api.Dma))
-    assert _members(api.DmaImportApi) == {"wait_done", "write32"}
+    # the import API: every user import the image declares
+    assert _members(api.DmaImportApi) == {"wait_done", "write32", "num_channels"}
     assert root.chan_mask(4) == 16
-    with pytest.raises(pssvm.PssvmError, match="API hash"):
-        api.API_HASH_DMA = "1" * 16
+    # another import API hash: the imports are compared one at a time, and
+    # an image is refused only for one the platform does not serve (or
+    # serves with another signature)
+    api.IMPORT_HASH_DMA = "1" * 16
+    served = dict(api.IMPORTS_DMA)
+    api.IMPORTS_DMA = dict(served, **{"dma_pkg::spare": "3" * 16})
+    root.release()
+    api.create_dma_c(pssvm.load(dma), Plat(), 0x1000)     # serves more: fine
+    api.IMPORTS_DMA = {q: h for q, h in served.items() if q != "dma_pkg::wait_done"}
+    with pytest.raises(pssvm.PssvmError,
+                       match=r"does not serve: dma_pkg::wait_done \(not served\)"):
         api.create_dma_c(pssvm.load(dma), Plat(), 0x1000)
+    api.IMPORTS_DMA = dict(served, **{"dma_pkg::wait_done": "4" * 16})
+    with pytest.raises(pssvm.PssvmError,
+                       match=r"dma_pkg::wait_done \(signature differs\)"):
+        api.create_dma_c(pssvm.load(dma), Plat(), 0x1000)
+    with pytest.raises(pssvm.PssvmError, match="does not list its imports"):
+        pssvm.load(dma).create(Plat(), 0x1000, import_hash="1" * 16)
+    # a typed entry the image lacks (or has with another signature)
+    with pytest.raises(pssvm.PssvmError, match="gone_a .not in the image."):
+        pssvm.load(dma).create(Plat(), 0x1000, entries={"gone_a": "2" * 16})
 
 
 def test_facade_async(dma, tmp_path):
