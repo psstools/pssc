@@ -76,10 +76,6 @@ def test_ex121_a_handle_parameter_traverses_its_argument():
         assert k[:2] in ("AB", "BA") and k[2:4] in ("AB", "BA") and k[4] == "C"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "be-bc SeedStream.next_below is `lcg % n` on a 2**64 LCG, whose low bit "
-    "alternates: after a run's first select, each two-way choice is the "
-    "opposite of the one before (determinism.py; not a symbol defect)"))
 @pytest.mark.parametrize("src,n", [(_EX120, 8), (_EX121, 4)], ids=["ex120", "ex121"])
 def test_every_choice_of_the_selects_is_reached(src, n):
     assert len({k[:3] if n == 8 else k[:4] for k in _kinds(runs(src, range(80)))}) == n

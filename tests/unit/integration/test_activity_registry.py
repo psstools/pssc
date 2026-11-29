@@ -101,7 +101,11 @@ CASES = {
     "ActivitySequence":              ("L1: sequence { do B; }", "",
                                       lambda s: isinstance(s[0], A.ActivitySequenceBlock)
                                       and s[0].label == "L1"),
-    "ActivitySuper":                 (None, "", _first(A.ActivitySuper)),
+    # `super;` is replaced by the base's statements (activity_inherit,
+    # LRM 17.1): U runs T's `do B;`.
+    "ActivitySuper":                 (None, "",
+                                      lambda s: isinstance(s[0], A.ActivityAnonTraversal)
+                                      and not any(isinstance(x, A.ActivitySuper) for x in s)),
     "ActivitySymbolCall":            ("S1();", "symbol S1 { do B; }",
                                       lambda s: isinstance(s[0], A.ActivitySequenceBlock)
                                       and isinstance(s[0].stmts[0], A.ActivityAnonTraversal)),

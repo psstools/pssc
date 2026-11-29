@@ -17,7 +17,8 @@ import subprocess
 
 import pytest
 
-from pssc.targets.c.message_format import CFormat, CppFormat, _str_spec
+from pssc.targets.c.message_format import (FMT_UNSIGNED, CFormat, CppFormat,
+                                           _str_spec)
 from pssc.targets.py import pss_format as pf
 
 from .conftest import (C_CORE_DIR, CPP_CORE_DIR, available_c_compilers,
@@ -30,19 +31,21 @@ _ENUM_CASES = [("%n", 5), ("%n", -3), ("%n", 7), ("[%-6n]", 5), ("%.2n", 5),
 
 
 def _int_cases():
-    """``(spec, width, value) -> expected`` for every integer case."""
+    """``(spec, width, signed, value) -> expected`` for every integer case."""
     for spec, (width, signed), v in itertools.product(_SPECS, _INTS, _VALUES):
         spec = spec.rstrip("|")
-        yield spec, width, v & ((1 << width) - 1), \
+        yield spec, width, signed, v & ((1 << width) - 1), \
             pf._pss_fmt(spec, (v, ("i", width, signed)))
 
 
 def _field_lines(spell, printf):
     """Program lines printing each case, and the lines Python expects."""
     body, want = [], []
-    for spec, width, v, expect in _int_cases():
+    for spec, width, signed, v, expect in _int_cases():
         (_, _, flags, fw, prec, conv), = pf.parse_format(spec)
         bits = sum({"-": 1, "+": 2, " ": 4, "#": 8, "0": 16}[f] for f in flags)
+        if conv == "d" and not signed:
+            bits |= FMT_UNSIGNED
         call = spell.int_field(f"{v}ull", width, conv, bits, fw, prec)
         body.append(f'    {printf}("%s\\n", {call});')
         want.append(expect)

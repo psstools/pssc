@@ -7,9 +7,6 @@ from __future__ import annotations
 from ._matrix import Case, define_tests, on, ONE, Refused
 from ._matrix import pyvm_xfail, BC_CALL_TARGET
 
-W64 = ("W64: Verilator reads `$signed(q.x)` of a non-constant packed struct "
-       "from the wrong bits (q.x prints 67, 0x43, the whole value)")
-
 E19 = ("E19: only depth-1 channels are implemented, and a deeper one is "
        "refused with an internal error (ValueError), not a located refusal")
 
@@ -168,8 +165,10 @@ component pss_top {""" + ONE + """
     (void)cb.try_get(b);
     message(LOW, "%d %d %n %n", q.x, q.y, e, b);
   }
-}""", ["3 4 E2 true"], xfail={"c": E40,
-               "sv": W64},
+}""", ["3 4 E2 true"], xfail={"c": E40},
+        # sv: was W64 (Verilator reads `$signed(q.x)` of a non-constant packed
+        # struct from the wrong bits); `%d` of an unsigned value has no
+        # `$signed` now (21.1.1 c, value-preserving), so it does not arise.
         covers=("LIB-CHAN.1", "LIB-CHAN.4", "LIB-CHAN.5")),
 }
 

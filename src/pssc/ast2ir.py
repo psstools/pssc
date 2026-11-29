@@ -797,6 +797,11 @@ class AstToIrTranslator:
         from .targets import action_inherit
         action_inherit.complete(ctx)
 
+        # Activities and inheritance (LRM 17.1, Table 27): a derived action
+        # with no activity runs its base's; `super;` runs the base's inline.
+        from . import activity_inherit
+        activity_inherit.complete(ctx)
+
         # The built-in `uid` (PSS 3.1, clause 9): a field of each action and
         # component when the model reads it, so the backends need no new name.
         _add_uid_fields(ctx)
@@ -2548,6 +2553,10 @@ class AstToIrTranslator:
         # Handle abstract flag
         if hasattr(action, 'getIs_abstract') and action.getIs_abstract():
             action_ir.is_abstract = True
+        # `override action` (LRM 9.2.2): virtual in its component; a
+        # traversal of its base is dispatched to it (action_override).
+        if hasattr(action, 'getIs_override') and action.getIs_override():
+            action_ir.is_override = True
             
         # Translate children -- the dispatch shared with every other type
         # body and with `extend action`.

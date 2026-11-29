@@ -416,6 +416,13 @@ UNBOUND = RC.replace("component rc_f", "component ub_f").replace("""\
     function void t_unplaced_allowed() {
         regs.ctl.write_val(1);
     }
+    @pssunit_pkg::test
+    function void t_placed_at_zero() {
+        bit[32] v;
+        regs.set_handle(make_handle_from_handle(0, 0));
+        regs.ctl.write_val(1);
+        v = regs.ctl.read_val();
+    }
 """)
 
 
@@ -447,6 +454,16 @@ def test_unbound_clean_and_allowed(unbound):
     assert s.run_test("ub_f::t_unplaced_allowed")[1] == 0
 
 
+def test_unbound_decides_on_the_handle_not_the_address(unbound):
+    """B2: a group placed at address 0 (set_handle(0)) is placed; its
+    registers' addresses are their bare offsets, which used to read as
+    unplaced."""
+    s = pv.load([unbound], root="ub_f")
+    assert s.run_test("ub_f::t_placed_at_zero")[1] == 0
+    assert s.findings == []
+    assert s.run_test("ub_f::t_unplaced")[1] == 1
+
+
 def test_unbound_stream_consumer_alone():
     regs = {0: {"comp": "g", "path": "g.ctl", "offset": 4, "width": 32,
                 "access": "READWRITE", "fields": []}}
@@ -455,6 +472,19 @@ def test_unbound_stream_consumer_alone():
     f = san.access({"rw": "w", "addr": 4, "data": 0, "reg_id": 0}, 5)
     assert (f.name, f.src_ref) == ("unbound", 5)
     assert san.access({"rw": "r", "addr": 4, "data": 0, "reg_id": 0}, 6) is None
+
+
+def test_unbound_stream_consumer_takes_the_engines_placed():
+    regs = {0: {"comp": "g", "path": "g.ctl", "offset": 4, "width": 32,
+                "access": "READWRITE", "fields": []}}
+    san = sanitizers.Sanitizers(regs)
+    # placed at 0: the bare offset, but placed
+    assert san.access({"rw": "w", "addr": 4, "data": 0, "reg_id": 0,
+                       "placed": True}, 3) is None
+    san.start()
+    f = san.access({"rw": "w", "addr": 4, "data": 0, "reg_id": 0,
+                    "placed": False}, 5)
+    assert (f.name, f.src_ref) == ("unbound", 5)
 
 
 # -- unconsumed-irq (P2.6b) ---------------------------------------------------

@@ -630,3 +630,34 @@ def test_a_select_and_lock_in_parallel_leaves_room_for_every_branch():
         assert not (set(locks) & shares), got
         seen.add(len(locks))
     assert seen == {0, 1}
+
+
+def _check_select_lock(got):
+    assert len(got) == 3, got
+    locks = [g.split()[1] for g in got if g.startswith("lk")]
+    shares = {g.split()[1] for g in got if g.startswith("sh")}
+    assert len(locks) <= 1, got
+    assert not (set(locks) & shares), got
+    return len(locks)
+
+
+@pytest.mark.parametrize("seed", [7, 39])
+def test_bug26_a_select_in_parallel_leaves_a_branch_for_its_sibling_selects(seed):
+    # Bug 26: seeds on which two selects each took lk (each had an instance
+    # in its footprint), leaving the third neither an instance to lock nor
+    # one to share ("select: no branch can run"). A select in a parallel
+    # chooses only a branch that leaves every select still to choose in the
+    # other branches one it can take (LRM 11.4.4.1 f, 11.3.4).
+    from .test_activity_bc_runs import trace
+
+    got = trace(_SELECT_LOCK_RUN, root="pss_top::t", seed=seed)
+    _check_select_lock(got)
+    assert trace(_SELECT_LOCK_RUN, root="pss_top::t", seed=seed) == got
+
+
+def test_bug26_select_and_lock_in_parallel_over_many_seeds():
+    from .test_activity_bc_runs import trace
+
+    seen = {_check_select_lock(trace(_SELECT_LOCK_RUN, root="pss_top::t", seed=s))
+            for s in range(200)}
+    assert seen == {0, 1}

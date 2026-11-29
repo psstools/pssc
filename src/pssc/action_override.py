@@ -583,6 +583,151 @@ class _CompOverrides:
             self.comps[c].fields = fields
 
 
+class _VirtualDispatch:
+    """`override action` (LRM 9.2.2, Ex 61): a traversal of action ``T::a``
+    runs, in an instance of a component that overrides ``a``, that
+    component's override action. Which one it is depends on the instance the
+    traversal lands on, which every consumer lowers as ONE type per
+    traversal; so it is resolved here, where the instances are known: the
+    candidates of a traversal in action P are the instances of ``T`` in the
+    subtree of P's component (9.1.5.1, ir-core ``CompLayouts.instances``),
+    and each runs ``CompLayouts.dispatch(instance type, T::a)``.
+
+    * all run ``T::a``: unchanged;
+    * all run one override ``E``: the traversal (or handle field) names E;
+    * several: an unlabeled ``do T::a`` becomes a ``select`` with a branch
+      per action, weighted by its number of instances, so each instance is
+      equally likely; the branch's traversal names its action, which runs
+      only in the instances that do not override it again (ir-core
+      ``CompLayouts.candidates(action=)``). A handle or a labeled ``do``
+      with several is refused ("not supported yet").
+
+    A traversal is resolved by its context, the component of the action
+    whose activity holds it (an inherited activity is resolved again in the
+    derived action's). Each action's ``fields`` and ``activity_ir`` are
+    replaced in place; the activity nodes that change are copies."""
+
+    def __init__(self, ctx):
+        from zuspec.ir.core.xf.pss_lower.comp_tree import CompLayouts
+        self.ctx = ctx
+        # A copy: CompLayouts adds keys for anonymous specializations.
+        self.layouts = CompLayouts(dict(ctx.type_map))
+        self.actions: Dict[str, object] = {}
+        seen: Dict[int, str] = {}
+        for q, dt in ctx.type_map.items():
+            if _is_action(dt) and len(q) > len(seen.get(id(dt), "")):
+                seen[id(dt)] = q
+        for q in seen.values():
+            self.actions[q] = ctx.type_map[q]
+        self.reported: set = set()
+
+    def any_override(self) -> bool:
+        return any(getattr(dt, "is_override", False) for dt in self.actions.values())
+
+    def runs_as(self, comp: str, tq) -> Optional[Dict[str, int]]:
+        """{action: number of instances} a traversal of *tq* from an action
+        of component *comp* runs as; None when nothing changes."""
+        if tq not in self.actions or "::" not in tq or comp is None:
+            return None
+        try:
+            insts = self.layouts.instances(comp, tq.rsplit("::", 1)[0])
+        except Exception:
+            return None               # lowering reports it, located
+        groups: Dict[str, int] = {}
+        for _, t in insts:
+            e = self.layouts.dispatch(t, tq)
+            groups[e] = groups.get(e, 0) + 1
+        if not groups or set(groups) == {tq}:
+            return None
+        return groups
+
+    def _refuse(self, where, what, tq, groups):
+        key = (where, tq)
+        if key in self.reported:
+            return
+        self.reported.add(key)
+        self.ctx.add_error(
+            f"{where}{what} of '{tq}' runs as {', '.join(sorted(groups))} "
+            f"by the component instance it lands on (override action, LRM "
+            f"9.2.2): not supported yet; traverse it with an unlabeled `do`")
+
+    def _retyped_field(self, f, comp, where):
+        if getattr(f, "kind", None) != ir.FieldKind.Field:
+            return f
+        groups = self.runs_as(comp, getattr(f, "type_qname", None))
+        if groups is None:
+            return f
+        if len(groups) > 1:
+            self._refuse(where, f"handle '{f.name}'", f.type_qname, groups)
+            return f
+        return _CompOverrides._retyped(f, next(iter(groups)))
+
+    def _walk(self, node, comp, where):
+        """*node* with its traversals dispatched from *comp*: the same object
+        when nothing changes, else a copy (activity nodes are shared: a
+        derived action's inherited activity is its base's, LRM 17.1)."""
+        if isinstance(node, list):
+            out = [self._walk(n, comp, where) for n in node]
+            return out if any(a is not b for a, b in zip(out, node)) else node
+        if isinstance(node, tuple):
+            out = tuple(self._walk(n, comp, where) for n in node)
+            return out if any(a is not b for a, b in zip(out, node)) else node
+        if isinstance(node, ir.Field):
+            return self._retyped_field(node, comp, where)
+        if not isinstance(node, (ir.ActivityStmt, ir.SelectBranch, ir.MatchCase)):
+            return node
+        repl = {}
+        for fd in dc.fields(node):
+            v = getattr(node, fd.name)
+            if isinstance(v, (list, tuple, ir.ActivityStmt, ir.Field,
+                              ir.SelectBranch, ir.MatchCase)):
+                nv = self._walk(v, comp, where)
+                if nv is not v:
+                    repl[fd.name] = nv
+        if repl:
+            node = copy.copy(node)
+            for k, v in repl.items():
+                setattr(node, k, v)
+        if not isinstance(node, (ir.ActivityAnonTraversal, ir.ActivityTraversal)):
+            return node
+        groups = self.runs_as(comp, node.type_qname)
+        if groups is None:
+            return node
+        if len(groups) == 1:
+            node = copy.copy(node)
+            node.type_qname = next(iter(groups))
+            return node
+        at = getattr(node, "metadata_where", "") or where
+        if isinstance(node, ir.ActivityTraversal):
+            self._refuse(at, f"a traversal of handle '{node.handle}'",
+                         node.type_qname, groups)
+            return node
+        if node.label is not None:
+            self._refuse(at, f"labeled traversal '{node.label}'",
+                         node.type_qname, groups)
+            return node
+        branches = []
+        for e, n in sorted(groups.items()):
+            t = copy.copy(node)
+            t.type_qname = e
+            branches.append(ir.SelectBranch(
+                weight=ir.ExprConstant(value=n), body=[t]))
+        sel = ir.ActivitySelect(branches=branches)
+        sel.loc = getattr(node, "loc", None)
+        sel.metadata_where = getattr(node, "metadata_where", "")
+        return sel
+
+    def apply(self):
+        if not self.any_override():
+            return
+        for q, dt in self.actions.items():
+            comp = self.ctx.parent_comp_names.get(q)
+            where = ""
+            dt.fields = [self._retyped_field(f, comp, where) for f in dt.fields]
+            if dt.activity_ir is not None:
+                dt.activity_ir = self._walk(dt.activity_ir, comp, where)
+
+
 def apply(ctx) -> None:
     """Apply every action's `override` block (see the module doc)."""
     if getattr(ctx, "comp_overrides", None):
@@ -598,3 +743,5 @@ def apply(ctx) -> None:
                 dt.super, dt.fields, dt.activity_ir = (
                     out.super, out.fields, out.activity_ir)
     sp.check_abstract()
+    if not ctx.errors:
+        _VirtualDispatch(ctx).apply()

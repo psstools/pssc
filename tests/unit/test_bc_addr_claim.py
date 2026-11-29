@@ -897,15 +897,23 @@ ESCAPE = PARALLEL.replace("""  action A {
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
-def test_a_claim_whose_handle_is_stored_in_a_buffer_is_kept(
+def test_a_claim_whose_handle_is_stored_in_a_buffer_nobody_inputs_ends_with_it(
         tmp_path, monkeypatch, seed):
-    # a1 stores a handle from its claim in its output buffer, so the claim
-    # outlives a1 (LRM 24.8.5): kept to the end of the test, as permanent,
-    # a2 (after a1) never overlaps it. The region holds just the two.
+    # a1 stores a handle from its claim in its output buffer, but no action
+    # inputs buf_s: the object's lifetime, and so the claim's, ends with a1
+    # (LRM 24.8.5, Table 29; pssc bug 29). It is not kept as permanent (no
+    # ClaimEscapeWarning), and a2 may take the same addresses: here it must.
+    # Kept to its consumers' end: tests/unit/test_bc_claim_lifetime.py.
+    import warnings
     from pssc.testing.bc_session import ClaimEscapeWarning
-    (tmp_path / "t.pss").write_text(ESCAPE)
+    (tmp_path / "t.pss").write_text(ESCAPE.replace(
+        "constraint k.x2 == a2.c.addr;",
+        "constraint k.x2 == a2.c.addr; constraint a2.c.addr == a1.c.addr;").replace(
+        'comp.rt.check_true(x1 + 128 <= x2 || x2 + 128 <= x1, "a1 and a2 disjoint");',
+        'comp.rt.check_true(x1 == x2, "a2 reuses a1");'))
     monkeypatch.chdir(tmp_path)
-    with pytest.warns(ClaimEscapeWarning, match="'c' in action 'pss_top::Prod'"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ClaimEscapeWarning)
         [r] = run(collect(["t.pss"]), seed=seed, regressions=None)
     assert r.status is Status.PASS, r.detail
 

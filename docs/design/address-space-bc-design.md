@@ -180,11 +180,11 @@ ledger[space] = [ (addr, size, owner node, site, at, releases_when) ]
 |---|---|
 | atomic action | its exec body exit |
 | compound action | end of its last sub-action |
-| flow object (buffer/stream/state) | end of the last consumer (or of the producer if none consumes) |
+| flow object (buffer/stream/state) | end of the last consumer (or of the producer if none consumes). Buffers (bug 29): the ledger keeps the claim while a buffer object carries it; a consumer that picks it holds it while it runs; after one has completed and none runs, the object is retired (no later pick) and the claim released. An object nobody has picked yet keeps it to the end of the test. Stream and state objects: still released with the producer |
 | resource object | end of the last locker |
 | struct | with its owner |
 | `permanent == true` | never (end of test) |
-| handle stored into a flow object (escape) | never (end of test): a claim whose handle (from `make_handle_from_claim`, through locals) is stored into an input/output/lock/share field is solved as `permanent`, with one `ClaimEscapeWarning` per claim (F7.4d; pssc `bc_session._escaped_claims`; corpus `mem/handle_escape`). Tracking the flow object's own lifetime instead is left for later |
+| handle stored into a buffer output (escape) | as a claim in that buffer (bug 29): `bc_session._flow_stores` traces handles from claims and from buffer inputs; the output carries the allocation (`_claim_carry`), and a relay's output carries its input's on (`_flow_carry`). A handle stored into any other flow or resource object: never released (end of test), as `permanent`, with a `ClaimEscapeWarning` (F7.4d) |
 
 be-bc already knows flow-object consumers and resource lockers at run time
 (the activation machinery), so release is an event hook there, not new

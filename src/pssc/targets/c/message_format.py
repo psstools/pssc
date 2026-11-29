@@ -1,7 +1,8 @@
 """`message(verbosity, fmt, args...)` for C and C++ (LRM 21.1.1).
 
 A PSS format is not a printf format. `%d` prints a value at its PSS width
-(an unsigned one converted to signed, rule c), `%b` exists, and `%n` prints a
+(an unsigned one converted to a signed type wide enough to keep it, rule c,
+so it prints non-negative), `%b` exists, and `%n` prints a
 bool as `true`/`false` and an enum as its item name -- where printf's `%n`
 STORES the character count through a pointer argument, so passing the format
 through wrote to the address an enum's value happened to be.
@@ -24,6 +25,9 @@ from ..py.pss_format import check_args
 __all__ = ["CFormat", "CppFormat", "lower_format"]
 
 _FLAG_BITS = {"-": 1, "+": 2, " ": 4, "#": 8, "0": 16}
+#: not a printf flag: the seam's PSSC_FMT_UNSIGNED / pssc::FMT_UNSIGNED, set
+#: for `%d` of an unsigned value so that it prints non-negative (21.1.1 c)
+FMT_UNSIGNED = 32
 
 
 def _flag_bits(flags: str) -> int:
@@ -114,8 +118,10 @@ def lower_format(name: str, fmt: str, vals, types, render, spell,
             # A bool converts to 1 or 0 (7.12 b) and an enum is a 32-bit
             # value, as `_pss_fmt` reads them.
             width = 32 if t.kind in ("bool", "enum") else t.width
+            bits = _flag_bits(flags)
+            if conv == "d" and t.kind == "int" and not t.signed:
+                bits |= FMT_UNSIGNED
             out.append("%s")
-            args.append(spell.int_field(x, width, conv, _flag_bits(flags),
-                                        fwidth, prec))
+            args.append(spell.int_field(x, width, conv, bits, fwidth, prec))
     out.append(fmt[pos:])
     return [literal("".join(out))] + args

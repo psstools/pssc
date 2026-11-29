@@ -162,7 +162,6 @@ component pss_top : p::base_c {
     ("action A { rand int k; exec body { } }", "rand attributes"),
     ("action A { exec pre_solve { int t = 0; } exec body { } }",
      "exec pre_solve"),
-    ("action A { activity { } }", "has an activity"),
 ])
 def test_what_a_base_declares_refuses_the_entry(tmp_path, base, msg):
     text = f"""
@@ -176,6 +175,23 @@ component pss_top {{
         _compile(tmp_path, text, ["pss_top::A1"])
     assert msg in str(ei.value)
     assert "a base of 'pss_top::A1'" in str(ei.value)
+
+
+def test_a_base_activity_is_inherited_and_refuses_the_body(tmp_path):
+    """A1 inherits A's activity (LRM 17.1), so it is a compound action, and
+    its `exec body` is refused by the front end (LRM 9.2.1 a), before any
+    target sees it."""
+    text = """
+import std_pkg::*;
+component pss_top {
+  action A { activity { } }
+  action A1 : A { exec body { message(NONE, "A1"); } }
+}
+"""
+    with pytest.raises(Exception) as ei:
+        _compile(tmp_path, text, ["pss_top::A1"])
+    errs = " ".join(str(e) for e in getattr(ei.value, "errors", ())) + str(ei.value)
+    assert "compound action" in errs and "9.2.1" in errs, errs
 
 
 def test_a_base_reading_its_attribute_is_refused(tmp_path):

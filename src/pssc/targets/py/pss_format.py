@@ -16,9 +16,11 @@ A value is rendered at its DECLARED type, carried beside it as a small tuple:
     ("e", ((name, value), ...)) an enum
     ("f",)                     a float32/float64
 
-* `%d` prints the value as signed at its width. Rule c) says an unsigned value
-  "is converted to signed type before being formatted"; this takes it at the
-  value's own width, as the bc backend does.
+* `%d` prints a signed value as signed at its width. Rule c) says an unsigned
+  value "is converted to signed type before being formatted" but gives no
+  width; as SystemVerilog's `%d` does (and the bc backend), it converts to a
+  signed type wide enough to keep the value, so it prints non-negative (a
+  `bit[3]` holding 7 prints `7`).
 * `%u %x %X %o %b %B` print it as unsigned at its width.
 * `%n` prints a bool as `true`/`false` and an enum as its item name; an
   integer conversion prints a bool as 1 or 0 (7.12 b).
@@ -72,10 +74,12 @@ def _pss_pad(width, flags, s):
     return s.ljust(width) if "-" in flags else s.rjust(width)
 
 
-def _pss_int(spec, value, width):
+def _pss_int(spec, value, width, signed=True):
     _, _, flags, fwidth, prec, conv = spec
     value &= (1 << width) - 1
-    if conv == "d" and value >> (width - 1):
+    # An unsigned value converts to a signed type wide enough to keep it
+    # (21.1.1 c), so %d reads only a signed one as negative.
+    if conv == "d" and signed and value >> (width - 1):
         value -= 1 << width
     neg = value < 0
     mag = -value if neg else value
@@ -130,7 +134,7 @@ def _pss_fmt(fmt, *args):
         elif conv in "efgEG":
             out.append(_pss_float(spec, value))
         elif ty[0] == "i":
-            out.append(_pss_int(spec, value, ty[1]))
+            out.append(_pss_int(spec, value, ty[1], ty[2]))
         elif ty[0] == "b":
             # A bool converts to 1 or 0 (7.12 b), not to a one-bit value
             # that %d would read as -1.

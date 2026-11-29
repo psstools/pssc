@@ -937,7 +937,7 @@ is presumed covered.
 | LIB-MSG.4 | conversions | 21.1.1 | `%d %u %x %X %o %b %B %f %e %E %g %G %n %s %p %%` | `%x` of a negative int prints at its self-determined width | T S |
 | LIB-MSG.5 | flags/width/precision | 21.1.1 | `- + space # 0`, width, `.prec` | `%.0d` of 0 prints nothing; `%.` = precision 0; `%5.2s` truncates | T S |
 | LIB-MSG.6 | errors | 21.1.1 a-c | bad `%`, specifier/argument count mismatch, type mismatch | unsigned formats for float are Neg | T S |
-| LIB-MSG.7 | implicit conversions | 21.1.1 c | `%d` on unsigned → signed; `%f` on int; `%d` on float → int | `%d` of `bit[32] 0xFFFFFFFF` prints -1 | T S |
+| LIB-MSG.7 | implicit conversions | 21.1.1 c | `%d` on unsigned → signed (wide enough to keep the value, as SV's `%d`); `%f` on int; `%d` on float → int | `%d` of `bit[32] 0xFFFFFFFF` prints 4294967295 | T S |
 | LIB-MSG.8 | `%n` | 21.1.1 | enum item name / bool name | | T S |
 | LIB-MSG.9 | varargs self-determined | T23, Ex 42 | argument expressions evaluated at own width | | T S |
 
@@ -1146,7 +1146,7 @@ constructs combined and the LRM basis. A single test may cover several.
 | IP-64 | static function shadowed in a derived component with a different signature; base-qualified call is not polymorphic | FN-VIRT, FN-CALL | 20.2 |
 | IP-65 | const aggregate param forwarded to a nested call: legal to a const formal, Neg to a non-const one | FN-PARAM, DT-CONST | 20.2.3 |
 | IP-66 | default parameter values interacting with expected type: an enum-item default, a struct `{}` default (`mem_access_desc_s = {}`) | FN-PARAM, EX-LIT, DT-ENUM | 20.2.4, 21.13.9 |
-| IP-67 | varargs formatting of mixed widths/signedness: `%d` of `bit[32] 0xFFFFFFFF` (-1), `%x` of `int -1`, `%u` of a negative `int[8]` | LIB-MSG, EX-WIDTH | 21.1.1 c, T23 |
+| IP-67 | varargs formatting of mixed widths/signedness: `%d` of `bit[32] 0xFFFFFFFF` (4294967295), `%x` of `int -1`, `%u` of a negative `int[8]` | LIB-MSG, EX-WIDTH | 21.1.1 c, T23 |
 | IP-68 | `message` with a side-effecting call argument inside a loop: count not guaranteed under verbosity filtering | LIB-MSG, FN-CALL | 21.1.3 |
 | IP-69 | chained string methods in a condition and `split` + `foreach` + `join` round trip | DT-STR, EX-METH, ST-FOREACH | 7.6.3 |
 | IP-70 | sub-string with loop-index bounds reaching `size()-1` exactly, and one past it (error) | EX-SUBSTR, ST-REPEAT | 8.6.3 |

@@ -31,7 +31,7 @@ The ranking is a proposal.
 | [SV-5](#sv-5-a-discarded-register-read-does-not-compile) | ~~P1~~ | ~~A discarded register read does not compile~~ Fixed | SV | Invalid, unreported |
 | [C-1](#c-1-inheritance-is-flattened-private-copies-are-public-api) | P1 | Inheritance is flattened; private copies are public API | C | Wrong shape |
 | [X-1](#x-1-bit-slices-are-rejected-everywhere-with-an-internal-message) | P1 | Bit slices are rejected everywhere, with an internal message | all | Refused |
-| [X-2](#x-2-d-prints-an-unsigned-value-as-signed-at-its-own-width) | P1 | `%d` prints an unsigned value as signed at its own width | Python (and bc) | Silent-wrong |
+| [X-2](#x-2-d-prints-an-unsigned-value-as-signed-at-its-own-width) | ~~P1~~ | ~~`%d` prints an unsigned value as signed at its own width~~ Fixed: value-preserving, as SV's `%d` | Python (and bc) | Silent-wrong |
 | [FE-1](#fe-1-hex-literals-are-typed-as-signed-int-re-verify) | P1 | Hex literals are typed as signed `int` (re-verify) | front end | Silent-wrong |
 | [C-2](#c-2-op-model-c-cannot-call-a-sub-components-operation) | P1 | op-model-c cannot call a sub-component's operation | C | Refused |
 | [CPP-2](#cpp-2-a-function-shadowed-with-another-signature-fails--werror) | P1 | A function shadowed with another signature fails `-Werror` | C++ | Invalid, unreported |
@@ -194,6 +194,12 @@ The ranking is a proposal.
 - **Fix:** decide which reading is correct. If it's the value-preserving one:
   - change `_pss_fmt` and bc together;
   - add a corpus test that settles it.
+- **Fixed:** the value-preserving reading, as SystemVerilog's `%d`: an unsigned
+  value converts to a signed type wide enough to keep it (`bit[3]` 7 prints
+  `7`, `bit[8]` 200 prints `200`); a signed value is unchanged. Changed
+  together in bc (`interp/fmt.py`), rt-eng (`zbc_fmt.c`), `_pss_fmt`, the C/C++
+  seam (`PSSC_FMT_UNSIGNED`) and SV (no `$signed` on an unsigned argument).
+  Pinned by `tests/unit/test_fmt_d_unsigned.py`.
 
 ### FE-1: Hex literals are typed as signed `int` (re-verify)
 
