@@ -33,6 +33,10 @@ class CProgSeqTarget(OpModelTarget):
     #: float32/float64 are C `float`/`double` (F6.6).
     floats = True
 
+    #: `exec init_down`/`init_up` run in `_init`, after the constructor
+    #: (`_pss_initblk`, the py target's `_pss_init` pass).
+    supports_init_blocks = True
+
     # This backend emits plain C functions. It generates no coroutine runtime
     # and no scheduler -- that is what the `c-host` / `c-embedded` targets are
     # for -- so there is no way for a caller here to suspend until another

@@ -33,7 +33,8 @@ from ..enum_names import item_of
 from ..progseq_model import (
     func_kind, FuncKind, field_is_reg_group, _dt_name, CompKind,
     sub_components, channel_fields, array_base_stride, scalar_offset,
-    enum_first_item, field_is_array,
+    enum_first_item, field_is_array, struct_base, exec_kind,
+    INIT_EXEC_KINDS,
 )
 from .lower_reg_model import (accessor_base, c_struct_name, _prim_bits,
                              map_type_name)
@@ -558,6 +559,40 @@ def _ctor(comp, ctor_names=None):
     return None
 
 
+def _init_blocks(comp, kind: str) -> list:
+    """The component's `exec <kind>` blocks in source order (`OpModel.
+    init_blocks`; a base's copies for `super;` are not run on their own)."""
+    from ..comp_inherit import SUPER_BLOCK
+    return [fn for fn in (getattr(comp, "functions", None) or [])
+            if exec_kind(fn) == kind
+            and SUPER_BLOCK not in (getattr(fn, "metadata", None) or {})]
+
+
+def _init_block_fns(comp) -> list:
+    """Every `exec init_down`/`init_up` block the init pass defines: the
+    component's own and the base copies `super;` calls (`SUPER_BLOCK`)."""
+    return [fn for fn in (getattr(comp, "functions", None) or [])
+            if exec_kind(fn) in INIT_EXEC_KINDS]
+
+
+def _init_block_sym(comp, fn, prefix, style) -> str:
+    """The C function of one init block. A base copy goes by its own name,
+    which `super;` spells (`CBodyEmitter.stmt_super`); a component's own
+    blocks may share a name, so they go by their place in the component."""
+    from ..comp_inherit import SUPER_BLOCK
+    if SUPER_BLOCK in (getattr(fn, "metadata", None) or {}):
+        return style.symbol(prefix, mangle(fn.name))
+    i = next(i for i, f in enumerate(comp.functions) if f is fn)
+    return style.symbol(prefix, f"pss_{exec_kind(fn)}_{i}")
+
+
+def _initializes(comp) -> bool:
+    """Does anything under ``comp``, itself included, declare an
+    `exec init_down`/`init_up` (`OpModel.initializes`)?"""
+    return (any(_init_blocks(comp, k) for k in INIT_EXEC_KINDS)
+            or any(_initializes(s.dtype) for s in sub_components(comp)))
+
+
 def _reg_group_fields(comp) -> Set[str]:
     return {f.name for f in comp.fields if field_is_reg_group(f)}
 
@@ -979,6 +1014,11 @@ def lower_handles(model, prefixes, link_style: str = "vtable",
 
 # --- signatures ------------------------------------------------------------
 
+def _params(fn) -> list:
+    """*fn*'s parameters; none for an `exec` block, which has no list."""
+    return getattr(getattr(fn, "args", None), "args", None) or []
+
+
 def by_handle_params(fn) -> Set[str]:
     """The parameters of *fn* passed BY HANDLE: every struct parameter not
     declared `const` (LRM 20.3.2; user ruling). The callee's writes are the
@@ -986,7 +1026,7 @@ def by_handle_params(fn) -> Set[str]:
     passed by value, which lets a caller pass any value, a call's included.
     """
     const = set((getattr(fn, "metadata", None) or {}).get("const_params", ()))
-    return {a.arg for a in fn.args.args
+    return {a.arg for a in _params(fn)
             if _dt_name(a.annotation) == "DataTypeStruct"
             and a.arg not in const}
 
@@ -997,7 +1037,7 @@ def const_ptr_params(fn) -> Set[str]:
     promise (LRM 20.2.3). A caller with no variable to point at passes a
     compound literal (see `CBodyEmitter._c_args`)."""
     const = set((getattr(fn, "metadata", None) or {}).get("const_params", ()))
-    return {a.arg for a in fn.args.args
+    return {a.arg for a in _params(fn)
             if _dt_name(a.annotation) == "DataTypeStruct" and a.arg in const}
 
 
@@ -1014,7 +1054,7 @@ def c_param_type(fn, a) -> str:
 
 def _op_params(fn) -> str:
     parts = []
-    for a in fn.args.args:
+    for a in _params(fn):
         t = c_param_type(fn, a)
         parts.append(f"{t}{'' if t.endswith('*') else ' '}{mangle(a.arg)}")
     return (", " + ", ".join(parts)) if parts else ""
@@ -1046,7 +1086,7 @@ def op_signature_parts(fn, ctx: "OpCtx",
     params: List[Tuple[str, str]] = []
     if handle is not None:
         params.append((f"{style.type_name(ctx.type_name)} *", handle))
-    for a in fn.args.args:
+    for a in _params(fn):
         params.append((c_param_type(fn, a), mangle(a.arg)))
     return ret, style.symbol(ctx.prefix, mangle(fn.name)), params
 
@@ -1221,6 +1261,7 @@ C_BUILTINS = frozenset({
     "message", "print", "error", "fatal",
     "make_handle_from_handle", "addr_value", "executor",
     "read_struct", "write_struct",
+    "add_region", "add_nonallocatable_region",
 }) | frozenset(_MEM_PRIMS)
 
 #: The float library (21.5.2): each is the <math.h> function of its name.
@@ -1724,7 +1765,7 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
         #: reads it as `(*v)`.
         handle = by_handle_params(fn) | const_ptr_params(fn)
         self.arg_rename = {a.arg: (f"(*{mangle(a.arg)})" if a.arg in handle
-                                   else mangle(a.arg)) for a in fn.args.args}
+                                   else mangle(a.arg)) for a in _params(fn)}
         self.arg_names = set(self.arg_rename)
         self.reg_fields = _reg_group_fields(comp)
         self.reg_groups = {f.name: f.datatype for f in getattr(comp, "fields", [])
@@ -2929,6 +2970,8 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
             return self._mem_call(name, args)
         if name in ("read_struct", "write_struct"):
             return self._struct_mem_call(name, args, call)
+        if name in ("add_region", "add_nonallocatable_region"):
+            return self._add_region(name, args)
         if name in ("message", "print"):
             return self._message_call(name, args)
         if name in ("error", "fatal"):
@@ -3018,6 +3061,37 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
         if direction == "read":
             return self.mem.read(width, self.h, addr)
         return self.mem.write(width, self.h, addr, value)
+
+    def _add_region(self, name: str, args) -> str:
+        """`space.add_region(r)` -> `(r).addr`, for a transparent region.
+
+        As op-model-py has it: the handle to a region's start (21.10.1.2) is
+        an address here, and a TRANSPARENT region states its start in `addr`
+        (21.10.3.3). The address space is the solver's allocator, which a C
+        model does not have, so nothing else is recorded and the space is an
+        empty struct. Any other region is refused: its address is the PSS
+        tool's choice, and there is no tool here to make it.
+        """
+        if len(args) != 1:
+            raise ValueError(f"'{name}' takes one region, got {len(args)}")
+        t = self.types.type_of(args[0])
+        dt = t.dtype if t is not None and t.kind == "struct" else None
+        tm = self.types._tm
+        chain = []
+        while dt is not None:
+            chain.append((getattr(dt, "name", "") or "").split("::")[-1])
+            # A specialization (`transparent_addr_region_s<>`) by its template.
+            chain.append((getattr(dt, "template", "") or "").split("::")[-1])
+            dt = struct_base(dt, tm)
+        if "transparent_addr_region_s" not in chain:
+            raise Refusal(
+                f"'{name}' of a region whose address is not stated"
+                f" ({chain[0] if chain else 'an untyped value'}): where such "
+                f"a region goes is the PSS tool's choice, and an operation "
+                f"model has no tool to make it. Use a "
+                f"`transparent_addr_region_s` and set its `addr` (LRM "
+                f"21.10.3.3).")
+        return f"({self.expr(args[0])}).addr"
 
     def _struct_mem_call(self, name: str, args, call) -> str:
         """`_struct_mem_parts` as one comma expression, for a call that is
@@ -3667,6 +3741,29 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
         """The arm's labels, rendered; none for `default` (`match_values`)."""
         return [self.expr(v) for v in match_values(pattern)]
 
+    def stmt_super(self, s, ind: int) -> List[str]:
+        """`super;` in an `exec init_down`/`init_up` block.
+
+        The flattened view (`comp_inherit`) resolved it to private copies of
+        the base's blocks of this kind, named in `metadata["super"]`; each is
+        a function of this component's init pass (`_init_block_sym`). None
+        when the base declares none, and the statement does nothing.
+        """
+        pad = self.pad(ind)
+        md = getattr(self.fn, "metadata", None) or {}
+        kind = exec_kind(self.fn)
+        if kind not in INIT_EXEC_KINDS or "super" not in md:
+            raise Refusal(f"`super;` in '{getattr(self.fn, 'name', '?')}' "
+                          f"is not lowered to C: only an `exec init_down`/"
+                          f"`init_up` block runs its base's")
+        names = md["super"] or []
+        if isinstance(names, str):
+            names = [names]
+        if not names:
+            return [f"{pad}/* super: no base declares an exec {kind} */"]
+        return [f"{pad}{self.style.symbol(self.prefix, mangle(n))}({self.h});"
+                for n in names]
+
     def stmt_yield(self, s, ind: int) -> List[str]:
         """`yield` -- the polling wait primitive.
 
@@ -4068,11 +4165,80 @@ def _lifecycle_impl(node, prefixes, link_style: str, qual: str,
         lines += body
         lines.append("}")
 
+    # THE INIT PASS (`_pss_initblk`): this component's `exec init_down`,
+    # then each sub-component's pass, then its `exec init_up` -- the order
+    # LRM 20.1.2 requires, depth first, as op-model-py's `_pss_init`. Run by
+    # `_init` after the constructor, once the whole tree exists: a parent's
+    # init_down writes into its children. Solve context, like the
+    # constructor, so the constructor's emitter renders the blocks and
+    # `regs.set_handle(h)` sets the group's base.
+    from ..comp_inherit import SUPER_BLOCK
+    initblk = sym(prefix, "pss_initblk")
+    if _initializes(comp):
+        ctor_cls = ctor_emitter_cls(emitter_cls or CBodyEmitter)
+        # Each block is a function of its own: `return;` ends that block
+        # only (20.7.5), and `super;` calls a base's copy by name -- declared
+        # first, since a copy may call one defined after it.
+        blocks = _init_block_fns(comp)
+        if any(SUPER_BLOCK in (getattr(fn, "metadata", None) or {})
+               for fn in blocks):
+            for fn in blocks:
+                lines.append(f"{helper}void "
+                             f"{_init_block_sym(comp, fn, prefix, style)}"
+                             f"({prefix_t} *{HANDLE});")
+        for fn in blocks:
+            be = ctor_cls(fn, comp, prefix, reg_style=reg_style,
+                          handle=HANDLE, prefixes=prefixes,
+                          link_style=link_style, style=style,
+                          ctor_names=ctor_names, reg_map=reg_map, **be_kw)
+            be.op_ctx = OpCtx(comp=comp, prefix=prefix, qual=helper,
+                              emitter_cls=ctor_cls,
+                              be_kw={"style": style},
+                              type_name=prefixes.type_name(comp), api=api)
+            be.line_directives = getattr(api, "line_directives", False)
+            fbody = be.function_local_lines(1) + be.stmts(fn.body, 1)
+            code = [ln for ln in fbody
+                    if not ln.lstrip().startswith(("/*", "*", "//"))]
+            if not any(re.search(rf"\b{HANDLE}\b", ln) for ln in code):
+                fbody.insert(0, f"    (void){HANDLE};")
+            lines.append(f"/* exec {exec_kind(fn)} */")
+            lines.append(f"{helper}void "
+                         f"{_init_block_sym(comp, fn, prefix, style)}"
+                         f"({prefix_t} *{HANDLE}) {{")
+            lines += fbody
+            lines.append("}")
+        body = []
+        for kind in INIT_EXEC_KINDS:
+            if kind == "init_up":
+                for sub in sub_components(comp):
+                    if not _initializes(sub.dtype):
+                        continue
+                    sub_blk = sym(prefixes[sub.dtype], "pss_initblk")
+                    if sub.size is not None:
+                        body.append(
+                            f"    for (unsigned i = 0; i < {sub.size}u; i++) "
+                            f"{sub_blk}(&{HANDLE}->{mangle(sub.name)}[i]);")
+                    else:
+                        body.append(
+                            f"    {sub_blk}(&{HANDLE}->{mangle(sub.name)});")
+            for fn in _init_blocks(comp, kind):
+                body.append(f"    {_init_block_sym(comp, fn, prefix, style)}"
+                            f"({HANDLE});")
+        code = [ln for ln in body
+                if not ln.lstrip().startswith(("/*", "*", "//"))]
+        if not any(re.search(rf"\b{HANDLE}\b", ln) for ln in code):
+            body.insert(0, f"    (void){HANDLE};")
+        lines.append(f"{helper}void {initblk}({prefix_t} *{HANDLE}) {{")
+        lines += body
+        lines.append("}")
+
     lines.append(f"{qual}void {sym(prefix, 'init')}({prefix_t} *{HANDLE}{sig_params}) {{")
     lines.append(f"    {construct}({HANDLE}{', ' + BUS if bus_p else ''});")
     if ctor is not None:
         args = "".join(f", {mangle(a.arg)}" for a in ctor.args.args)
         lines.append(f"    {ctor_fn}({HANDLE}{args});")
+    if _initializes(comp):
+        lines.append(f"    {initblk}({HANDLE});")
     lines.append("}")
 
     # `_create`/`_destroy` are the ONLY things in a generated image that call an

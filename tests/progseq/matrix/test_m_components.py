@@ -14,10 +14,9 @@ W66 = ("W66: `in` over a component array compares the components by value: "
 W60 = ("W60: solve-ness is classified by short name across the model, so a "
        "target function sharing a solve function's name is refused")
 
-#: C and C++ do not lower init blocks yet (P6).
-INIT_NOT_LOWERED = {t: Refused([r"`exec init_down` is not lowered by "
-                                r"'op-model-c(pp)?' yet"])
-                    for t in ("c", "cpp")}
+#: C++ does not lower init blocks yet (P6); C does (P4 W3).
+INIT_NOT_LOWERED = {"cpp": Refused([r"`exec init_down` is not lowered by "
+                                    r"'op-model-cpp' yet"])}
 
 
 def apertures(*, parent_binds=True, private=False, exports=False):
@@ -277,7 +276,6 @@ component pss_top {
                 "ST-FOREACH.9")),
 
     # The same in `init_down`, as Example 347 configures cores (IP-89).
-    # C and C++ do not lower init blocks yet (P6).
     "foreach over a component array in init_down": Case("""
 component sub_c { int id; }
 component pss_top {""" + ONE + """
@@ -287,9 +285,7 @@ component pss_top {""" + ONE + """
     message(LOW, "%d %d %d", s[0].id, s[1].id, s[2].id);
   }
 }""", ["1 11 21"],
-        refused={t: Refused([r"`exec init_down` is not lowered by "
-                             r"'op-model-c(pp)?' yet"])
-                 for t in ("c", "cpp")},
+        refused=INIT_NOT_LOWERED,
         covers=("ST-FOREACH", "EX-REF", "EXEC-KIND", "IP-89", "ST-FOREACH.9",
                 "ST-ASSIGN.2")),
 
@@ -309,9 +305,7 @@ component pss_top {""" + ONE + """
   exec init_up { s.u = s.u * 10 + 6; }
   target function void run() { message(LOW, "%d %d", s.d, s.u); }
 }""", ["12 56"],
-        refused={t: Refused([r"`exec init_down` is not lowered by "
-                             r"'op-model-c(pp)?' yet"])
-                 for t in ("c", "cpp")},
+        refused=INIT_NOT_LOWERED,
         covers=("EXEC-KIND", "EX-REF", "IP-88", "EXEC-KIND.1")),
 
     # A solve function reached from target context through an unqualified
@@ -542,6 +536,8 @@ component pss_top {""" + ONE + """
   target function void run() { message(LOW, "run"); }
 }""", ["dd0", "bd1", "bd2", "md", "dd", "mu", "bu", "run"],
         refused=INIT_NOT_LOWERED,
+        xfail={"pyvm": "be-bc lowers no `super;` (StmtSuper): 'unsupported "
+                       "statement StmtSuper in bc procedural code'"},
         covers=("ST-SUPER.1", "ST-SUPER.3", "ST-SUPER.4", "ST-SUPER.7",
                 "ST-RET.3", "EXEC-KIND.7")),
 

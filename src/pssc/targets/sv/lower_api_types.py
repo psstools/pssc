@@ -84,8 +84,11 @@ def collect_api_types(components, reg_value_structs=(),
                                                 FuncKind.EXPORT_SOLVE,
                                                 FuncKind.CONSTRUCTOR,
                                                 FuncKind.IMPORT_TASK,
-                                                FuncKind.IMPORT_SOLVE):
+                                                FuncKind.IMPORT_SOLVE,
+                                                FuncKind.EXEC):
                 continue
+            # An exec block (`exec init_up`) has no signature, but its locals
+            # are declared in the generated code like any other body's.
             visit(fn.returns)
             for a in (fn.args.args if fn.args else []):
                 visit(a.annotation)

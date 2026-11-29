@@ -157,8 +157,8 @@ component pss_top {""" + ONE + """
                  for t in ("c", "cpp", "py")},
         covers=("LIB-RAND", "LIB-RAND.2", "LIB-RAND.3")),
 
-    # `exec init_down`/`init_up` (20.1.2): Python and SV run them; C and C++
-    # do not lower init blocks yet (P6).
+    # `exec init_down`/`init_up` (20.1.2): Python, SV and C run them; C++
+    # does not lower init blocks yet (P6).
     "init blocks": Case("""
 component sub_c { int v; exec init_up { v = 5; } }
 component pss_top {""" + ONE + """
@@ -168,9 +168,8 @@ component pss_top {""" + ONE + """
   exec init_up { v = v + s.v; }
   target function void run() { a.STS.write_val(v); }
 }""", ["write 32 0x1004 0x8"],
-        refused={t: Refused([r"`exec init_down` is not lowered by "
-                             r"'op-model-c(pp)?' yet"])
-                 for t in ("c", "cpp")},
+        refused={"cpp": Refused([r"`exec init_down` is not lowered by "
+                                 r"'op-model-cpp' yet"])},
         covers=("EXEC-KIND",)),
 
     # --- P4: interaction patterns waiting on a ruling ---------------------------------

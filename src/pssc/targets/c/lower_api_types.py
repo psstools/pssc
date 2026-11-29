@@ -96,8 +96,14 @@ def emit_struct(struct_dtype) -> str:
     union = emit_packed_union(struct_dtype, name)
     if union is not None:
         return union
+    from ..unsupported_types import _is_core
+    core = _is_core(struct_dtype)
     lines = [f"typedef struct {{"]
     for f in struct_dtype.fields:
+        if core and _dt_name(f.datatype) == "DataTypeString":
+            # A core region's `tag` (`addr_region_base_s`): C has no string
+            # (R3), and a body that writes one is refused before this.
+            continue
         if _dt_name(f.datatype) == "DataTypeArray":
             # An array member: its bounds after its name (E7). A struct is
             # assigned whole in C, embedded arrays included -- the value

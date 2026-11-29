@@ -446,6 +446,11 @@ register_extension("op-model-c", [
         # the accesses (docs/design/write-struct-plan.md).
         _e("read_struct",  Disposition.MEM, TARGET_ONLY, "21.12"),
         _e("write_struct", Disposition.MEM, TARGET_ONLY, "21.12"),
+        # Renderable for a TRANSPARENT region, as in op-model-py: its handle
+        # is its `addr` (21.10.3.3). Solve-only, so in an `exec init_*` or a
+        # constructor; any other region is refused where it is lowered.
+        _e("add_region",                Disposition.ADDR, SOLVE_ONLY, "21.10"),
+        _e("add_nonallocatable_region", Disposition.ADDR, SOLVE_ONLY, "21.10"),
     # The float library: <math.h>, and the bit functions on the binary64
     # pattern (lower_progseq.py `_float_lib_call`).
     ] + [_e(n, Disposition.UTILITY, BOTH, "21.5.2") for n in _MATH] + [
