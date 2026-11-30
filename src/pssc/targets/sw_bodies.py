@@ -156,13 +156,13 @@ def _comp_instances(type_m) -> Dict[str, int]:
     return count
 
 
-def lift_bodies(ctx):
+def lift_bodies(ctx, extra=()):
     """Return a shallow copy of ``ctx`` (an ``AstToIrContext``) whose context
     components carry ``<A>__body`` for every traversed action with an exec
     body, and whose ``type_map`` has the ``<A>__f_s`` structs. ``ctx`` itself
-    is not changed."""
+    is not changed. ``extra``: more action keys to lift (an atomic root)."""
     type_m = ctx.type_map
-    traversed = traversed_actions(type_m)
+    traversed = traversed_actions(type_m) | set(extra)
     counts: Optional[Dict[str, int]] = None
     new_tm = dict(type_m)
     added: Dict[str, list] = {}
