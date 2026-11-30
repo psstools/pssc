@@ -9,9 +9,8 @@ producer of such a buffer works like an explicit one.
 Each case pins a later claim to the earlier one's address
 (``a2.c.addr == <earlier>``): it solves only once the earlier allocation is
 released, so a case that must keep the allocation live FAILs (unsat), and
-one that must have released it PASSes. (Not covered: an explicit ``bind``
-of a handle the producer sets in its body: the bind equates every leaf at
-solve time, before the body runs.) Calibration: under the fault
+one that must have released it PASSes. An explicit ``bind`` hands over
+the producer's object, including a handle its body sets. Calibration: under the fault
 ``short-claim`` (released when its claimer ends), the "kept" cases pass.
 """
 from __future__ import annotations
@@ -90,8 +89,6 @@ CASES = {
     Prod p; Relay r; UseH2 u; A a2;
     activity { p; r; u; a2; }
     constraint a2.c.addr == p.c.addr;""", False),
-    # (an explicit bind of a handle its producer sets in a body does not
-    # solve: the bind equates every leaf at solve time; not covered)
     "bound_claim_kept_to_use": ("""
     Fill f; A a2; UseM u;
     activity { f; a2; u; bind f.o u.i; }
@@ -100,6 +97,16 @@ CASES = {
     Fill f; UseM u; A a2;
     activity { f; u; a2; bind f.o u.i; }
     constraint a2.c.addr == f.o.mem.addr;""", False),
+    # an explicit bind hands over the producer's object, with the handle
+    # its body set (P1.6a)
+    "bound_handle_kept_to_use": ("""
+    Prod p; A a2; UseH u;
+    activity { p; a2; u; bind p.o u.i; }
+    constraint a2.c.addr == p.c.addr;""", True),
+    "bound_handle_released_after_use": ("""
+    Prod p; UseH u; A a2;
+    activity { p; u; a2; bind p.o u.i; }
+    constraint a2.c.addr == p.c.addr;""", False),
 }
 
 
