@@ -292,7 +292,8 @@ coverage of the same run.
 The engine writes each sample to the run's trace as a ``cov`` record, so a
 simulation's coverage is the same as a standalone run's with the same
 seed. To get it, record the traces in the simulator (``+pssvm.trace=DIR``
-on the Python engine, ``+pssvm.tb.opts=trace=<file>`` on the C engine), bin
+on the Python engine, a trace per test and per action run by ``traverse``
+or a typed action call; ``+pssvm.tb.opts=trace=<file>`` on the C engine), bin
 them with ``pssc cov from-trace --image``, and merge with the standalone
 runs:
 

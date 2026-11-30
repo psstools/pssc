@@ -559,7 +559,9 @@ package pssvm_pkg;
 
     // Traverse exported action `action` with field overrides, in the
     // root's context. A bad override is refused before anything runs;
-    // either way a failure reaches the listeners.
+    // either way a failure reaches the listeners. With `+pssvm.trace=DIR`
+    // the run writes a trace, `DIR/<action>.<n>.ndjson` (`pssc cov
+    // from-trace`).
     pure virtual task traverse(string action, pssvm_overrides_t ov = '{});
 
     // ---- outcomes ----------------------------------------------------------
@@ -730,7 +732,7 @@ package pssvm_pkg;
           return;
         end
       end
-      ctxt.call_obj(obj, q, none, ret, ok);
+      call_traced(obj, q, none, ret, ok);
       set_status(ok, ok ? "" : ctxt.last_error);
       void'(eng.release_obj(obj));
     endtask
@@ -899,9 +901,31 @@ package pssvm_pkg;
         refuse(qname, "", eng.error(0));
         return;
       end
-      ctxt.call_obj(obj, qname, args, ret, ok);
+      call_traced(obj, qname, args, ret, ok);
       set_status(ok, ok ? "" : ctxt.last_error);
       void'(eng.release_obj(obj));
+    endtask
+
+    // Run action object `obj`; with `+pssvm.trace=DIR`, into a trace of its
+    // own, `DIR/<qname>.<n>.ndjson` (`PSSVM-TRACE: file`), n counting the
+    // runs traced. A run that starts while another is traced is in that
+    // trace: the engine records one at a time.
+    protected int n_traced;
+    protected int tracing;
+    protected task call_traced(int obj, string qname, longint unsigned args[$],
+                               output longint unsigned ret, output bit ok);
+      string dir, f = "";
+      if (tracing == 0 && option("trace", dir) && dir != "") begin
+        f = eng.trace(dir, $sformatf("%s.%0d", qname, ++n_traced));
+        if (f == "") $display("PSSVM-TRACE: failed %s", eng.error(0));
+        else $display("PSSVM-TRACE: %s", f);
+      end
+      if (f != "") tracing++;
+      ctxt.call_obj(obj, qname, args, ret, ok);
+      if (f != "") begin
+        tracing--;
+        void'(eng.trace(dir, ""));
+      end
     endtask
 
     // The run context, for a testbench that notifies (`ctxt().notify`).

@@ -55,8 +55,11 @@ Engine options
 ``+pssvm[.<name>].seed_mode=M``    how children's seeds fork: ``keyed`` (default) or
                                    ``stream``
 ``+pssvm[.<name>].verbosity=N``    message verbosity
-``+pssvm[.<name>].trace=DIR``      write each test's or run's events to ``DIR``
-                                   (``pssc trace show``, ``pssc cov from-trace``)
+``+pssvm[.<name>].trace=DIR``      write each test's or run's events to ``DIR``:
+                                   ``<test>.ndjson``, or ``<action>.<n>.ndjson`` for
+                                   the n-th run (``traverse``, a typed action
+                                   call); ``pssc trace show``, ``pssc cov
+                                   from-trace``
 ``+pssvm[.<name>].dbg_signal=1``   where the model is, as waveform signals (module
                                    ``pssvm_dbg``)
 ``+pssvm[.<name>].dbg_start=1``    hold sim time before the first call, for a debugger

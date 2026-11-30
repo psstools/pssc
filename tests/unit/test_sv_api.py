@@ -7,6 +7,7 @@ by-name ``traverse`` with overrides on pyvm, over pyhdl-if, under Verilator.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -289,6 +290,23 @@ def test_verilator_runs_the_generated_api(dma, tmp_path):
     assert ("NOPE 0 no exported action 'nope'; exported: dma_c::par_xfer_a, "
             "dma_c::xfer_a") in out, out
     assert "FATALS 0" in out, out
+    # +pssvm.trace=DIR: each traverse (and each typed call) writes a trace,
+    # named for its action and its count, which `pssc cov from-trace` reads
+    tr = tmp_path / "traces"
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}",
+                        f"+pssvm.trace={tr}"],
+                       cwd=tmp_path, capture_output=True, text=True,
+                       timeout=120, env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "BYNAME 1 MEM2PERIPH 2" in out, out
+    files = sorted(p.name for p in tr.iterdir())
+    assert "dma_c.xfer_a.1.ndjson" in files, (files, out)
+    assert f"PSSVM-TRACE: {tr / 'dma_c.xfer_a.1.ndjson'}" in out, out
+    assert cli.main(["cov", "from-trace", str(tr), "--image", str(dma),
+                     "-o", str(tmp_path / "sim.json")]) == 0
+    rep = json.loads((tmp_path / "sim.json").read_text())
+    assert rep, rep
 
 
 def _hashes(path):
