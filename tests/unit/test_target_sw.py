@@ -1299,7 +1299,7 @@ def test_atomic_root_body_runs_as_component_function(tmp_path):
     p = tmp_path / "m.pss"
     p.write_text(COMPFN_SRC)
     out = tmp_path / "c"
-    res = pssc.compile(str(p), target="c-host", output_dir=str(out),
+    res = pssc.compile(str(p), target="c-host-presolved", output_dir=str(out),
                        root_action="A")
     assert _body_calls((out / "pss_top__a.c").read_text(), "A") >= 1  # sync + task
     run = _link_and_run(out, res.outputs)

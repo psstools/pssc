@@ -589,6 +589,9 @@ def _to_sw_context(core, solve_plan):
             continue
         if _LIFTED and isinstance(dt, ir.DataTypeComponent) and not _is_action(dt):
             continue
+        # An atomic root runs alone: other actions have no solve plan here
+        if _LIFTED_ROOT and _is_action(dt) and name != _LIFTED_ROOT:
+            continue
         if _is_action(dt):
             dt = _synthesize_activity_body(name, dt, lowered, solve_plan)
             dt = _drop_subaction_ref_fields(dt, traversed, lowered, _scope_of(name))
