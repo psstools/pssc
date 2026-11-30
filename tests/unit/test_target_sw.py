@@ -1206,3 +1206,75 @@ def test_template_exec_refusal_names_file_and_line(tmp_path, target):
     errs = ei.value.errors
     assert any(e.startswith(f"{src}:4:")
                and "a target-template exec block" in e for e in errs), errs
+
+
+# --- W4: exec bodies as component functions (sw_bodies) ---------------------
+
+COMPFN_SRC = """
+import std_pkg::*;
+component pss_top {
+    bit[32] total;
+    function bit[32] twice(bit[32] x) {
+        bit[32] y;
+        y = x + x;
+        return y;
+    }
+    action A {
+        rand bit[8] v; constraint { v > 10; v < 20; }
+        exec body {
+            bit[32] r;
+            r = comp.twice(v);
+            message(LOW, "L2a v=%d r=%d", v, r);
+        }
+    }
+    action Top { activity { do A; do A; } }
+}
+"""
+
+
+def _op_model_c(ctx, out):
+    import argparse
+    tgt = targets.get("op-model-c")
+    p = argparse.ArgumentParser()
+    tgt.add_args(p)
+    opts = p.parse_args(["--root", "pss_top", "--chan-wait", "poll",
+                         "--yield", "import"])
+    opts.output_dir = str(out)
+    tgt.run(ctx, opts)
+
+
+def _translate(tmp_path, src):
+    p = tmp_path / "m.pss"
+    p.write_text(src)
+    return pssc.driver.translate(str(p))
+
+
+def test_exec_body_becomes_component_function(tmp_path):
+    from pssc.targets.sw_bodies import lift_bodies
+    ctx = _translate(tmp_path, COMPFN_SRC)
+    _op_model_c(lift_bodies(ctx), tmp_path / "c")
+    c = (tmp_path / "c" / "pss_top.c").read_text()
+    h = (tmp_path / "c" / "pss_top.h").read_text()
+    # the struct of A's fields, passed by handle; comp.twice -> twice; v -> a->v
+    assert "} A__f_s;" in h
+    assert "void pss_top_A__body(pss_top *_self, A__f_s *a)" in c
+    assert "pss_top_twice(_self, a->v)" in c
+    # the source context is untouched
+    assert [f.name for f in ctx.type_map["pss_top"].functions] == ["twice"]
+
+
+def test_exec_body_on_component_with_two_instances_refused(tmp_path):
+    from pssc.diag import Refusal
+    from pssc.targets.sw_bodies import lift_bodies
+    ctx = _translate(tmp_path, """
+component sub_c {
+    action A { rand bit[8] v; exec body { v = v + 1; } }
+}
+component pss_top {
+    sub_c s0, s1;
+    action Top { activity { do sub_c::A; } }
+}
+""")
+    with pytest.raises(Refusal, match="sub_c, which has 2 instances") as ei:
+        lift_bodies(ctx)
+    assert "m.pss:3" in ei.value.located()
