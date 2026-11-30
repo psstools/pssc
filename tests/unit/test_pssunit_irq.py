@@ -141,3 +141,23 @@ def test_raise_irq_returns_the_handler_call(src):
     # not delivered: nothing to return
     s = pv.load([src], root="i_f", irq_handler=None)
     assert s.ctx.raise_irq(1) is None
+
+
+# platform-doubles.rst's example, verbatim
+class Dma(pv.Platform):
+    def __init__(self):
+        super().__init__()
+        self.busy = False
+
+    def kick(self):                     # a user import
+        call = self.ctx.raise_irq(0)
+        if call is not None:
+            self.busy = True
+            call.on_done(lambda call, req: setattr(self, "busy", False))
+
+
+def test_the_documented_double_sees_its_handler_end(src):
+    dma = Dma()
+    s = pv.load([src], root="i_f", platform=dma)
+    assert s.run_test("i_f::t_wait") == (1, 0, 0)
+    assert s.irqs == [0] and dma.busy is False
