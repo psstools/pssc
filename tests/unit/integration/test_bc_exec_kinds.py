@@ -128,8 +128,9 @@ def test_run_end_only():
 
 
 # Target-template exec blocks (LRM 20.5) hold target text, not PSS
-# statements: bc has nothing to run, so the front end refuses each form at
-# its line rather than lowering an empty block.
+# statements: bc has nothing to run, so each form is refused at its line
+# rather than lowered as an empty block -- `exec body` by bc, the rest by
+# the front end.
 _TT_FORMS = {
     "declaration": 'exec declaration C = """int x = {{v}};""";',
     "header": 'exec header C = """/* hdr */""";',
@@ -182,6 +183,18 @@ def test_target_template_exec_is_refused_with_line(form, where):
     except ParseException as e:
         # pssparser rejects a form where LRM 22.1 does not allow it: located.
         assert ":4:" in str(e), e
+        return
+    if form == "body":
+        # Since W9 the front end reads `exec body C`; bc refuses it at its line.
+        assert errors == [], errors
+        with pytest.raises(Exception) as ei:
+            _lower(src)
+        if where == "component":
+            # A component's `exec body` is refused whatever it holds.
+            assert ".pss:4:" in str(ei.value), ei.value
+        else:
+            assert "target-template exec block (C)" in str(ei.value)
+            assert ei.value.loc.line == 4, ei.value.loc
         return
     hit = [e for e in errors if "target-template exec block" in e]
     assert hit, errors

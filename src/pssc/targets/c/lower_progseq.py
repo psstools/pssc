@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses as dc
 import re
+import textwrap
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import zuspec.ir.core as ir
@@ -3477,6 +3478,23 @@ class CBodyEmitter(CIntSemantics, CallDispatch, BodyWalker):
             return [f"{self.pad(ind)}"
                     f"{self.reg_write_from(*parts, self.expr(e.args[0]))};"]
         return [f"{self.pad(ind)}{self.expr(e)};"]
+
+    def stmt_target_code(self, s, ind: int) -> List[str]:
+        """`exec body C = "..."` (LRM 20.5): the text verbatim, each
+        `{{e}}` replaced by `e` rendered as C (W9). The text is dedented and
+        re-indented to the body's level; blank edge lines are dropped."""
+        if str(s.lang).upper() != "C":
+            raise Refusal(f"a target-template exec block in language "
+                          f"'{s.lang}' is not lowered to C", s)
+        text = "".join(p if isinstance(p, str) else self.expr(p)
+                       for p in s.parts)
+        lines = textwrap.dedent(text.expandtabs()).splitlines()
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        pad = self.pad(ind)
+        return [f"{pad}{l}".rstrip() for l in lines]
 
     def stmt_return(self, s, ind: int) -> List[str]:
         pad = self.pad(ind)

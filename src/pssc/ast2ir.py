@@ -1619,6 +1619,9 @@ class AstToIrTranslator:
     _BODY_ELEMENTS = {
         'Field':                      ('_body_field',          _ALL_BODIES),
         'ExecBlock':                  ('_body_exec',           _ALL_BODIES),
+        # `exec body C = """..."""`: one StmtTargetCode, which only a
+        # backend for that language runs (c-gen-plan W9).
+        'ExecTargetTemplateBlock':    ('_body_exec_template',  {'component', 'action'}),
         'ConstraintBlock':            ('_body_constraint',     _ALL_BODIES),
         'GenericConstraintDeclValue': ('_body_generic_value',  _ALL_BODIES),
         'Covergroup':                 ('_body_covergroup',     {'action', 'struct'}),
@@ -1775,6 +1778,14 @@ class AstToIrTranslator:
             return
         name, is_async, _ = entry
         stmts = self._translate_exec_scope(ctx, child)
+        self._add_exec(ctx, child, target_ir, qualified_name, name, is_async,
+                       stmts)
+
+    def _add_exec(self, ctx, child, target_ir, qualified_name, name, is_async,
+                  stmts):
+        """Add *stmts* as the exec block *name* of *target_ir*, after any
+        earlier block of that kind (`_body_exec`)."""
+        kind = self._body_kind(target_ir)
         for fn in target_ir.functions:
             if (fn.metadata or {}).get("exec_kind") == name:
                 # Each block is its own scope, and the IR has no block
@@ -1801,6 +1812,44 @@ class AstToIrTranslator:
                         metadata={"exec_kind": name},
                         annotations=self._annotations(ctx, child),
                         loc=self._loc(child)))
+
+    def _body_exec_template(self, ctx, child, target_ir, qualified_name):
+        """A target-template exec block (LRM 20.5): an exec body whose one
+        statement is the text, its `{{e}}` references lowered to expressions.
+
+        Only `exec body <Lang> = "..."` for now. A `{% if %}` or
+        `{% foreach %}` directive is refused: it needs the values solved
+        before generation (c-gen-plan D3), which nothing does yet.
+        """
+        kind = self._body_kind(target_ir)
+        what = f"a target-template exec block in {kind} '{qualified_name}'"
+        lang = child.getLanguage()
+        if child.getKind() != pss_ast.ExecKind.ExecKind_Body or not lang:
+            ctx.add_error(f"{_ast_where(child)}{what} is not supported yet")
+            return
+        parts = []
+        tmpl = child.getTemplate()
+        if tmpl is None:
+            parts.append(child.getData())
+        else:
+            for elem in tmpl.elems():
+                if isinstance(elem, pss_ast.TemplateText):
+                    parts.append(elem.getText())
+                elif isinstance(elem, pss_ast.TemplateExpr):
+                    expr = self._translate_expression(ctx, elem.getExpr())
+                    if expr is None:
+                        ctx.add_error(f"{_ast_where(elem)}{what}: cannot "
+                                      f"lower this {{{{...}}}} reference")
+                        return
+                    parts.append(expr)
+                else:
+                    ctx.add_error(f"{_ast_where(elem)}{what}: a template "
+                                  f"directive ({type(elem).__name__}) is not "
+                                  f"supported yet")
+                    return
+        stmt = ir.StmtTargetCode(lang=lang, parts=parts, loc=self._loc(child))
+        self._add_exec(ctx, child, target_ir, qualified_name, 'body', True,
+                       [stmt])
 
     @staticmethod
     def _top_locals(stmts) -> set:
