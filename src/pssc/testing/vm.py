@@ -162,10 +162,12 @@ class Ctx:
     def vm(self):
         return self.session.vm
 
-    def raise_irq(self, irq: int = 0) -> None:
+    def raise_irq(self, irq: int = 0):
         """Raise interrupt ``irq``: kept in ``session.irqs``, a ``notify``
         event (``{"irq": irq, "delivered": bool}``), and
-        ``platform.raise_irq(irq)`` if the platform has one.
+        ``platform.raise_irq(irq)`` if the platform has one. Returns the
+        handler call (be-bc ``HostCall``; ``on_done`` runs when it ends),
+        or None when it isn't delivered or the C engine runs (bug 6).
 
         It is delivered when the session has an interrupt handler
         (``Session.irq_entry``): the host calls the handler, an exported
@@ -176,13 +178,14 @@ class Ctx:
         s = self.session
         s.irqs.append(irq)
         delivered = False
+        call = None
         if self.vm is None and s.engine == "c":
             s._c_irq(irq)
         if self.vm is not None:
             delivered = s.irq_entry is not None
             if delivered:
                 from zuspec.be.bc.interp.host import calls_of
-                calls_of(self.vm).start_function(s.irq_entry, seed=s.seed)
+                call = calls_of(self.vm).start_function(s.irq_entry, seed=s.seed)
             self.vm.host_event("notify", {"irq": irq, "delivered": delivered})
             if s.sanitizers is not None:
                 # a platform with ``raise_irq`` takes it itself
@@ -190,6 +193,7 @@ class Ctx:
         m = getattr(self.platform, "raise_irq", None)
         if m is not None:
             m(irq)
+        return call
 
     def schedule_after(self, delay: int, name: str, arg: int = 0) -> None:
         """Run the session's ``on_event`` hooks named ``name`` ``delay``
@@ -523,8 +527,14 @@ class Session(bc_session.Session):
         self.stopped: Optional[str] = None
         #: ``skip(reason)``'s reason, when the last test ended so
         self.skipped: Optional[str] = None
+        # every platform gets ``ctx`` (``raise_irq``, ``time``) before its
+        # ``attach`` hook: what a RegisterFake's hooks and a plain double's
+        # methods see (bug 4)
+        try:
+            self.platform.ctx = self.ctx
+        except AttributeError:
+            pass                            # a read-only ``ctx`` of its own
         if isinstance(self.platform, RegisterFake):
-            self.platform.ctx = self.ctx    # what its hooks see
             if hasattr(events, "register_access"):
                 self.platform.cov = events  # register coverage (P2.7d)
         attach = getattr(self.platform, "attach", None)
