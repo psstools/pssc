@@ -1304,6 +1304,86 @@ def test_sim_progress_wakes_a_waiting_call_pyvm(tmp_path):
     assert "PROG-H ok=1" in out, out
 
 
+# Bug 11 (P3.2): an interrupt handler's call_fn runs beside a traversal
+# blocked in an import. Each process reads the status of its own last call.
+STATUS_PSS = """\
+import target function void host_hold(int x);
+component pss_top {
+    int n;
+    function void handler() { n += 1; }
+    action T { exec body { host_hold(1); } }
+}
+"""
+
+STATUS_TB = """\
+`timescale 1ns/1ns
+module status_tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  class hold_plat extends zsp_rt_bc_platform_if;
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
+      ret = 0;
+      #1000;
+    endtask
+  endclass
+  initial begin : run
+    pssvm_vm         v;
+    hold_plat        plat = new;
+    string           img;
+    longint unsigned none[$], ret;
+    void'($value$plusargs("pssvm.img=%s", img));
+    void'($cast(v, pssvm_pkg::pssvm::load(img)));
+    void'(v.make_root("pss_top", plat));
+    fork
+      begin
+        v.run_action("pss_top::T", none);
+        $display("ST-TRAVERSE status=%0d error='%s' @%0t", v.status(), v.error(), $time);
+      end
+      begin
+        #10;
+        v.call_fn("", "no_such_fn", none, ret);
+        $display("ST-BAD status=%0d @%0t", v.status(), $time);
+        #10;
+        v.call_fn("", "handler", none, ret);
+        $display("ST-GOOD status=%0d @%0t", v.status(), $time);
+        v.call_fn("", "no_such_fn", none, ret);
+      end
+    join
+    $display("ST-MAIN status=%0d", v.status());
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_handler_call_keeps_its_own_status_pyvm(tmp_path):
+    """A failed function call from another process (an interrupt handler)
+    does not make the traversal it runs beside look failed, and the other
+    way round: status() is of the calling process's last call (bug 11)."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "s.pss").write_text(STATUS_PSS)
+    model = bc_session.lower(driver.translate([str(tmp_path / "s.pss")]), "pss_top",
+                             functions=["*"], debug=True)
+    img = tmp_path / "s.zbc"
+    img.write_bytes(model.to_bytes())
+    top = tmp_path / "status_tb.sv"
+    top.write_text(STATUS_TB)
+    _build_hif(tmp_path, tb=[str(top)], top="status_tb", mdir="obj_status")
+    r = subprocess.run([str(tmp_path / "obj_status" / "simv"), f"+pssvm.img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                       env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "ST-BAD status=0 @10" in out, out
+    assert "ST-GOOD status=1 @20" in out, out
+    # the handler's last call failed (t=20); the traversal ended later, passed
+    assert "ST-TRAVERSE status=1 error='' @1000" in out, out
+    assert "ST-MAIN status=1" in out, out
+
+
 # pssvm-plan step 7: the step-6 host ABI in SV (pyvm's variant): object
 # handles, links and link_check, step and pending.
 OBJ_PSS = """\
