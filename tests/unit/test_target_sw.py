@@ -1323,3 +1323,64 @@ def test_bodies_give_a_weak_default_bus(tmp_path):
     for w in (8, 16, 32, 64):
         assert f"__attribute__((weak)) void pssc_mem_write{w}(" in b
         assert f"__attribute__((weak)) uint{w}_t pssc_mem_read{w}(" in b
+
+
+IRQ_SRC = """
+import std_pkg::*;
+import sync_pkg::*;
+component pss_top {
+    channel_c<bit, 1> done;
+    function void notify_irq(int irq) {
+        message(LOW, "isr irq=%d", irq);
+        done.try_put(1);
+    }
+    action A {
+        exec body {
+            bit tok;
+            message(LOW, "waiting");
+            tok = comp.done.get();
+            message(LOW, "woken");
+        }
+    }
+}
+"""
+
+IRQ_PLATFORM = r"""
+#include <stdio.h>
+void pssc_raise_irq(int irq);
+static int n;
+void pssc_platform_poll(void) {
+    if (++n == 3) { printf("raise 3\n"); pssc_raise_irq(3); }
+}
+"""
+
+
+def test_platform_raises_irq_served_by_yield(tmp_path):
+    # W5: the platform raises a line; the generated yield_(), where the
+    # blocked get() spins, serves it through notify_irq(irq)
+    if shutil.which("gcc") is None:
+        pytest.skip("gcc not available")
+    p = tmp_path / "m.pss"
+    p.write_text(IRQ_SRC)
+    out = tmp_path / "c"
+    res = pssc.compile(str(p), target="c-host-presolved", output_dir=str(out),
+                       root_action="A")
+    plat = tmp_path / "plat.c"
+    plat.write_text(IRQ_PLATFORM)
+    run = _link_and_run(out, [*res.outputs, plat])
+    assert run.returncode == 0, run.stderr
+    lines = [l for l in run.stdout.split("\n") if l]
+    assert lines == ["waiting", "raise 3", "isr irq=3", "woken"], run.stdout
+
+
+def test_irq_hook_calls_a_zero_parameter_handler(tmp_path):
+    p = tmp_path / "m.pss"
+    p.write_text(IRQ_SRC.replace("notify_irq(int irq)", "notify_irq()")
+                 .replace('"isr irq=%d", irq', '"isr"'))
+    out = tmp_path / "c"
+    pssc.compile(str(p), target="c-host-presolved", output_dir=str(out),
+                 root_action="A")
+    b = (out / "pssc_bodies.c").read_text()
+    assert "void pssc_raise_irq(int irq)" in b
+    assert "__attribute__((weak)) void pssc_platform_poll(void)" in b
+    assert "pss_top_notify_irq(&pssc_top);" in b
