@@ -1289,3 +1289,37 @@ component pss_top {
     with pytest.raises(Refusal, match="sub_c, which has 2 instances") as ei:
         lift_bodies(ctx)
     assert "m.pss:3" in ei.value.located()
+
+
+@pytest.mark.c_toolchain
+def test_atomic_root_body_runs_as_component_function(tmp_path):
+    # an atomic root's own body is lifted too: it calls the component function
+    if shutil.which("gcc") is None:
+        pytest.skip("gcc not available")
+    p = tmp_path / "m.pss"
+    p.write_text(COMPFN_SRC)
+    out = tmp_path / "c"
+    res = pssc.compile(str(p), target="c-host", output_dir=str(out),
+                       root_action="A")
+    assert _body_calls((out / "pss_top__a.c").read_text(), "A") >= 1  # sync + task
+    run = _link_and_run(out, res.outputs)
+    assert run.returncode == 0, run.stderr
+    line = [l for l in run.stdout.split("\n") if l.startswith("L2a")]
+    assert len(line) == 1, run.stdout
+    v, r = (int(x.split("=")[1]) for x in line[0].split()[1:])
+    assert 10 < v < 20 and r == 2 * v
+
+
+def test_bodies_give_a_weak_default_bus(tmp_path):
+    # op-model-c bodies reach memory through extern functions; pssc_bodies.c
+    # defines them weak over a flat store, so a device model can replace them
+    p = tmp_path / "m.pss"
+    p.write_text(COMPFN_SRC)
+    out = tmp_path / "c"
+    pssc.compile(str(p), target="c-host", output_dir=str(out))
+    assert '#include "pssc_mem_fn.h"' in (out / "pss_top.h").read_text() or \
+        "pssc_mem_fn.h" in (out / "pss_top.h").read_text()
+    b = (out / "pssc_bodies.c").read_text()
+    for w in (8, 16, 32, 64):
+        assert f"__attribute__((weak)) void pssc_mem_write{w}(" in b
+        assert f"__attribute__((weak)) uint{w}_t pssc_mem_read{w}(" in b
