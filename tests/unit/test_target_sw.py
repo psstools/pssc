@@ -1207,19 +1207,30 @@ TEMPLATE_EXEC_SRC = """component pss_top {
 
 
 @pytest.mark.parametrize("target", ["c-host", "c-embedded"])
-def test_template_exec_refusal_names_file_and_line(tmp_path, target):
-    # Bug 34: the refusal named only the line ("line 4: ..."); with several
-    # source files the user could not tell which one.
-    # Since W9 the front end reads the block, and the C backends refuse it
-    # until they can emit it.
+def test_template_exec_emits_text_with_fields(tmp_path, target):
+    # W9: a C template body is copied into the body function, each `{{v}}`
+    # replaced by the field as C.
     src = tmp_path / "tmpl.pss"
     src.write_text(TEMPLATE_EXEC_SRC)
+    out = tmp_path / "o"
+    pssc.compile(str(src), target=target, output_dir=str(out),
+                 root_action="A")
+    text = (out / "pss_top.c").read_text()
+    assert "    f(a->v);\n" in text, text
+
+
+def test_template_exec_other_language_names_file_and_line(tmp_path):
+    # Bug 34: a refusal names the file and the line. A template in another
+    # language than C is not lowered to C.
+    src = tmp_path / "tmpl.pss"
+    src.write_text(TEMPLATE_EXEC_SRC.replace("exec body C =",
+                                             "exec body CPP ="))
     with pytest.raises(pssc.driver.CompileError) as ei:
-        pssc.compile(str(src), target=target, output_dir=str(tmp_path / "o"),
+        pssc.compile(str(src), target="c-host", output_dir=str(tmp_path / "o"),
                      root_action="A")
     errs = ei.value.errors
     assert any(e.startswith(f"{src}:4:")
-               and "a target-template exec block" in e for e in errs), errs
+               and "language 'CPP'" in e for e in errs), errs
 
 
 # --- W4: exec bodies as component functions (sw_bodies) ---------------------
