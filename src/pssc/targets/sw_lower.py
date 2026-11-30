@@ -19,7 +19,7 @@ in the implementation plan (Phase 3).
 from __future__ import annotations
 
 import dataclasses as _dc
-from typing import Dict
+from typing import Dict, Optional
 
 import zuspec.ir.core as ir
 
@@ -297,6 +297,7 @@ def solve_global_name(prefix, cname):
 #: function: qualified key -> the C function a traversal calls instead of
 #: inlining the body. Set by ``to_sw_context`` for the length of one lowering.
 _LIFTED: Dict[str, str] = {}
+_LIFTED_ROOT: Optional[str] = None
 
 
 def _inline_sub_action(qual_name, action, type_m, seen, prefix, solve_plan, with_c=()):
@@ -450,6 +451,13 @@ _ACTIVITY_KIND = {
 def _synthesize_activity_body(qual_name, action, type_m, solve_plan):
     """If ``action`` has an activity but no explicit body, synthesize a ``body``
     coroutine that inlines the activity (the root action stays a real instance)."""
+    if qual_name == _LIFTED_ROOT:
+        # an atomic root: its lifted body replaces the exec body
+        stmts = _inline_sub_action(qual_name, action, type_m,
+                                   frozenset({qual_name}), "", solve_plan)
+        body = ir.Function(name="body", is_async=True, body=stmts)
+        return _dc.replace(action, functions=[
+            f for f in action.functions if f.name != "body"] + [body])
     if any(fn.name == "body" for fn in getattr(action, "functions", [])):
         return action
     if getattr(action, "activity_ir", None) is None:
@@ -535,7 +543,8 @@ def _drop_subaction_ref_fields(dt, traversed, type_m, scope):
     return _dc.replace(dt, fields=kept) if len(kept) != len(dt.fields) else dt
 
 
-def to_sw_context(core: "ir.Context", solve_plan=None, lifted=None) -> "ir.Context":
+def to_sw_context(core: "ir.Context", solve_plan=None, lifted=None,
+                  lifted_root=None) -> "ir.Context":
     """Return a new ``Context`` with PSS actions lowered to components.
 
     Node objects for non-action types are shared (identity preserved); only
@@ -549,13 +558,16 @@ def to_sw_context(core: "ir.Context", solve_plan=None, lifted=None) -> "ir.Conte
     ``lifted``: ``{action key: C function}`` for exec bodies op-model-c renders
     (``sw_bodies``). A traversal of such an action calls the function with its
     field values; component types are then left to op-model-c and dropped here.
+    ``lifted_root``: an atomic root action in ``lifted``; its body becomes the
+    call, made with its fields solved like a traversed action's.
     """
-    global _LIFTED
+    global _LIFTED, _LIFTED_ROOT
     _LIFTED = dict(lifted or {})
+    _LIFTED_ROOT = lifted_root
     try:
         return _to_sw_context(core, solve_plan)
     finally:
-        _LIFTED = {}
+        _LIFTED, _LIFTED_ROOT = {}, None
 
 
 def _to_sw_context(core, solve_plan):
@@ -567,7 +579,7 @@ def _to_sw_context(core, solve_plan):
     # their standalone components are dead — and emitting them would hit gaps in
     # the backend's array/constraint codegen. Drop them (and the now-dead
     # sub-action-ref fields that pointed at them).
-    traversed = _traversed_keys(lowered) | set(_LIFTED)
+    traversed = _traversed_keys(lowered) | (set(_LIFTED) - {_LIFTED_ROOT})
 
     # Phase 2: synthesize bodies for activity-only actions, then lower actions to
     # components (named by their qualified type_m key to avoid file collisions).
@@ -576,6 +588,9 @@ def _to_sw_context(core, solve_plan):
         if name in traversed:
             continue
         if _LIFTED and isinstance(dt, ir.DataTypeComponent) and not _is_action(dt):
+            continue
+        # An atomic root runs alone: other actions have no solve plan here
+        if _LIFTED_ROOT and _is_action(dt) and name != _LIFTED_ROOT:
             continue
         if _is_action(dt):
             dt = _synthesize_activity_body(name, dt, lowered, solve_plan)

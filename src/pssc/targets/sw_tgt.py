@@ -175,7 +175,7 @@ def _inject_decls(c_path: Path, decls: List[str]) -> None:
 # `<comp>_<A>__body(&pssc_top, &a)` on the one component instance.
 # ---------------------------------------------------------------------------
 
-def _lifted_calls(ast_ctx, lifted_ctx, comp_qual: str) -> List[dict]:
+def _lifted_calls(ast_ctx, lifted_ctx, comp_qual: str, extra=()) -> List[dict]:
     """One entry per lifted body on ``comp_qual``: the call the coroutine makes,
     the body function, its struct and the field leaves in argument order."""
     from .sw_bodies import traversed_actions, body_name, struct_name, _is_data
@@ -183,7 +183,7 @@ def _lifted_calls(ast_ctx, lifted_ctx, comp_qual: str) -> List[dict]:
     comp = lifted_ctx.type_map.get(comp_qual)
     have = {f.name for f in getattr(comp, "functions", None) or []}
     out = []
-    for name in sorted(traversed_actions(ast_ctx.type_map)):
+    for name in sorted(traversed_actions(ast_ctx.type_map) | set(extra)):
         if _scope_of(name) != comp_qual or body_name(name) not in have:
             continue
         act = ast_ctx.type_map[name]
@@ -201,6 +201,40 @@ def _call_proto(c: dict) -> str:
     return f"void {c['call']}({args})"
 
 
+# The default bus behind op-model-c's `--mem-access functions` seam: a sparse
+# byte store, so a register a body writes reads back. Weak, so a device model
+# linked beside it (probes' dma_bus.c) replaces any of them by name.
+_HOST_MEM = [
+    "#define PSSC_HOST_MEM_N 4096",
+    "static struct { pssc_addr_t a; uint8_t d; } pssc_host_mem[PSSC_HOST_MEM_N];",
+    "static int pssc_host_mem_n;",
+    "",
+    "static uint8_t *pssc_host_byte(pssc_addr_t a) {",
+    "    int i;",
+    "    for (i = 0; i < pssc_host_mem_n; i++)",
+    "        if (pssc_host_mem[i].a == a) return &pssc_host_mem[i].d;",
+    "    if (pssc_host_mem_n == PSSC_HOST_MEM_N) {",
+    '        fprintf(stderr, "pssc: host memory full\\n"); exit(1); }',
+    "    pssc_host_mem[pssc_host_mem_n].a = a;",
+    "    return &pssc_host_mem[pssc_host_mem_n++].d;",
+    "}",
+    "",
+]
+for _w in (8, 16, 32, 64):
+    _t = f"uint{_w}_t"
+    _HOST_MEM += [
+        f"__attribute__((weak)) void pssc_mem_write{_w}(pssc_addr_t a, {_t} d) {{",
+        f"    int i; for (i = 0; i < {_w // 8}; i++) *pssc_host_byte(a + i) = (uint8_t)(d >> (8 * i));",
+        "}",
+        f"__attribute__((weak)) {_t} pssc_mem_read{_w}(pssc_addr_t a) {{",
+        f"    {_t} d = 0; int i;",
+        f"    for (i = 0; i < {_w // 8}; i++) d |= ({_t})*pssc_host_byte(a + i) << (8 * i);",
+        "    return d;",
+        "}",
+    ]
+_HOST_MEM.append("")
+
+
 def _bodies_c(comp_qual: str, calls: List[dict]) -> str:
     """``pssc_bodies.c``: the component instance, its init, the env hooks
     op-model-c code needs, and one wrapper per lifted body."""
@@ -214,6 +248,7 @@ def _bodies_c(comp_qual: str, calls: List[dict]) -> str:
          "    va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap);",
          '    fputc(\'\\n\', stdout);', "}", "",
          "void pssc_fatal(int status) { exit(status); }", ""]
+    L += _HOST_MEM
     for c in calls:
         L.append(_call_proto(c) + " {")
         L.append(f"    {c['struct']} a; memset(&a, 0, sizeof(a));")
@@ -234,7 +269,7 @@ def _op_model_c(lifted_ctx, comp_qual: str, out: Path) -> List[Path]:
     p = argparse.ArgumentParser()
     tgt.add_args(p)
     opts = p.parse_args(["--root", comp_qual, "--chan-wait", "poll",
-                         "--yield", "import"])
+                         "--yield", "import", "--mem-access", "functions"])
     opts.output_dir = str(out)
     return list(tgt.run(lifted_ctx, opts))
 
@@ -272,15 +307,22 @@ class _CTarget(Target):
         out.mkdir(parents=True, exist_ok=True)
 
         # Exec bodies of the root's context component go to op-model-c.
-        calls, files = [], []
+        calls, files, lifted_root = [], [], None
         comp_qual = _scope_of(root) if root else ""
         try:
             if comp_qual and hasattr(ctx, "type_map"):
                 from .sw_bodies import lift_bodies
-                lifted_ctx = lift_bodies(ctx)
-                calls = _lifted_calls(ctx, lifted_ctx, comp_qual)
+                # an atomic root runs its own body: lift it too
+                ra = ctx.type_map.get(root)
+                if getattr(ra, "activity_ir", None) is None and any(
+                        f.name == "body" for f in getattr(ra, "functions", None) or []):
+                    lifted_root = root
+                lifted_ctx = lift_bodies(ctx, extra=[lifted_root] if lifted_root else [])
+                calls = _lifted_calls(ctx, lifted_ctx, comp_qual,
+                                      extra=[lifted_root] if lifted_root else [])
             sw_ctx = to_sw_context(core, solve_plan=solve_plan,
-                                   lifted={c["key"]: c["call"] for c in calls})
+                                   lifted={c["key"]: c["call"] for c in calls},
+                                   lifted_root=lifted_root)
             # after the lowering: op-model-c's elaboration changes the action
             # nodes the two contexts share (the solve then lost constraints)
             if calls:
