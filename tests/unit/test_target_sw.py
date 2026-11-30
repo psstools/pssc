@@ -1206,14 +1206,17 @@ TEMPLATE_EXEC_SRC = """component pss_top {
 """
 
 
-@pytest.mark.parametrize("target", ["c-host", "op-model-c"])
+@pytest.mark.parametrize("target", ["c-host", "c-embedded"])
 def test_template_exec_refusal_names_file_and_line(tmp_path, target):
     # Bug 34: the refusal named only the line ("line 4: ..."); with several
     # source files the user could not tell which one.
+    # Since W9 the front end reads the block, and the C backends refuse it
+    # until they can emit it.
     src = tmp_path / "tmpl.pss"
     src.write_text(TEMPLATE_EXEC_SRC)
     with pytest.raises(pssc.driver.CompileError) as ei:
-        pssc.compile(str(src), target=target, output_dir=str(tmp_path / "o"))
+        pssc.compile(str(src), target=target, output_dir=str(tmp_path / "o"),
+                     root_action="A")
     errs = ei.value.errors
     assert any(e.startswith(f"{src}:4:")
                and "a target-template exec block" in e for e in errs), errs

@@ -61,6 +61,7 @@ AGGREGATE_PLACES = frozenset({"initializer", "assigned value", "return value",
 
 #: How a refusal names a kind, in PSS's words.
 _PSS = {
+    "StmtTargetCode": "a target-template exec block (`exec body C = \"...\"`)",
     "ExprList": "an aggregate literal (`{...}`)",
     "ExprStructLiteral": "a struct literal (`{.m = ...}`)",
     "ExprRefUnresolved": "an unresolved name",
