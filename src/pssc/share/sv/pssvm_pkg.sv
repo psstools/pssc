@@ -866,6 +866,7 @@ package pssvm_pkg;
       end
       eng.set_time(zsp_rt_bc_now_fs());
       st = eng.run(h);
+      if (ctxt != null) ctxt.drain_messages();
       if (st != ZSP_RT_BC_DONE) begin
         string e = (st == ZSP_RT_BC_ERROR) ? eng.error(h)
                    : $sformatf("%s waits (%s): a constructor may not", fn, st.name());

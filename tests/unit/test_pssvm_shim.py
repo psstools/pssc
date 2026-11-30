@@ -154,6 +154,16 @@ def test_engine_bench_report(image):
     assert "not a JSON object" in json.loads(eng.error(h))["message"]
 
 
+def test_engine_keeps_message_lines_for_sv(image, capsys):
+    # bug 22: Python's stdout is not the simulator's, so a printed line
+    # landed out of order with the bench's; SV prints them (message_next)
+    eng = shim.Engine()
+    assert eng.load(str(image), "platform=fake") == 0
+    eng.session.vm.out("C3 c")
+    assert "C3 c" not in capsys.readouterr().out
+    assert eng.message_pop() == "0C3 c" and eng.message_pop() == ""
+
+
 def test_attribution_line():
     """F2.10c: a failing bench report puts one line naming its action in
     the simulation log."""
