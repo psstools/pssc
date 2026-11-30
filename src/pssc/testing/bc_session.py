@@ -312,13 +312,14 @@ def _place_claims(ctx, root: str, claims: List[Dict]) -> None:
             continue
         sites = {".".join(p): (p, f) for p, f in _claim_fields(adt)}
         fpath, f = sites[claim]
-        outs = _buffer_fields(adt, FieldKind.Output)
+        outs = _carrying_fields(adt, FieldKind.Output)
         if action not in stores:
             stores[action] = _flow_stores(adt, set(sites))
-        if fpath[0] in _buffer_fields(adt, FieldKind.Input):
-            # A claim in a buffer input is its producer's allocation, which
-            # the object carries to this consumer (LRM Table 29): it is not
-            # placed or claimed again here, only let through the validator
+        if fpath[0] in _carrying_fields(adt, FieldKind.Input):
+            # A claim in a buffer (or state) input is its producer's
+            # allocation, which the object carries to this consumer (LRM
+            # Table 29): it is not placed or claimed again here, only let
+            # through the validator
             adt.functions.append(Function(
                 name="_claim_in_%d" % len(adt.functions), body=[],
                 metadata={"_is_constraint": True, "_claim_alloc": claim}))
@@ -326,7 +327,8 @@ def _place_claims(ctx, root: str, claims: List[Dict]) -> None:
         # A claim in a buffer output, or one whose handle is stored in a
         # buffer output, lives as long as that buffer object (LRM 24.8.5,
         # Table 29): the run's ledger keeps it until the object's last
-        # consumer ends (``_claim_carry``)
+        # consumer ends (``_claim_carry``). In a state output, while the
+        # object is its pool's current state or `prev` of it (P1.6b)
         dests = stores[action].get(("claim", claim), {})
         carry = sorted({d for d in dests if d in outs}
                        | ({fpath[0]} if fpath[0] in outs else set()))
@@ -527,6 +529,14 @@ def _buffer_fields(adt, kind) -> set:
     from zuspec.ir.core.data_type import FlowKind
     return {n for n, (k, fk) in _flow_field_kinds(adt).items()
             if k == kind and fk == FlowKind.BUFFER}
+
+
+def _carrying_fields(adt, kind) -> set:
+    """The names of *adt*'s buffer and state fields of FieldKind *kind*:
+    the flow objects that carry a claim in them (bug 29, P1.6b)."""
+    from zuspec.ir.core.data_type import FlowKind
+    return {n for n, (k, fk) in _flow_field_kinds(adt).items()
+            if k == kind and fk in (FlowKind.BUFFER, FlowKind.STATE)}
 
 
 def _flow_stores(adt, claims) -> Dict[tuple, Dict[str, object]]:
