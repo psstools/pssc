@@ -679,15 +679,22 @@ def _cmd_test(args: argparse.Namespace) -> int:
         print(f"--changed: {unchanged} test(s) "
               + (f"unchanged since {base}" if base else "passed unchanged")
               + ", not run")
-    if coverage is not None and cov_path.endswith(".cdb"):
-        from .cov_ucis import write_cdb
-        write_cdb(coverage.report(keep), cov_path, tests=[
+    if coverage is not None:
+        write_coverage(coverage.report(keep), cov_path, [
             {"name": r.item.qname, "status": r.status.value, "seed": r.seed,
              "coverage": r.coverage, "engine": {"c": "native"}.get(engine, "pyvm"),
              "platform": getattr(args, "platform", None)} for r in results])
-    elif coverage is not None:
-        with open(cov_path, "w") as f:
-            json.dump(coverage.report(keep), f, indent=2)
-            f.write("\n")
 
     return rc
+
+
+def write_coverage(report, path: str, tests) -> None:
+    """Write ``--cov PATH``: a UCIS database (``.cdb``, with ``tests``, one
+    dict per test run) or the JSON report; ``pssc test`` and ``pssc run``."""
+    if path.endswith(".cdb"):
+        from .cov_ucis import write_cdb
+        write_cdb(report, path, tests=tests)
+    else:
+        with open(path, "w") as f:
+            json.dump(report, f, indent=2)
+            f.write("\n")

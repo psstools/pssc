@@ -34,6 +34,10 @@ OUTPUTS = {
         {"when": ["--cov"], "schema": "ucis-ncdb", "format": "cdb-file"},
         {"when": ["--trace"], "schema": "zbc-trace/2", "format": "ndjson-file"},
     ],
+    ("run",): [
+        {"when": ["--cov"], "schema": "pssunit.coverage/1", "format": "json-file"},
+        {"when": ["--cov"], "schema": "ucis-ncdb", "format": "cdb-file"},
+    ],
     ("model", "api"): [{"when": ["--json"], "schema": "pssc.model/1",
                         "format": "json",
                         "file": "docs/schemas/pssc.model-1.json"}],

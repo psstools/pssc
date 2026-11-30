@@ -349,6 +349,14 @@ run one root action once, with a seed
 ``--no-debug``
    run the release image (default: the debug image)
 
+``--cov PATH``
+   write the run's statement, branch, register and covergroup coverage to PATH, as pssc test --cov: a covsight database (UCIS) if PATH ends in .cdb, else JSON; needs the debug image
+
+Machine-readable output:
+
+- ``--cov``: ``pssunit.coverage/1`` (json-file)
+- ``--cov``: ``ucis-ncdb`` (cdb-file)
+
 ``pssc model``
 --------------
 
