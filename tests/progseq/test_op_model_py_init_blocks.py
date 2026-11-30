@@ -10,6 +10,8 @@ Driven, not grepped, where the claim is behaviour.
 from __future__ import annotations
 
 import argparse
+import shutil
+import subprocess
 import asyncio
 import importlib
 import sys
@@ -239,8 +241,55 @@ component sub_c {
 component pss_top {
   sub_c s;
   target function void g() { }
-}""", target="op-model-c")
-    assert "sub_c: `exec init_up` is not lowered by 'op-model-c' yet" in msg
+}""", target="op-model-cpp")
+    assert "sub_c: `exec init_up` is not lowered by 'op-model-cpp' yet" in msg
+
+
+# --- op-model-c --------------------------------------------------------------
+
+_C_REGION = """
+component pss_top {
+  transparent_addr_space_c<> sys_mem;
+  addr_handle_t h;
+  int order;
+  exec init_down { order = 1; }
+  exec init_up {
+    %s<> r;
+    r.size = 0x10;%s
+    h = sys_mem.add_nonallocatable_region(r);
+    order = order * 10 + 2;
+  }
+  target function void g() { }
+}"""
+
+
+def test_c_runs_init_blocks_and_takes_a_regions_stated_address(tmp_path):
+    """op-model-c runs the blocks from `_init`, after the constructor; a
+    transparent region's handle is its `addr` (as op-model-py has it), and
+    the region's struct is declared for the block's local."""
+    out = _compile(tmp_path, _C_REGION % ("transparent_addr_region_s",
+                                 "\n    r.addr = 0x1000;"),
+                   target="op-model-c")
+    c = "\n".join(p.read_text() for p in out.glob("*.c"))
+    h = "\n".join(p.read_text() for p in out.glob("*.h"))
+    assert "(r).addr" in c
+    assert "_pss_initblk(_self);" in c
+    blk = c[c.index("_pss_initblk(pss_top"):]
+    assert blk.index("pss_init_down") < blk.index("pss_init_up")
+    assert "transparent_addr_region_s" in h and " tag;" not in h
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is not None:
+        for src in out.glob("*.c"):
+            subprocess.run([cc, "-std=c99", "-Wall", "-Werror",
+                            "-fsyntax-only", "-I", str(out), str(src)],
+                           check=True)
+
+
+def test_c_refuses_a_region_whose_address_is_the_tools(tmp_path):
+    with pytest.raises(CompileError) as ei:
+        _compile(tmp_path, _C_REGION % ("addr_region_s", ""), target="op-model-c")
+    assert "of a region whose address is not stated" in str(ei.value) + \
+        "\n".join(str(x) for x in getattr(ei.value, "errors", []))
 
 
 # --- inheritance (LRM 17.1 Table 27: exec blocks shadow per kind) -------------
