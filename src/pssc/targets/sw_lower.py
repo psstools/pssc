@@ -22,6 +22,8 @@ import dataclasses as _dc
 
 import zuspec.ir.core as ir
 
+from ..diag import Refusal
+
 from .sw_solve import solve_action, problem_bytes, seed_for
 
 
@@ -353,10 +355,12 @@ def _inline_activity(qual_name, action, type_m, seen, prefix, solve_plan):
 def _lower_activity_node(node, qual_name, action, type_m, seen, prefix, solve_plan, idx=0):
     """Lower one activity node to coroutine statements.
 
-    First slice: ``parallel`` runs its branches in order (observationally
+    ``parallel`` and ``schedule`` run their branches in order (observationally
     equivalent for atomic, non-timed actions; true fork/join is future work);
-    ``select`` takes the first branch (deterministic; weighted/guarded selection
-    needs the solver). Repeat/schedule are not yet handled.
+    ``repeat`` with a constant count is unrolled. Anything else -- a ``select``
+    of more than one branch (choosing needs the solver, C-gen D1), a
+    non-constant ``repeat``, ``match``, ``if``, ``foreach`` ... -- is a
+    located `Refusal` rather than lowering to something else (bug 42).
 
     ``idx`` is the node's position among its siblings. It is used only to name
     anonymous traversals, which -- unlike named ones -- have no handle to
@@ -376,7 +380,8 @@ def _lower_activity_node(node, qual_name, action, type_m, seen, prefix, solve_pl
         # prefix so hoisted locals / per-instance solves stay distinct.
         count = node.count
         if not (isinstance(count, ir.ExprConstant) and isinstance(count.value, int)):
-            return []  # non-constant repeat count not yet supported
+            raise Refusal("repeat with a non-constant count cannot be "
+                          "lowered to C", node, action)
         out = []
         for i in range(max(0, count.value)):
             for j, s in enumerate(node.body):
@@ -384,12 +389,14 @@ def _lower_activity_node(node, qual_name, action, type_m, seen, prefix, solve_pl
                     s, qual_name, action, type_m, seen, prefix + f"r{i}__", solve_plan, j))
         return out
     if isinstance(node, ir.ActivitySelect):
-        if node.branches:
-            out = []
-            for i, s in enumerate(node.branches[0].body):
+        if len(node.branches) > 1:
+            raise Refusal("select cannot be lowered to C: choosing a branch "
+                          "needs the solver", node, action)
+        out = []
+        for br in node.branches:
+            for i, s in enumerate(br.body):
                 out.extend(_lower_activity_node(s, qual_name, action, type_m, seen, prefix, solve_plan, i))
-            return out
-        return []
+        return out
     if isinstance(node, ir.ActivityTraversal):
         sub_key, sub = _resolve_sub_action(action, node.handle, type_m, scope)
         if sub is None or sub_key in seen:
@@ -416,7 +423,20 @@ def _lower_activity_node(node, qual_name, action, type_m, seen, prefix, solve_pl
         return _inline_sub_action(
             sub_key, sub, type_m, seen | {sub_key}, prefix + tag + "__", solve_plan,
             node.inline_constraints)
-    return []  # unsupported activity node
+    kind = _ACTIVITY_KIND.get(type(node).__name__, type(node).__name__)
+    raise Refusal(f"{kind} in an activity cannot be lowered to C", node, action)
+
+
+# PSS spelling of the activity statements C lowering refuses.
+_ACTIVITY_KIND = {
+    "ActivityMatch": "match", "ActivityIfElse": "if", "ActivityForeach": "foreach",
+    "ActivityDoWhile": "repeat-while", "ActivityWhileDo": "while",
+    "ActivityReplicate": "replicate", "ActivitySuper": "super",
+    "ActivityAtomic": "atomic", "ActivityConstraint": "constraint",
+    "ActivityBind": "bind", "ActivityFill": "fill", "ActivityChain": "chain",
+    "ActivitySchedulingConstraint": "a scheduling constraint",
+    "ActivityFieldDecl": "an action-handle declaration",
+}
 
 
 def _synthesize_activity_body(qual_name, action, type_m, solve_plan):
