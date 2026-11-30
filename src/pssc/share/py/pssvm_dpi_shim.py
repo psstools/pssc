@@ -50,12 +50,12 @@ class Engine(_base.Engine):
         plat = (runner._FakeRunPlatform(model) if platform == "fake"
                 else runner._RunPlatform(model))
         self.session = _vm.Session(model, platform=plat)
-        keep = self.session.out     # the platform's log; the bench prints too
+        keep = self.session.out     # the platform's log; SV prints too
 
         def out(line, keep=keep):
             if keep is not None:
                 keep(line)
-            print(line, flush=True)
+            self.message(line)      # SV prints it in time order (bug 22)
         self.session.out = out
         self.session.construct(root_type)
         self.root_type = root_type
