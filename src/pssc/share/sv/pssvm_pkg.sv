@@ -893,6 +893,29 @@ package pssvm_pkg;
       set_status(ok, ok ? "" : ctxt.last_error);
     endtask
 
+    // Call interrupt handler `fn` of the root for line `line` (bug 28): a
+    // handler with a parameter (notify_irq(int irq)) gets the line; one with
+    // none is called with none.
+    task call_irq(string fn, int unsigned line, output longint unsigned ret);
+      longint unsigned args[$] = '{longint'(line)}, none[$];
+      string want = "takes 0 arguments", e;
+      int h;
+      bit ok;
+      ctxt.engine.set_time(zsp_rt_bc_now_fs());
+      ctxt.plat.time_exp = ctxt.engine.time_exp();
+      h = ctxt.engine.call_obj(root_h, fn, args);
+      if (h == 0) begin
+        e = ctxt.engine.error(0);
+        for (int i = 0; i + want.len() <= e.len(); i++)
+          if (e.substr(i, i + want.len() - 1) == want) begin
+            h = ctxt.engine.call_obj(root_h, fn, none);
+            break;
+          end
+      end
+      ctxt.run_call(h, fn, ret, ok);
+      set_status(ok, ok ? "" : ctxt.last_error);
+    endtask
+
     // Traverse exported action `qname` with its export's arguments.
     task run_action(string qname, longint unsigned args[$]);
       longint unsigned ret;

@@ -252,7 +252,12 @@ A double's ``ctx`` has ``session``, ``platform``, ``time`` (the run's clock:
 ``notify_irq()`` (or its nearest base's) runs as a thread of its own at the
 next scheduling point, after the access or import that raised it returns
 and the running thread yields, so a test blocked on what the handler posts
-wakes up. ``load(..., irq_handler="<comp>::<fn>")`` names another handler;
+wakes up. A handler with a parameter, ``notify_irq(int irq)``, gets ``n``,
+so it can serve only the line that fired; one with none still works. The
+same holds on the C engine and in the bench, where
+``vm.call_irq("notify_irq", line, ret)`` passes the line and calls a
+handler with no parameter without it. ``load(..., irq_handler="<comp>::<fn>")``
+names another handler;
 ``irq_handler=None`` delivers nothing. The ``notify`` event says
 ``{"irq": n, "delivered": true|false}``.
 
