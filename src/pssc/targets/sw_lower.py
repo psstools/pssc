@@ -295,7 +295,7 @@ def solve_global_name(prefix, cname):
     return "g_" + prefix + cname
 
 
-def _inline_sub_action(qual_name, action, type_m, seen, prefix, solve_plan):
+def _inline_sub_action(qual_name, action, type_m, seen, prefix, solve_plan, with_c=()):
     """Inline a *traversed* sub-action: hoist its data fields as locals, then its
     (builtin-lowered) body or nested activity, rebinding self-field refs.
 
@@ -305,13 +305,14 @@ def _inline_sub_action(qual_name, action, type_m, seen, prefix, solve_plan):
       * runtime-solve (style 4): the hoisted local reads a C global the harness
         fills by solving at startup; the per-traversal problem is recorded in
         ``solve_plan``.
-    Non-rand / unsolved fields default to 0.
+    Non-rand / unsolved fields default to 0. ``with_c`` are the traversal's
+    inline ``with`` constraints, solved with the sub-action's own.
     """
     out = []
     if solve_plan is None:
-        solved, runtime_cnames = solve_action(action, seed=seed_for(prefix)), set()
+        solved, runtime_cnames = solve_action(action, seed=seed_for(prefix), with_c=with_c), set()
     else:
-        pbytes, slots = problem_bytes(action)
+        pbytes, slots = problem_bytes(action, with_c)
         solved, runtime_cnames = {}, {s.cname for s in slots}
         if pbytes is not None:
             solve_plan.append({"prefix": prefix, "bytes": pbytes, "slots": slots})
@@ -394,7 +395,8 @@ def _lower_activity_node(node, qual_name, action, type_m, seen, prefix, solve_pl
         if sub is None or sub_key in seen:
             return []
         return _inline_sub_action(
-            sub_key, sub, type_m, seen | {sub_key}, prefix + node.handle + "__", solve_plan)
+            sub_key, sub, type_m, seen | {sub_key}, prefix + node.handle + "__", solve_plan,
+            node.inline_constraints)
     if isinstance(node, ir.ActivityAnonTraversal):
         # ``do A;`` -- names its action type directly and declares no field, so
         # resolve the type rather than a handle. Without this case the node fell
@@ -412,7 +414,8 @@ def _lower_activity_node(node, qual_name, action, type_m, seen, prefix, solve_pl
         # sets of locals rather than one silently shared set.
         tag = node.label or f"{sub_key.split('::')[-1].lower()}{idx}"
         return _inline_sub_action(
-            sub_key, sub, type_m, seen | {sub_key}, prefix + tag + "__", solve_plan)
+            sub_key, sub, type_m, seen | {sub_key}, prefix + tag + "__", solve_plan,
+            node.inline_constraints)
     return []  # unsupported activity node
 
 

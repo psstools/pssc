@@ -269,11 +269,12 @@ def _path_to_expr(path):
     return e
 
 
-def _rebase_to_path(expr, path):
+def _rebase_to_path(expr, path, root=ir.TypeExprRefSelf):
     """Rewrite ``self`` -> ``self.<path>`` in a constraint expr (so a struct's own
     constraints, written against the struct instance, resolve against the action
-    field/element that holds it)."""
-    if isinstance(expr, ir.TypeExprRefSelf):
+    field/element that holds it). ``root`` is the reference rewritten: a
+    traversal's ``with`` constraints are rooted at ``TypeExprRefTraversed``."""
+    if isinstance(expr, root):
         return _path_to_expr(path)
     if not _dc.is_dataclass(expr):
         return expr
@@ -281,18 +282,21 @@ def _rebase_to_path(expr, path):
     for f in _dc.fields(expr):
         v = getattr(expr, f.name)
         if isinstance(v, ir.Base):
-            nv = _rebase_to_path(v, path)
+            nv = _rebase_to_path(v, path, root)
             if nv is not v:
                 changes[f.name] = nv
         elif isinstance(v, list) and v:
-            nl = [_rebase_to_path(x, path) if isinstance(x, ir.Base) else x for x in v]
+            nl = [_rebase_to_path(x, path, root) if isinstance(x, ir.Base) else x for x in v]
             if any(a is not b for a, b in zip(nl, v)):
                 changes[f.name] = nl
     return _dc.replace(expr, **changes) if changes else expr
 
 
-def build_problem(action):
+def build_problem(action, with_c=()):
     """Build the dv-solve problem for ``action``'s rand fields + constraints.
+
+    ``with_c`` are the traversal's inline ``with`` constraints (rooted at
+    ``TypeExprRefTraversed``); they are rebased onto ``action`` and added.
 
     Returns ``(builder, slots)`` (see :data:`Slot`), or ``(None, [])`` if dv-solve
     is unavailable or the action has no solvable rand fields.
@@ -338,19 +342,23 @@ def build_problem(action):
         if getattr(fld, "rand_kind", None) == "rand":
             for stmt in _collect_constraints((fld.name,), fld.datatype):
                 add_stmt(stmt)
+    # The traversal's inline `with` constraints (bug 41).
+    for c in with_c:
+        c = _rebase_to_path(c, (), ir.TypeExprRefTraversed)
+        add_stmt(c if isinstance(c, ir.Stmt) else ir.StmtExpr(expr=c))
     return b, slots
 
 
-def problem_bytes(action):
+def problem_bytes(action, with_c=()):
     """Serialized dv-solve problem (relocatable; embeddable in generated C) plus
     its ``slots``, or ``(None, [])``."""
-    b, slots = build_problem(action)
+    b, slots = build_problem(action, with_c)
     if b is None:
         return None, []
     return b.finalize_bytes(), slots
 
 
-def solve_action(action, seed: int = 0) -> dict:
+def solve_action(action, seed: int = 0, with_c=()) -> dict:
     """Return ``{cname: value}`` solving ``action``'s rand fields against its
     constraints (scalar field -> its name; array element -> ``<field>_<i>``).
     Empty/partial on any failure (caller zero-fills the rest)."""
@@ -358,7 +366,7 @@ def solve_action(action, seed: int = 0) -> dict:
         from dv_solve.ctx import SolveCtx, SOLVE_OK
     except Exception:
         return {}
-    b, slots = build_problem(action)
+    b, slots = build_problem(action, with_c)
     if b is None:
         return {}
     prob, _ = b.finalize()
