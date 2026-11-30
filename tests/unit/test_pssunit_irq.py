@@ -102,3 +102,42 @@ def test_no_handler_is_not_delivered(src):
     # a name the image has no function entry for is no handler either
     s = pv.load([src], root="i_f", irq_handler="no_such_isr")
     assert s.irq_entry is None
+
+
+class _Board(pv.Platform):
+    """A plain platform double (no RegisterFake, no @pv.implements): the
+    session hands it ``ctx`` before its ``attach`` hook (bug 4)."""
+
+    def attach(self, model):
+        self.attached_ctx = self.ctx
+
+    def kick(self):
+        self.ctx.raise_irq(2)
+
+
+def test_a_plain_platform_raises_an_interrupt(src):
+    board = _Board()
+    s = pv.load([src], root="i_f", platform=board)
+    assert board.ctx is s.ctx and board.attached_ctx is s.ctx
+    assert s.run_test("i_f::t_wait") == (1, 0, 0)
+    assert s.irqs == [2]
+
+
+def test_raise_irq_returns_the_handler_call(src):
+    # bug 6: a level-triggered double hooks the call it started
+    done = []
+
+    class Level(_Board):
+        def kick(self):
+            call = self.ctx.raise_irq(2)
+            assert call is not None
+            call.on_done(lambda c, req: done.append(c))
+            self.call = call
+
+    board = Level()
+    s = pv.load([src], root="i_f", platform=board)
+    assert s.run_test("i_f::t_wait") == (1, 0, 0)
+    assert done == [board.call]
+    # not delivered: nothing to return
+    s = pv.load([src], root="i_f", irq_handler=None)
+    assert s.ctx.raise_irq(1) is None

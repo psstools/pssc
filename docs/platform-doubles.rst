@@ -256,6 +256,28 @@ wakes up. ``load(..., irq_handler="<comp>::<fn>")`` names another handler;
 ``irq_handler=None`` delivers nothing. The ``notify`` event says
 ``{"irq": n, "delivered": true|false}``.
 
+``raise_irq`` returns the handler call (be-bc's ``HostCall``), or None when
+nothing is delivered. Its ``on_done(fn)`` runs ``fn(call, req)`` when the
+handler returns, so a double that serves a level-triggered line can look
+at the line again then, as a bench does.
+
+A platform raises interrupts too. Every platform the session runs on gets
+the session's ``ctx`` as ``self.ctx`` before its ``attach(model)`` hook,
+whether it is a ``pv.Platform``, a ``RegisterFake`` or any other object:
+
+.. code-block:: python
+
+   class Dma(pv.Platform):
+       def __init__(self):
+           super().__init__()
+           self.busy = False
+
+       def kick(self):                     # a user import
+           call = self.ctx.raise_irq(0)
+           if call is not None:
+               self.busy = True
+               call.on_done(lambda call, req: setattr(self, "busy", False))
+
 Binding a platform to a run
 ---------------------------
 
