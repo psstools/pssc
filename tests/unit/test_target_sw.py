@@ -673,6 +673,50 @@ def test_chost_presolved_runs_in_range(tmp_path):
     assert len(vals) == 2 and all(100 < v < 110 for v in vals), run.stdout
 
 
+WITH_SRC = """import std_pkg::*;
+component pss_top {
+    action Leaf {
+        rand bit[8] in [0..3] v;
+        exec body { print("v=%d", v); }
+    }
+    action Root {
+        Leaf a;
+        activity {
+            do Leaf with { v == 1; };
+            a with { v == 2; };
+        }
+    }
+}
+"""
+
+
+def test_presolve_applies_inline_with(tmp_path):
+    # bug 41: each traversal's `with` constraints reach its presolve
+    import re
+    p = tmp_path / "m.pss"
+    p.write_text(WITH_SRC)
+    out = tmp_path / "c"
+    pssc.compile(str(p), target="c-host-presolved", output_dir=str(out))
+    root_c = (out / "pss_top__root.c").read_text()
+    vals = [int(m) for m in re.findall(r"__v = (\d+);", root_c)]
+    assert vals and vals[:2] == [1, 2] and set(vals) == {1, 2}, root_c
+
+
+@pytest.mark.c_toolchain
+def test_chost_runtime_solve_applies_inline_with(tmp_path):
+    # bug 41: ... and the runtime-solve problem, whatever the seed
+    if shutil.which("gcc") is None:
+        pytest.skip("gcc not available")
+    p = tmp_path / "m.pss"
+    p.write_text(WITH_SRC)
+    out = tmp_path / "c"
+    res = pssc.compile(str(p), target="c-host", output_dir=str(out), runtime_solve=True)
+    for seed in (1, 7):
+        run = _build_runtime_and_run(out, res.outputs, seed)
+        assert run.returncode == 0, run.stderr
+        assert run.stdout.split() == ["v=1", "v=2"], run.stdout
+
+
 def test_presolve_range_set_implication(tmp_path):
     # the dv-solve translator handles `in [range]`, `in {set}`, and implication
     from pssc.targets.sw_solve import solve_action
