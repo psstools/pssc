@@ -19,6 +19,7 @@ in the implementation plan (Phase 3).
 from __future__ import annotations
 
 import dataclasses as _dc
+from typing import Dict
 
 import zuspec.ir.core as ir
 
@@ -292,9 +293,10 @@ def solve_global_name(prefix, cname):
     return "g_" + prefix + cname
 
 
-def solve_global_name(prefix, cname):
-    """C global the runtime-solve harness fills and the coroutine reads."""
-    return "g_" + prefix + cname
+#: Actions whose exec body ``sw_bodies.lift_bodies`` moved to a component
+#: function: qualified key -> the C function a traversal calls instead of
+#: inlining the body. Set by ``to_sw_context`` for the length of one lowering.
+_LIFTED: Dict[str, str] = {}
 
 
 def _inline_sub_action(qual_name, action, type_m, seen, prefix, solve_plan, with_c=()):
@@ -334,6 +336,12 @@ def _inline_sub_action(qual_name, action, type_m, seen, prefix, solve_plan, with
             ))
 
     body_fn = next((fn for fn in getattr(action, "functions", []) if fn.name == "body"), None)
+    if body_fn is not None and qual_name in _LIFTED:
+        # the body runs in the op-model-c component function; pass the fields
+        out.append(ir.StmtExpr(expr=ir.ExprCall(
+            func=ir.ExprRefUnresolved(name=_LIFTED[qual_name]),
+            args=[ir.ExprRefLocal(name=prefix + c) for c in slot_map.values()])))
+        return out
     if body_fn is not None:
         out.extend(_lower_body(body_fn.body, prefix, slot_map, {}))
         return out
@@ -527,7 +535,7 @@ def _drop_subaction_ref_fields(dt, traversed, type_m, scope):
     return _dc.replace(dt, fields=kept) if len(kept) != len(dt.fields) else dt
 
 
-def to_sw_context(core: "ir.Context", solve_plan=None) -> "ir.Context":
+def to_sw_context(core: "ir.Context", solve_plan=None, lifted=None) -> "ir.Context":
     """Return a new ``Context`` with PSS actions lowered to components.
 
     Node objects for non-action types are shared (identity preserved); only
@@ -537,7 +545,20 @@ def to_sw_context(core: "ir.Context", solve_plan=None) -> "ir.Context":
     style 4) — each traversed sub-action's serialized dv-solve problem is appended
     as ``{"prefix", "bytes", "var_map"}`` and its rand fields read C globals the
     harness fills. ``None`` (default) keeps **compile-time** pre-solve (style 5).
+
+    ``lifted``: ``{action key: C function}`` for exec bodies op-model-c renders
+    (``sw_bodies``). A traversal of such an action calls the function with its
+    field values; component types are then left to op-model-c and dropped here.
     """
+    global _LIFTED
+    _LIFTED = dict(lifted or {})
+    try:
+        return _to_sw_context(core, solve_plan)
+    finally:
+        _LIFTED = {}
+
+
+def _to_sw_context(core, solve_plan):
     # Phase 1: lower PSS builtins (print/message) in every type's functions, so
     # that activity inlining below splices already-lowered sub-action bodies.
     lowered = {name: _lower_builtins_in_type(dt) for name, dt in core.type_m.items()}
@@ -546,13 +567,15 @@ def to_sw_context(core: "ir.Context", solve_plan=None) -> "ir.Context":
     # their standalone components are dead — and emitting them would hit gaps in
     # the backend's array/constraint codegen. Drop them (and the now-dead
     # sub-action-ref fields that pointed at them).
-    traversed = _traversed_keys(lowered)
+    traversed = _traversed_keys(lowered) | set(_LIFTED)
 
     # Phase 2: synthesize bodies for activity-only actions, then lower actions to
     # components (named by their qualified type_m key to avoid file collisions).
     new_type_m = {}
     for name, dt in lowered.items():
         if name in traversed:
+            continue
+        if _LIFTED and isinstance(dt, ir.DataTypeComponent) and not _is_action(dt):
             continue
         if _is_action(dt):
             dt = _synthesize_activity_body(name, dt, lowered, solve_plan)
