@@ -17,6 +17,8 @@ from collections import namedtuple
 
 import zuspec.ir.core as ir
 
+from ..diag import Refusal
+
 #: One solver variable, identified by a ``path`` from the action ``self`` — a tuple
 #: of field-name (str) / array-index (int) segments. Examples:
 #:   scalar ``v``        -> ``("v",)``
@@ -171,6 +173,28 @@ def _array_indices(var_id, field):
                    if len(p) >= 2 and p[0] == field and isinstance(p[1], int)})
 
 
+def _constrains(stmt) -> bool:
+    """Whether *stmt* says anything: an ``if``/``foreach`` whose bodies are
+    all empty does not, so translating it to nothing drops nothing."""
+    if isinstance(stmt, ir.StmtIf):
+        return any(_constrains(s) for s in list(stmt.body) + list(stmt.orelse or []))
+    if isinstance(stmt, ir.StmtForeach):
+        return any(_constrains(s) for s in stmt.body)
+    return True
+
+
+def _translate_body(b, stmts, var_id, bindings):
+    """Translate each of *stmts*; one that says something but translates to
+    nothing is a refusal, not a silently dropped term (bug 42)."""
+    out = []
+    for s in stmts:
+        c = _translate_stmt(b, s, var_id, bindings)
+        if c is None and _constrains(s):
+            raise Refusal("a constraint the C solver cannot translate", s)
+        out.append(c)
+    return out
+
+
 def _translate_stmt(b, stmt, var_id, bindings):
     """Translate a constraint *statement* to a dv-solve ExprRef.
 
@@ -185,11 +209,10 @@ def _translate_stmt(b, stmt, var_id, bindings):
         if test is None:
             return None
         terms = []
-        then_c = _and(b, [_translate_stmt(b, s, var_id, bindings) for s in stmt.body])
+        then_c = _and(b, _translate_body(b, stmt.body, var_id, bindings))
         if then_c is not None:
             terms.append(b.expr_binary(_OR, b.expr_unary(_NOT, test), then_c))  # T -> A
-        else_c = _and(b, [_translate_stmt(b, s, var_id, bindings)
-                          for s in (stmt.orelse or [])])
+        else_c = _and(b, _translate_body(b, stmt.orelse or [], var_id, bindings))
         if else_c is not None:
             terms.append(b.expr_binary(_OR, test, else_c))                      # !T -> B
         return _and(b, terms)
@@ -202,7 +225,7 @@ def _translate_stmt(b, stmt, var_id, bindings):
         terms = []
         for i in _array_indices(var_id, stmt.iter.attr):
             bnd = dict(bindings, **{idx_var: i})
-            terms += [_translate_stmt(b, s, var_id, bnd) for s in stmt.body]
+            terms += _translate_body(b, stmt.body, var_id, bnd)
         return _and(b, terms)
     return None
 
@@ -320,7 +343,7 @@ def build_problem(action, with_c=()):
 
     var_id = {s.path: s.var_id for s in slots}
 
-    def add_stmt(stmt):
+    def add_stmt(stmt, *at):
         if isinstance(stmt, ir.StmtUnique):
             paths = ([(v,) for v in stmt.vars] if stmt.vars
                      else [_resolve_path(x, {}) for x in stmt.items])
@@ -329,23 +352,30 @@ def build_problem(action, with_c=()):
                 b.add_all_different(vids)
             return
         root = _translate_stmt(b, stmt, var_id, {})
-        if root is not None:
-            b.add_constraint(root)
+        if root is None:
+            # Dropping it would solve a looser problem than the model's
+            # (bug 42); a body-less `if`/`foreach` translates to None too,
+            # but constrains nothing.
+            if _constrains(stmt):
+                raise Refusal(
+                    "a constraint the C solver cannot translate", stmt, *at)
+            return
+        b.add_constraint(root)
 
     # Action's own constraints.
     for fn in getattr(action, "functions", []):
         if fn.metadata.get("_is_constraint"):
             for stmt in fn.body:
-                add_stmt(stmt)
+                add_stmt(stmt, fn, action)
     # Struct/array-of-struct field constraints, rebased to each instance's path.
     for fld in getattr(action, "fields", []):
         if getattr(fld, "rand_kind", None) == "rand":
             for stmt in _collect_constraints((fld.name,), fld.datatype):
-                add_stmt(stmt)
+                add_stmt(stmt, fld, action)
     # The traversal's inline `with` constraints (bug 41).
     for c in with_c:
-        c = _rebase_to_path(c, (), ir.TypeExprRefTraversed)
-        add_stmt(c if isinstance(c, ir.Stmt) else ir.StmtExpr(expr=c))
+        r = _rebase_to_path(c, (), ir.TypeExprRefTraversed)
+        add_stmt(r if isinstance(r, ir.Stmt) else ir.StmtExpr(expr=r), c)
     return b, slots
 
 

@@ -19,6 +19,7 @@ from typing import List, Optional
 
 from .base import Target
 from .sw_lower import to_sw_context, find_root_action
+from ..diag import Refusal
 from ..ir import to_core_context
 
 
@@ -183,7 +184,12 @@ class _CTarget(Target):
         if getattr(opts, "presolve", False):
             runtime_solve = False
         solve_plan = [] if runtime_solve else None
-        sw_ctx = to_sw_context(core, solve_plan=solve_plan)
+        try:
+            sw_ctx = to_sw_context(core, solve_plan=solve_plan)
+        except Refusal as e:
+            from ..driver import CompileError
+            raise CompileError(
+                "a construct cannot be lowered to C", [e.located()]) from e
 
         out = Path(str(getattr(opts, "output_dir", ".") or "."))
         out.mkdir(parents=True, exist_ok=True)

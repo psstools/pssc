@@ -617,18 +617,65 @@ def test_chost_parallel_runs_both(tmp_path):
     assert run.stdout.split() == ["leaf", "leaf"], run.stdout
 
 
-@pytest.mark.c_toolchain
-def test_chost_select_takes_first_branch(tmp_path):
-    if shutil.which("gcc") is None:
-        pytest.skip("gcc not available")
-    p = tmp_path / "m.pss"
-    p.write_text(SELECT_SRC)
-    out = tmp_path / "c"
-    res = pssc.compile(str(p), target="c-host", output_dir=str(out))
-    run = _link_and_run(out, res.outputs)
-    assert run.returncode == 0, run.stderr
-    # select takes the first branch deterministically (A, never B)
-    assert run.stdout.split() == ["A"], run.stdout
+# Bug 42: these lowered silently to something else -- select always took its
+# first branch, a non-constant repeat and any unhandled node lowered to
+# nothing, a constraint sw_solve could not translate was dropped. Each is now
+# a refusal at the construct's file:line.
+W7_REFUSED = {
+    "select": ("""component pss_top {
+    action AA { }
+    action BB { }
+    action Root { AA a; BB b;
+        activity {
+            select { a; b; }
+        }
+    }
+}
+""", 6, "select"),
+    "repeat_var": ("""component pss_top {
+    action Leaf { }
+    action Root { Leaf a; rand bit[4] n;
+        activity {
+            repeat (n) { a; }
+        }
+    }
+}
+""", 5, "repeat"),
+    "match": ("""component pss_top {
+    action AA { }
+    action BB { }
+    action Root { AA a; BB b; rand bit[2] k;
+        activity {
+            match (k) {
+                [0]: a;
+                default: b;
+            }
+        }
+    }
+}
+""", 6, "match"),
+    "constraint": ("""component pss_top {
+    action Leaf {
+        rand bit[8] v;
+        rand bit[8] w;
+        constraint { v == ((w > 3) ? 1 : 2); }
+    }
+    action Root { Leaf a; activity { a; } }
+}
+""", 5, "constraint"),
+}
+
+
+@pytest.mark.parametrize("target", ["c-host", "c-host-presolved"])
+@pytest.mark.parametrize("case", sorted(W7_REFUSED))
+def test_chost_refuses_what_c_cannot_run(tmp_path, case, target):
+    text, line, word = W7_REFUSED[case]
+    src = tmp_path / "m.pss"
+    src.write_text(text)
+    with pytest.raises(pssc.driver.CompileError) as ei:
+        pssc.compile(str(src), target=target, output_dir=str(tmp_path / "o"))
+    errs = ei.value.errors
+    assert any(e.startswith(f"{src}:{line}:") and word in e for e in errs), errs
 
 
 PRESOLVE_SRC = """import std_pkg::*;
