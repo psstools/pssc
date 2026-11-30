@@ -83,3 +83,64 @@ def test_platform_that_does_not_load(src, capsys):
                       "--platform", "py:no_such_module_here")
     assert rc == 3
     assert "no_such_module_here" in err
+
+
+COV_SRC = """\
+import std_pkg::*;
+component pss_top {
+    action X {
+        rand bit[8] in [1..3] n;
+        covergroup {
+            cp_n : coverpoint n { bins one = [1]; bins more = [2..3]; }
+        } n_cg;
+        exec post_solve { message(LOW, "n=%d", n); }
+    }
+    action R {
+        activity { repeat (4) { do X; } }
+    }
+}
+"""
+
+
+@pytest.fixture
+def cov_src(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    p = tmp_path / "c.pss"
+    p.write_text(COV_SRC)
+    return str(p)
+
+
+def test_cov_writes_covergroups_as_pssc_test_does(cov_src, tmp_path, capsys):
+    import json
+    out = tmp_path / "run.json"
+    rc, _, _ = _run(capsys, cov_src, "--root", "pss_top::R", "--seed", "2",
+                    "--cov", str(out))
+    assert rc == 0
+    rep = json.loads(out.read_text())
+    cg = rep["covergroups"]["pss_top::X::n_cg"]
+    assert cg["samples"] == 4
+    assert sum(cg["coverpoints"]["cp_n"]["bins"].values()) == 4
+    assert rep["statements"]
+    # the same file `pssc cov` reads: merge it and report it
+    merged = tmp_path / "merged.json"
+    assert cli.main(["cov", "merge", str(out), str(out),
+                     "-o", str(merged)]) == 0
+    capsys.readouterr()
+    assert json.loads(merged.read_text())["covergroups"][
+        "pss_top::X::n_cg"]["samples"] == 8
+
+
+def test_cov_writes_a_cdb(cov_src, tmp_path, capsys):
+    out = tmp_path / "run.cdb"
+    rc, _, _ = _run(capsys, cov_src, "--root", "pss_top::R", "--seed", "2",
+                    "--cov", str(out))
+    assert rc == 0
+    assert out.stat().st_size > 0
+    assert cli.main(["cov", "gaps", str(out), "--kind", "cgbin"]) in (0, 1)
+
+
+def test_cov_needs_the_debug_image(cov_src, capsys):
+    rc, _, err = _run(capsys, cov_src, "--root", "pss_top::R", "--no-debug",
+                      "--cov", "x.json")
+    assert rc == 2
+    assert "--cov needs the debug image" in err

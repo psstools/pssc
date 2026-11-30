@@ -302,6 +302,7 @@ Run one root action once, with a seed, outside a test suite.
 
 ```
 pssc run SOURCES... --root COMP::ACTION [--seed N] [--platform SPEC] [--no-debug]
+         [--cov PATH]
 ```
 
 The image and the run are `pssc test`'s: the action runs on be-bc's run API
@@ -310,6 +311,19 @@ around it and its `pssunit_pkg` checks counted. What the action prints goes to
 stdout, then one verdict line, `PASS COMP::ACTION seed=N` or
 `FAIL COMP::ACTION seed=N: <why>`. The same seed gives the same run.
 
+`--cov PATH` writes the run's coverage (statements, branch arms, registers,
+the envelope and the covergroups its actions sample) in `pssc test --cov`'s
+formats, the run as the one test: no pssunit wrapper is needed to get a
+covergroup report. Every scope counts but the standard libraries'. Merge
+several seeds and report them with `pssc cov`:
+
+```
+for s in 1 2 3; do pssc run $SRC --root pss_top::k1_a --seed $s --cov seed$s.json; done
+pssc cov merge seed*.json -o merged.json
+pssc cov report merged.json
+pssc cov gaps merged.json --kind cgbin
+```
+
 | Option | Description |
 |---|---|
 | `SOURCES...` | PSS source file(s) |
@@ -317,11 +331,12 @@ stdout, then one verdict line, `PASS COMP::ACTION seed=N` or
 | `--seed N` | solver seed; default random, and always reported |
 | `--platform SPEC` | `fake`, `py:<module>[:<Class>]` or `replay:<trace>`, as for `pssc test`; default `[tool.pssunit].platform` in `pyproject.toml`, else `pssc test`'s default platform |
 | `--no-debug` | run the release image (default: the debug image) |
+| `--cov PATH` | write the run's coverage to PATH: a covsight database (UCIS) if PATH ends in `.cdb`, else JSON (`pssunit.coverage/1`); needs the debug image |
 
 Exit codes: `0` the run passed · `1` it failed (a solve with no solution, an
 error the model raises, a failed check) · `2` the model did not compile, the
-root's component did not lower, or it has no such action · `3` the platform
-did not load.
+root's component did not lower, it has no such action, or `--cov` was given
+with `--no-debug` · `3` the platform did not load.
 
 ## `pssc model`
 
