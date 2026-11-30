@@ -194,10 +194,11 @@ def test_multivalue_print_message_lowered(tmp_path):
     p.write_text(MULTIVAL_SRC)
     out = tmp_path / "c"
     pssc.compile(str(p), target="c-host-presolved", output_dir=str(out))
-    root_c = (out / "pss_top__root.c").read_text()
-    assert 'fprintf(stdout, "x=%d y=%d\\n", ' in root_c
-    assert 'fprintf(stdout, "sum %d %d\\n", ' in root_c
-    assert "unsupported" not in root_c
+    # the body runs as an op-model-c component function (W4)
+    comp_c = (out / "pss_top.c").read_text()
+    assert 'pssc_message("x=%s y=%s", ' in comp_c
+    assert 'pssc_message("sum %s %s", ' in comp_c
+    assert "unsupported" not in (out / "pss_top__root.c").read_text()
 
 
 @pytest.mark.c_toolchain
@@ -297,8 +298,8 @@ def test_sequential_activity_inlined(tmp_path):
     out = tmp_path / "c"
     pssc.compile(str(p), target="c-host", output_dir=str(out))
     root_c = (out / "pss_top__root.c").read_text()
-    # 2 traversals × 2 emitted variants (sync + coroutine) = 4 inlined prints
-    assert root_c.count('fprintf(stdout, "leaf\\n")') == 4
+    # 2 traversals × 2 emitted variants (sync + coroutine) = 4 body calls
+    assert _body_calls(root_c, "Leaf") == 4
 
 
 ANON_ACTIVITY_SRC = """import std_pkg::*;
@@ -324,8 +325,8 @@ def test_anonymous_traversal_inlined(tmp_path):
     pssc.compile(str(p), target="c-host", output_dir=str(out))
     root_c = (out / "pss_top__root.c").read_text()
     assert "pss_top__Root_body" in root_c, "no body synthesized for a `do`-only activity"
-    # 2 traversals x 2 emitted variants (sync + coroutine) = 4 inlined prints
-    assert root_c.count('fprintf(stdout, "leaf\\n")') == 4
+    # 2 traversals x 2 emitted variants (sync + coroutine) = 4 body calls
+    assert _body_calls(root_c, "Leaf") == 4
 
 
 def test_anonymous_traversal_siblings_get_distinct_locals(tmp_path):
@@ -369,8 +370,8 @@ def test_nested_activity_inlined(tmp_path):
     out = tmp_path / "c"
     pssc.compile(str(p), target="c-host", output_dir=str(out))
     root_c = (out / "pss_top__root.c").read_text()
-    # Root traverses m, n; each Mid traverses one Leaf -> 2 leaf prints × 2 variants
-    assert root_c.count('fprintf(stdout, "leaf\\n")') == 4
+    # Root traverses m, n; each Mid traverses one Leaf -> 2 leaf calls × 2 variants
+    assert _body_calls(root_c, "Leaf") == 4
 
 
 def _sw_runtime_dir() -> Path:
@@ -517,8 +518,9 @@ def test_activity_field_hoisting(tmp_path):
     pssc.compile(str(p), target="c-host", output_dir=str(out))
     root_c = (out / "pss_top__root.c").read_text()
     assert "a__v" in root_c and "b__v" in root_c
-    # the hoisted local is the printed value (not a dropped/garbage arg)
-    assert 'fprintf(stdout, "leaf v=%d\\n", locals->a__v)' in root_c
+    # the hoisted local is what the body function gets (not a dropped/garbage arg)
+    assert "pssc_Leaf__body__call(locals->a__v)" in root_c
+    assert "pssc_Leaf__body__call(locals->b__v)" in root_c
 
 
 @pytest.mark.c_toolchain
@@ -573,8 +575,8 @@ def test_repeat_unrolls(tmp_path):
     out = tmp_path / "c"
     pssc.compile(str(p), target="c-host", output_dir=str(out))
     root_c = (out / "pss_top__root.c").read_text()
-    # repeat (3) unrolls the body 3x (× 2 emitted variants)
-    assert root_c.count('fprintf(stdout, "leaf\\n")') == 6
+    # repeat (3) unrolls the body call 3x (× 2 emitted variants)
+    assert _body_calls(root_c, "Leaf") == 6
 
 
 @pytest.mark.c_toolchain
@@ -944,14 +946,17 @@ def test_foreach_body_parses_to_ir(tmp_path):
 
 
 def test_foreach_body_unrolls_in_activity(tmp_path):
-    # When A is traversed by Root's activity, its foreach unrolls per element.
+    # When A is traversed by Root's activity, its body (with the foreach) is a
+    # component function that gets each element of the array.
     p = tmp_path / "m.pss"
     p.write_text(FOREACH_BODY_SRC)
     out = tmp_path / "c"
     pssc.compile(str(p), target="c-host-presolved", output_dir=str(out))
     root_c = (out / "pss_top__root.c").read_text()
-    # 3 elements x 2 emitted variants (sync + coroutine) = 6 unrolled prints
-    assert root_c.count('v=%d') == 6
+    # one traversal x 2 emitted variants (sync + coroutine), 3 elements each
+    assert _body_calls(root_c, "A") == 2
+    assert "foreach" not in root_c
+    assert "pss_top_A__body(" in (out / "pss_top.c").read_text()
 
 
 @pytest.mark.c_toolchain
@@ -1230,6 +1235,12 @@ component pss_top {
     action Top { activity { do A; do A; } }
 }
 """
+
+
+def _body_calls(c_text, action):
+    """Calls of the coroutine's body wrapper for ``action`` (not its prototype)."""
+    name = f"pssc_{action}__body__call("
+    return c_text.count(name) - c_text.count("void " + name)
 
 
 def _op_model_c(ctx, out):
