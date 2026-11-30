@@ -101,12 +101,18 @@ def test_sv_dpi_c_runtime_compiles(tmp_path):
         assert r.returncode == 0, f"gcc failed on {c.name}:\n{r.stderr}"
 
 
-def test_c_embedded_defaults_to_runtime_solve(tmp_path):
+def test_c_embedded_defaults_to_presolve(tmp_path):
+    # c-gen-plan D4: the values are fixed in the image; no main (W8)
     p = tmp_path / "m.pss"
     p.write_text(PRESOLVE_SRC)
     out = tmp_path / "c"
     pssc.compile(str(p), target="c-embedded", output_dir=str(out))
-    assert (out / "pssc_solve.c").exists()  # runtime solve emitted
+    assert not (out / "pssc_solve.c").exists()
+    assert "int main(" not in (out / "main.c").read_text()
+    out2 = tmp_path / "c2"
+    pssc.compile(str(p), target="c-embedded", output_dir=str(out2),
+                 runtime_solve=True)
+    assert (out2 / "pssc_solve.c").exists()
 
 
 def test_c_embedded_presolved_bakes_constants(tmp_path):
@@ -1384,3 +1390,50 @@ def test_irq_hook_calls_a_zero_parameter_handler(tmp_path):
     assert "void pssc_raise_irq(int irq)" in b
     assert "__attribute__((weak)) void pssc_platform_poll(void)" in b
     assert "pss_top_notify_irq(&pssc_top);" in b
+
+
+# W8: what a bare-metal platform supplies: the entry call, the env seam
+# (pssc_env.h) and the interrupt source. The generated C supplies the rest.
+EMBEDDED_PLATFORM = IRQ_PLATFORM + r"""
+#include <stdarg.h>
+#include <stdlib.h>
+void pssc_run(int seed);
+void pssc_message(const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); putchar('\n');
+}
+void pssc_fatal(int status) { exit(status); }
+int main(void) { pssc_run(1); return 0; }
+"""
+
+# what a freestanding image must not take from a libc
+_LIBC = {"malloc", "free", "calloc", "realloc", "printf", "vprintf",
+         "__vprintf_chk", "__fprintf_chk", "fprintf", "fputc", "puts",
+         "exit", "abort", "time", "atoi", "stdout", "stderr"}
+
+
+def test_c_embedded_compiles_freestanding_and_runs(tmp_path):
+    if shutil.which("gcc") is None or shutil.which("nm") is None:
+        pytest.skip("gcc/nm not available")
+    p = tmp_path / "m.pss"
+    p.write_text(IRQ_SRC)
+    out = tmp_path / "c"
+    res = pssc.compile(str(p), target="c-embedded", output_dir=str(out),
+                       root_action="A")
+    inc = _sw_include_dir()
+    gen_c = [f for f in res.outputs if f.suffix == ".c"]
+    for c in gen_c:
+        o = str(c) + ".o"
+        r = subprocess.run(["gcc", "-std=c99", "-Wall", "-Werror", "-ffreestanding",
+                            "-fno-pic", "-c", f"-I{inc}", f"-I{out}", str(c), "-o", o],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, f"{c.name}:\n{r.stderr}"
+        nm = subprocess.run(["nm", o], capture_output=True, text=True).stdout
+        undef = {l.split()[-1] for l in nm.splitlines() if " U " in l}
+        assert not undef & _LIBC, f"{c.name} needs {undef & _LIBC}"
+        assert " T main" not in nm
+    plat = tmp_path / "plat.c"
+    plat.write_text(EMBEDDED_PLATFORM)
+    run = _link_and_run(out, [*res.outputs, plat])
+    assert run.returncode == 0, run.stderr
+    lines = [l for l in run.stdout.split("\n") if l]
+    assert lines == ["waiting", "raise 3", "isr irq=3", "woken"], run.stdout

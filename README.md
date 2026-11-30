@@ -52,8 +52,8 @@ pssc.compile("model.pss", target="sv", output_dir="out/")
 | 1 | SystemVerilog classes, solved by the SV solver | `sv-native` (alias `sv`) | available |
 | 2 | SV facade calling the C runtime via DPI | `sv-dpi` | available (co-sim needs a simulator) |
 | 3 | Host C coroutine runtime (dv-solve) | `c-host`, `c-host-presolved` | available |
-| 4 | Embedded C coroutine runtime, runtime solve | `c-embedded` | available |
-| 5 | Embedded C, pre-solved constraints | `c-embedded-presolved` | available |
+| 4 | Embedded C coroutine runtime, runtime solve | `c-embedded --runtime-solve` | available |
+| 5 | Embedded C, pre-solved constraints; no libc or `main` (the platform calls `pssc_run(seed)` and supplies `pssc_message`, `pssc_fatal` and the bus) | `c-embedded` (alias `c-embedded-presolved`) | available |
 | 6 | Python objects for early evaluation/testing | `python` | available |
 
 The C targets solve rand-field constraints with **dv-solve** — at runtime by
