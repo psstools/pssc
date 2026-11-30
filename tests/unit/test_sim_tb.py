@@ -671,7 +671,7 @@ component pss_top {
 """
 
 
-def test_sim_run_hooks_once_per_run(tmp_path, capfd):
+def test_sim_run_hooks_once_per_run(tmp_path):
     """A simulation is one PSS run (F2.5): on the Python engine's SV
     host, actions share the session's tree, ``exec run_start`` runs before
     the first only and entry ``$run_end`` runs ``exec run_end`` once."""
@@ -691,14 +691,19 @@ def test_sim_run_hooks_once_per_run(tmp_path, capfd):
 
     e = shim.Engine()
     assert e.load(str(img)) == 0, e.error(0)
+    def messages():             # the lines kept for SV to print (bug 22)
+        out = []
+        while (m := e.message_pop()):
+            out.append(m[1:])
+        return out
+
     for _ in range(2):          # a second run after the bench's fresh()
-        capfd.readouterr()
+        messages()
         call(e, "pss_top::A")
         call(e, "pss_top::A")
         call(e, "$run_end")
         call(e, "$run_end")     # once per run: then a no-op
-        lines = [ln for ln in capfd.readouterr().out.splitlines()
-                 if "run_" in ln or "act A" in ln]
+        lines = [ln for ln in messages() if "run_" in ln or "act A" in ln]
         assert [ln.split("]")[-1].strip() for ln in lines] == \
             ["run_start", "act A", "act A", "run_end n=7"], lines
         assert e.fresh() == 0, e.error(0)
@@ -1648,8 +1653,10 @@ def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
         assert res.ok, (case, res.error)
         want = [ln for ln in lines if ln.startswith("@@PSS-TRACE")]
         assert len(want) > min_trace, (case, lines)
-        assert [ln for ln in out.splitlines() if ln.startswith("@@PSS-TRACE")] == want, \
-            (case, out)
+        # SV prints each line through its platform's message() (bug 22)
+        got = [ln[ln.index("@@PSS-TRACE"):] for ln in out.splitlines()
+               if "@@PSS-TRACE" in ln]
+        assert got == want, (case, out)
         sim = binary.load(str(d / "entry.ndjson"))[2]
         alone = binary.read(binary.from_ndjson(buf.getvalue()))[2]
         assert steps.diff(steps.steps(sim), steps.steps(alone)) is None, case
