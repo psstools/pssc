@@ -161,3 +161,38 @@ def test_the_documented_double_sees_its_handler_end(src):
     s = pv.load([src], root="i_f", platform=dma)
     assert s.run_test("i_f::t_wait") == (1, 0, 0)
     assert s.irqs == [0] and dma.busy is False
+
+
+IRQ_N = """\
+import sync_pkg::*;
+import pssunit_pkg::*;
+
+import function void kick();
+
+component n_f : fixture_c {
+    rt_c rt;
+    channel_c<bit, 1> wake;
+    bit[32] line;
+    function void notify_irq(int irq) {
+        line = irq;
+        wake.try_put(1);
+    }
+    @pssunit_pkg::test
+    function void t_line() {
+        kick();
+        wake.get();
+        rt.check_eq_int(line, 2, "handler got line 2");
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("engine", [None, "c"])
+def test_the_handler_gets_the_line(tmp_path, engine):
+    # bug 28: a handler with a parameter is told which line fired
+    f = tmp_path / "irq_n.pss"
+    f.write_text(IRQ_N)
+    s = pv.load([f], root="n_f", use=[_kick(pv.Registry())], engine=engine)
+    assert s.irq_entry is not None
+    assert s.run_test("n_f::t_line") == (1, 0, 0)
+    assert s.irqs == [2]

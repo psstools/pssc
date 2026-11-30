@@ -165,7 +165,9 @@ class Ctx:
     def raise_irq(self, irq: int = 0):
         """Raise interrupt ``irq``: kept in ``session.irqs``, a ``notify``
         event (``{"irq": irq, "delivered": bool}``), and
-        ``platform.raise_irq(irq)`` if the platform has one. Returns the
+        ``platform.raise_irq(irq)`` if the platform has one. A handler
+        with a parameter (``notify_irq(int irq)``) gets ``irq``; one with
+        none still works (bug 28). Returns the
         handler call (be-bc ``HostCall``; ``on_done`` runs when it ends),
         or None when it isn't delivered or the C engine runs (bug 6).
 
@@ -185,7 +187,9 @@ class Ctx:
             delivered = s.irq_entry is not None
             if delivered:
                 from zuspec.be.bc.interp.host import calls_of
-                call = calls_of(self.vm).start_function(s.irq_entry, seed=s.seed)
+                # the handler's parameter, if it has one, is the line
+                call = calls_of(self.vm).start_function(s.irq_entry, (irq,),
+                                                        seed=s.seed)
             self.vm.host_event("notify", {"irq": irq, "delivered": delivered})
             if s.sanitizers is not None:
                 # a platform with ``raise_irq`` takes it itself
