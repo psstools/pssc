@@ -218,3 +218,78 @@ def test_a_claim_in_a_buffer_input_is_not_the_consumers(tmp_path):
     assert by_type["pss_top::Fill"] == (1, [(0, "o")], [])
     assert by_type["pss_top::Prod"] == (1, [(0, "o")], [])
     assert by_type["pss_top::Relay"] == (0, [], [("i", "o")])
+
+
+STATE = HEAD.replace("  action A {", """\
+  // a state object carrying a claim (P1.6b): live while it is the pool's
+  // current state, or `prev` of it
+  state st_s {
+    rand transparent_addr_claim_s<> mem;
+    constraint { mem.size == 128; mem.alignment == 128; }
+  }
+  // a handle from the writer's own claim, stored in the state
+  state hst_s { addr_handle_t h; }
+  pool st_s sp; pool hst_s hsp; bind sp *; bind hsp *;
+  action W { output st_s o; }
+  action WH {
+    output hst_s o;
+    rand transparent_addr_claim_s<> c;
+    constraint { c.size == 128; c.alignment == 128; }
+    exec body { o.h = make_handle_from_claim(c); }
+  }
+  action R { input st_s i; }
+  action A {""", 1)
+
+STATE_CASES = {
+    "state_kept_while_current": ("""
+    W w1; A a2;
+    activity { w1; a2; }
+    constraint a2.c.addr == w1.o.mem.addr;""", True),
+    "state_kept_while_prev": ("""
+    W w1; W w2; A a2;
+    activity { w1; w2; a2; }
+    constraint a2.c.addr == w1.o.mem.addr;""", True),
+    "state_kept_while_read": ("""
+    W w1; R r; W w2; A a2;
+    activity { w1; r; w2; a2; }
+    constraint a2.c.addr == w1.o.mem.addr;""", True),
+    "state_handle_kept_while_prev": ("""
+    WH w1; WH w2; A a2;
+    activity { w1; w2; a2; }
+    constraint a2.c.addr == w1.c.addr;""", True),
+    "state_handle_released_two_writes_later": ("""
+    WH w1; WH w2; WH w3; A a2;
+    activity { w1; w2; w3; a2; }
+    constraint a2.c.addr == w1.c.addr;""", False),
+    "state_released_two_writes_later": ("""
+    W w1; W w2; W w3; A a2;
+    activity { w1; w2; w3; a2; }
+    constraint a2.c.addr == w1.o.mem.addr;""", False),
+}
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("case", sorted(STATE_CASES))
+def test_a_state_claim_lives_while_current_or_prev(tmp_path, monkeypatch, case, seed):
+    # A state pool keeps at most two claimed objects alive: the current one
+    # and its `prev`; a third write releases the oldest.
+    body, kept = STATE_CASES[case]
+    (tmp_path / "t.pss").write_text(STATE + "  action T : test_a {%s\n  }\n}\n" % body)
+    monkeypatch.chdir(tmp_path)
+    [r] = run(collect(["t.pss"]), seed=seed, regressions=None)
+    if kept:
+        assert r.status is not Status.PASS and "no values for traversal 'a2'" in r.detail, (
+            r.status, r.detail)
+    else:
+        assert r.status is Status.PASS, r.detail
+
+
+@pytest.mark.parametrize("case", sorted(c for c, (_, kept) in STATE_CASES.items() if kept))
+def test_calibrate_short_claim_state(tmp_path, monkeypatch, case):
+    from zuspec.be.bc.interp import faults
+    (tmp_path / "t.pss").write_text(STATE + "  action T : test_a {%s\n  }\n}\n"
+                                    % STATE_CASES[case][0])
+    monkeypatch.chdir(tmp_path)
+    with faults.inject("short-claim"):
+        [r] = run(collect(["t.pss"]), seed=1, regressions=None)
+    assert r.status is Status.PASS, r.detail
