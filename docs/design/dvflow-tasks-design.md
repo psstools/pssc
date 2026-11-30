@@ -117,7 +117,7 @@ export_actions=…, **overrides)`) supports these targets, each writing files to
 | `sv-dpi-bridge` | Multi-action C scenario as a DPI `.so` driven from SV | `pssc_bridge_pkg.sv` + `libpssc_scenario.so` | `export_actions` |
 | `c-host` | Host C coroutine runtime, runtime solving | `executor_pkg__*.c/.h` | `export_actions` |
 | `c-host-presolved` | Host C, pre-solved constraints | `executor_pkg__*.c/.h` | `export_actions` |
-| `c-embedded` | Embedded C coroutine runtime, runtime solving | `executor_pkg__*.c/.h` | `export_actions` |
+| `c-embedded` | Embedded C coroutine runtime, freestanding, pre-solved (`--runtime-solve` for dv-solve) | `executor_pkg__*.c/.h` | `export_actions` |
 | `c-embedded-presolved` | Embedded C, pre-solved | `executor_pkg__*.c/.h` | `export_actions` |
 | `sv-progseq` | SV programming-sequence API from a component tree | `*.sv` | `root` (**required**) |
 | `c-progseq` | C programming-sequence API | `*.c/.h` | `root` (**required**) |

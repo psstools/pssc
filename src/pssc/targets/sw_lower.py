@@ -476,7 +476,10 @@ def _action_to_component(act: "ir.DataTypeClass", name: str) -> "ir.DataTypeComp
         py_type=act.py_type,
         super=act.super,
         fields=list(act.fields),
-        functions=list(act.functions),
+        # constraints are solved before C runs (sw_solve); as C functions they
+        # would be bare `(a > b);` statements, which -Werror refuses (W8)
+        functions=[f for f in act.functions
+                   if not f.metadata.get("_is_constraint")],
         is_abstract=act.is_abstract,
         flow_kind=act.flow_kind,
         has_initial_constraint=act.has_initial_constraint,
