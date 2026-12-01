@@ -281,11 +281,13 @@ These are scenario-shapes §9.
 ## 8. Proposed order
 
 Steps 1-5 are done (K3 itself deferred, see step 3; K2's static half, see
-step 4). Step 6's flow ties are done (6a), and slicing is on by default in
-pyvm (6b), and a chain's traversals take the last solution without the
-slice walk (6c's fast path); all uncommitted. Next is the rest of 6c,
-K4 (below), if the first solve of a long chain matters. Each step is
-measured against the census and §6 before the next.
+step 4). Step 6's flow ties (6a), slicing on by default in pyvm (6b) and
+the fast path past the slice walk (6c) are committed. 6d, measuring a long
+chain end to end before K4, found the time in lowering and in dv-solve's
+variable selection, not in the first solve; both are fixed (uncommitted).
+K4 summaries are not built: what they would remove is measured in 6d, and
+needs the owner's call. Each step is measured against the census and §6
+before the next.
 
 1. **Cut report, static** (§5), from today's cones: union-find edge
    provenance in `_cones` and the scaling class. It is useful immediately,
@@ -605,6 +607,66 @@ measured against the census and §6 before the next.
        lowering by enumeration over the hub's domain.
      - Both act on the slice: a summary stands in for the variables the walk
        would cross.
+
+   **6d. A long chain end to end, before K4 (2026-12-01, uncommitted).**
+   Measured the state chain of 6a-6c (N `step` writers, then a reader)
+   from source to a finished run, to see what K4 would buy. The first
+   solve was not where the time went:
+
+   | N | lower, before | lower, after | warm run, before | warm run, after | of it, the one solve |
+   |---|---|---|---|---|---|
+   | 200 | 5.5 s | 0.95 s | | 0.01 s | |
+   | 400 | 25 s | 2.3 s | 0.030 s | 0.023 s | 4 ms |
+   | 800 | 148 s | 5.4 s | 0.093 s | 0.054 s | 14 ms |
+   | 1600 | > 10 min | 11.8 s | 0.29 s | 0.14 s | 56 ms |
+   | 3200 | | 24.6 s | 1.44 s | 0.42 s | 237 ms |
+
+   (A run's first seed also builds per-table state, about 0.1-0.5 s at
+   these sizes; "warm" is the second seed. Lowering is `_lower` of
+   `test_activity_bc_runs.py`: parse, ast2ir, scenario pass, bc.)
+
+   - *Lowering was cubic, from 6a.* `FlowOrder.latest` asked, for each
+     reader, every candidate writer against every other (O(N^3)), and each
+     question re-walked the site chains. Now the chains, scope ancestry
+     and loop flags are memoized, two single-site nodes in one block are
+     answered from the block's kind and the sites' order (an exact fast
+     path: checked against the general walk on every question the flow
+     tests ask, 3237 of them, with no disagreement), and the successor
+     check goes latest first. It is still O(writers) per reader, so
+     O(N^2) with a small constant: 1.2 s of the 11.8 s at N = 1600.
+   - *Lowering, quadratic elsewhere:* be-bc `ActivationTable.__init__`
+     built `scope_sites`, `subtree_sites` and `subtree_scopes` as one scan
+     of all sites (scopes) per scope (node), now one pass adding each to
+     its holders'; `_problem` listed the cone's arrays per constraint, and
+     `_blob` summed a prefix per constraint. ir-core memoizes `_slots`,
+     `mentions_prev` and `_reads_prev`, asked per node of a type
+     (constant factors).
+   - *The run, quadratic from 6c:* `_fast` sorted the witness's
+     constraints on every traversal (0.86 s of 1.64 s at N = 3200); it is
+     sorted once per witness.
+   - *dv-solve's variable selection was O(N) per decision* above 64
+     variables, a scan for the smallest domain, so every solve of N
+     variables was O(N^2), a hub's included (a star of N members: 22 ms
+     at N = 3200). It now keeps the undecided variables in a heap in the
+     scan's order (`dvs_search.c` `_select_unassigned`; dv-solve
+     `docs/site/internals/architecture.md`): the star takes 1.4 ms. Not
+     with `fair_pick`, a solve order, guarded groups or a learnt (VSIDS)
+     order, which scan as before. `DVS_MRV_HEAP=2` makes both and counts
+     disagreements: none over dv-solve's unit suite (10879 decisions) and
+     the chain; `test_mrv_heap.py` holds it, calibrated (a wrong tie order
+     fails it).
+
+   **What K4 would remove now.** The one solve of the chain is the only
+   term left that grows faster than N: 237 ms of 0.42 s at N = 3200, x4
+   per doubling. It is propagation, not search: each decision moves the
+   bounds of every step after it, in a chain pinned at both ends. A tail
+   summary removes it, but the plan's form (a table over the tie's leaves
+   by enumeration) does not apply to this chain: its tie is a `bit[16]`.
+   An interval summary would, exactly only where the tail's projection is
+   an interval (here: sums of ranges), which needs an exactness analysis of
+   the constraints of the tail. Hubs no longer need K4: with slicing, the
+   fast path and the heap, a hub of 3200 members solves in 1.4 ms once,
+   and its members take that solution.
 7. G1b-G1d and G4 (scenario shapes) on top. Inference pieces are then
    bounded by K6.
 8. Widen `prop_id` and the decision-level cap.
