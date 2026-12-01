@@ -1,0 +1,16 @@
+[mdirenv: loading /packets/psstools/pssc-debug/.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/packages/packages.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/iverilog/iverilog/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/verilator/verilator/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/xezim/xezim/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/python/python/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/node/node/export.envrc
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 1 && #0.i.d1 == 1 && #0.i.d2 == 1 && #0.i.d3 == 1; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 1 && #0.i.d1 == 1 && #0.i.d2 == 1 && #0.i.d3 == 1; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 1 && #0.i.d1 == 1 && #0.i.d2 == 1 && #0.i.d3 == 1; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 2 && #0.i.d1 == 2 && #0.i.d2 == 2 && #0.i.d3 == 2; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 2 && #0.i.d1 == 2 && #0.i.d2 == 2 && #0.i.d3 == 2; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 2 && #0.i.d1 == 2 && #0.i.d2 == 2 && #0.i.d3 == 2; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+export  consts  pass  parse  ast2ir  scenario  lower  run   RSS MB  solves  reused  compiled  cones / max vars
+t       TGT=1   0/3   0.04   0.03    0.10      0.82   0.02  81      1       0       10        2 / 405
+t       TGT=2   0/3   0.04   0.03    0.10      0.83   0.02  81      1       0       10        2 / 405

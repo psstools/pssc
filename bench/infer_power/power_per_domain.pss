@@ -1,0 +1,75 @@
+import std_pkg::*;
+
+// Four power domains, levels 0 (off) .. 5 (full on). A child domain is never
+// above its parent (d1 <= d0, d2 <= d1, d3 <= d1). Each domain has its own
+// up and down action (8 writers of the pool).
+// The test wants every domain at TGT: a chain of 4*TGT transitions.
+compile if (!compile has(TGT)) { const int TGT = 1; }
+
+component pss_top {
+  state pwr_s {
+    rand bit[3] d0; rand bit[3] d1; rand bit[3] d2; rand bit[3] d3;
+    constraint d0 <= 5 && d1 <= 5 && d2 <= 5 && d3 <= 5;
+    constraint d1 <= d0 && d2 <= d1 && d3 <= d1;
+    constraint initial -> (d0 == 0 && d1 == 0 && d2 == 0 && d3 == 0);
+  }
+  pool pwr_s pp;
+  bind pp *;
+
+  action d0_up {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d1 == i.d1 && o.d2 == i.d2 && o.d3 == i.d3 && o.d0 == i.d0 + 1;
+    exec body { message(NONE, "d0_up -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d0_down {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d1 == i.d1 && o.d2 == i.d2 && o.d3 == i.d3 && o.d0 + 1 == i.d0;
+    exec body { message(NONE, "d0_down -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d1_up {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d0 == i.d0 && o.d2 == i.d2 && o.d3 == i.d3 && o.d1 == i.d1 + 1;
+    exec body { message(NONE, "d1_up -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d1_down {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d0 == i.d0 && o.d2 == i.d2 && o.d3 == i.d3 && o.d1 + 1 == i.d1;
+    exec body { message(NONE, "d1_down -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d2_up {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d0 == i.d0 && o.d1 == i.d1 && o.d3 == i.d3 && o.d2 == i.d2 + 1;
+    exec body { message(NONE, "d2_up -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d2_down {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d0 == i.d0 && o.d1 == i.d1 && o.d3 == i.d3 && o.d2 + 1 == i.d2;
+    exec body { message(NONE, "d2_down -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d3_up {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d0 == i.d0 && o.d1 == i.d1 && o.d2 == i.d2 && o.d3 == i.d3 + 1;
+    exec body { message(NONE, "d3_up -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action d3_down {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.d0 == i.d0 && o.d1 == i.d1 && o.d2 == i.d2 && o.d3 + 1 == i.d3;
+    exec body { message(NONE, "d3_down -> %d %d %d %d", o.d0, o.d1, o.d2, o.d3); }
+  }
+  action reach {
+    input pwr_s i;
+    constraint i.d0 == TGT && i.d1 == TGT && i.d2 == TGT && i.d3 == TGT;
+    exec body { message(NONE, "reached %d %d %d %d", i.d0, i.d1, i.d2, i.d3); }
+  }
+  action t {
+    activity { do reach; }
+  }
+}

@@ -1,0 +1,29 @@
+import std_pkg::*;
+
+// The transition is the state type's own constraint, through `prev`
+// (LRM 12.5): every object after the initial one moves d0 or d1 up by one.
+// The writer has only an output.
+compile if (!compile has(TGT)) { const int TGT = 3; }
+
+component pss_top {
+  state pwr_s {
+    rand bit[3] d0; rand bit[3] d1;
+    constraint d0 <= 5 && d1 <= 5 && d1 <= d0;
+    constraint initial -> (d0 == 0 && d1 == 0);
+    constraint !initial -> ((d0 == prev.d0 + 1 && d1 == prev.d1) ||
+                            (d1 == prev.d1 + 1 && d0 == prev.d0));
+  }
+  pool pwr_s pp;
+  bind pp *;
+
+  action step {
+    output pwr_s o;
+    exec body { message(NONE, "step %d %d", o.d0, o.d1); }
+  }
+  action reach {
+    input pwr_s i;
+    constraint i.d0 == TGT && i.d1 == TGT;
+    exec body { message(NONE, "reached %d %d", i.d0, i.d1); }
+  }
+  action T { activity { do reach; } }
+}

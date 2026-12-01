@@ -1,0 +1,66 @@
+[
+ {
+  "export": "T",
+  "consts": {},
+  "stages": {
+   "parse_link": 0.037179234030190855,
+   "ast2ir": 0.023552200000267476,
+   "scenario": 0.1598086209851317,
+   "lower": 0.5471249839756638
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.05788419698365033,
+    "solves": 16,
+    "reused": 1,
+    "compiles": 6,
+    "hits": 135,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.05495101399719715,
+    "solves": 17,
+    "reused": 0,
+    "compiles": 6,
+    "hits": 136,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.05521129199769348,
+    "solves": 17,
+    "reused": 0,
+    "compiles": 6,
+    "hits": 136,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 19,
+   "slots": 294,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 18,
+     "vars": 202,
+     "rand": 202,
+     "constraints": {
+      "INFER": 80,
+      "TYPE": 633
+     }
+    }
+   ]
+  },
+  "rss_mb": 78.12109375
+ }
+]

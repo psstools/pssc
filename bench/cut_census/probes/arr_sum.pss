@@ -1,0 +1,9 @@
+import std_pkg::*;
+component pss_top {
+  action A { rand bit[16] x; constraint x < 1000; }
+  action T {
+    A a[N];
+    constraint a.sum() == 50 * N;
+    activity { foreach (a[i]) { a[i]; } }
+  }
+}

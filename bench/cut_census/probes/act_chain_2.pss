@@ -1,0 +1,5 @@
+import std_pkg::*;
+component pss_top {
+  action A { rand bit[16] x; constraint x < 1000; }
+  action T { activity { l0: do A; l1: do A; constraint { l1.x > l0.x; } } }
+}

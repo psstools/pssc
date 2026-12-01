@@ -1,0 +1,291 @@
+# Cut points: solving a scenario a piece at a time
+
+Status: exploration, 2026-12-01. It feeds `packages/dv-solve/docs/design/
+scenario-shapes-design.md` §6 and §9, and works through that design's open
+questions (§7 below).
+
+## 1. The goal
+
+Owner direction, 2026-12-01:
+
+- Scenarios far larger than any one solve, solved a piece at a time.
+- Fast enough to keep pace with hardware emulation, with the scenario well
+  above the transaction level.
+- Rely on cut points as much as possible, and find them aggressively.
+- Tell users where a cut cannot be made, and why.
+- Make it the fastest engine possible. Market fit is assessed afterwards.
+
+Tools that solve a whole scenario at once cap how far they scale, and tools
+that solve piece by piece have been slow. A **cut** is a boundary that no
+solve crosses: the values on one side are fixed before the other side is
+solved. A cut is **exact** when it cannot change which scenarios are
+possible, and **granted** when the LRM permits it even if it is not exact.
+
+## 2. What the LRM allows
+
+Lookahead is mandatory (13.4.9). An earlier value must leave every later
+constraint satisfiable, including "those introduced by inferred actions,
+binding, and scheduling". Example 183 must behave as the single struct
+solve of Example 182, and lookahead reaches into sub-actions (13.4.10).
+A cut that is not exact is therefore a conformance bug unless the LRM grants
+it.
+
+**Granted cuts.** At these points the engine may commit and may fail later:
+
+| Cut | LRM | Note |
+|---|---|---|
+| After an exec block that writes constraint-relevant data | Clause 14 preamble, 13.4.13, 11.3.1.1 x | "Backtracking is not performed across exec blocks"; a conflict is an error |
+| Where runtime data enters (an import's result in `pre_solve`/`post_solve`, or body sampling) | Clause 1, 13.4.12 | Values that cannot be known ahead |
+| Between `repeat … while` iterations | 11.4.2, Ex 105 | The condition is computed at run time |
+| Between export-action calls | 20.10.1 | "Constraints and resource allocation are … not considered across" |
+| Procedural `randomize` | 13.4.6 | Always a local solve |
+
+**Exact cuts, earned by analysis.** These hold wherever the fixed side's
+constraint cone does not reach the free side:
+
+- A committed value is a constant. Anything that reaches the future only
+  through committed values is cut.
+- A handle reset (13.4.8) ends coupling through that handle. A loop's
+  iterations are independent unless a field outside the loop, a flow object,
+  a resource, an address claim or a state chain crosses them.
+- An action's residual (the variables that share nothing with its ports or
+  an enclosing scope) is independent of the rest (scenario-shapes §5.1).
+
+**Never cuttable without a summary of the future.** These constructs couple
+in both directions:
+- compound constraints over sub-action fields, including nested ones;
+- `with` and activity `constraint`, through lookahead;
+- `forall`;
+- flow-object attributes between producer and consumers (13.4.3), and `bind`;
+- state `prev` chains;
+- resource attributes shared by all claimers (13.4.4), and lock capacity;
+- `comp` choice, because it fixes pool binding;
+- select/if/match choices and `repeat` counts ("such that it yields legal
+  scheduling");
+- `replicate` counts and `schedule` order;
+- address claims whose lifetimes overlap, `permanent` claims, and
+  constrained transparent `addr`.
+
+For these, a piece may still be cut if it carries a projection of what the
+future needs (§4, K4).
+
+**Freedoms we can lean on:**
+- The inference limit is the tool's (Annex E c, 14.1).
+- Opaque address resolution is tool-defined (21.11.2).
+- Distributions are only loosely specified (13.1.13).
+- Parallel exec order is free when no objects are exchanged (13.4.12).
+
+## 3. Where bc stands
+
+Code map (paths in `packages/`; AT = ir-core `xf/pss_lower/action_tree.py`,
+ACT = be-bc `interp/activation.py`):
+
+- A cone is one union-find component over the exported action tree
+  (`_cones`, AT:2223). Every member node brings its whole layout
+  (`_vars`, AT:2248), even if only one field is shared.
+- Each traversal re-solves the **whole cone**. Committed nodes stay in the
+  problem as pinned variables (ACT:1633-1905). The cone's witness is reused
+  when the pins match (`_reuse`, ACT:1833); this is today's only
+  amortisation.
+- Hub variables owned by node 0 merge every node that touches them:
+  - resource rand attributes (AT:2078);
+  - state-pool initial objects (AT:1866);
+  - the nearest ancestor's `comp_slot` (AT:1282).
+- A compiled context is keyed by the **set of constraints in force**
+  (`ActivationTable.blob`, ACT:515). Every distinct liveness pattern
+  (branch, loop, `infer_on`) compiles afresh, and softs force a
+  whole-problem blob. The cache is an LRU of 64 entries of about 1 MiB each.
+- `ConeTable` (`cones.py`) is a static per-compound graph that "cuts no
+  edge (D18)". Nothing in the pipeline uses it.
+- The only cone report is `scripts/bench_bc.py`'s `cones / max vars`
+  column. Nothing says which construct caused a merge.
+
+**Census** (`bench/cut_census/`, 201 model/exports):
+
+- **Corpus (187):**
+  - 122 have no cone at all, and 29 have cones of one node.
+  - The largest cone is 9 nodes and 50 variables.
+  - 219 of 398 nodes are solved alone.
+- **Bench (12):** every node is in a cone. Cones average 9 nodes and 79
+  variables; the largest is 41 nodes, 405 variables and 713 constraints.
+- **Inference builds every cone above 4 nodes:** 870 of 896 cross-node
+  constraints. Its size depends on the model, not the scenario: up to
+  `MAX_DEPTH` = 8 times the number of producer types.
+- **The one cone that grows with scenario length** is a chain written over
+  siblings, either as parent constraints (`a[i+1].x > a[i].x`) or as an
+  activity constraint over labeled traversals. It grows as O(N).
+  - `repeat`, labeled `replicate`, `bind` pairs, parallel locks and state
+    sequences stay O(1).
+  - `constraint foreach` over a handle array, and `R[0].a.x` across
+    replicate iterations, are refused today. They will be O(N) once
+    supported.
+
+**Cuts taken today that are not exact.** These must be reported, not just
+sped up:
+- State flow, resource locks and buffer picks pass between nodes by
+  pinning, with no lookahead. That is fast, but it is a cut 13.4.9 does not
+  grant whenever the later side constrains the earlier one.
+  - The corpus lookahead cases pass, so the gap is in untested shapes.
+  - It needs a calibrated test per construct, as `test_lookahead.py` does.
+- Inference probes chronologically (`_infer_next`/`_chain_probe`). It is
+  exact only up to `MAX_DEPTH` and `MAX_SLOTS`. Past them, a valid
+  completion is missed (Annex E c allows a tool limit, so this is granted).
+
+Found on the way: `pytest -m perf tests/perf -k "jobs_seq and linear"` fails
+in this checkout with `KeyError: -1` at ir-core `pools.py:83`
+(`_ancestors`). It is not yet triaged.
+
+## 4. Cut techniques, most aggressive first
+
+| Id | Technique | Exact? | Gain | Cost |
+|---|---|---|---|---|
+| K1 | **Commit slicing.** A solve holds only the variables reachable from the current node through enabled constraints **without passing through a committed value**. Committed values fold to constants. | Yes | A pinned cone becomes the live frontier. Hubs vanish after their first solve. Retires committed sub-trees. | bc: a slice per solve (cached by frontier shape) |
+| K2 | **Variable-level cones.** Union variables, not node layouts. A node's unshared fields are its residual (shape/residual, scenario-shapes §5.1), solved alone. | Yes | Cone size is the shared closure, not the sum of layouts | ir-core `_cones`/`_vars` rework |
+| K3 | **One context per cone, constraints gated.** Compile every constraint once under an enable literal (G1a guards), and toggle by assumption instead of compiling per enabled subset. | Yes | No compile per liveness pattern. Compile costs 2-7× a solve (§6). | bc solve_cache; the G1a API is in place |
+| K4 | **Interface summaries.** The future side matters only through its projection onto the cut variables. Where the projection is static per (type, site), precompute it at compile time: a unary set, an interval when exact, a table when small. Carry it as a constraint instead of the future's variables. | Yes, if the projection is exact; otherwise do not cut | Turns hubs (resource attributes, `comp`) and long chains into O(1) pieces | ir-core: exactness checks; dv-solve: `enumerate` over interface variables |
+| K5 | **Iteration independence.** Prove a loop's iterations share nothing (13.4.8 reset, and no outer field, flow object, resource, claim or state crossing). | Yes | O(1) per iteration whatever the count | ir-core analysis |
+| K6 | **Growth by the failed core** (scenario-shapes §4.3) | Yes, up to the limit | Inference sized to the answering chain, not W^d | G1c/G1d |
+| K7 | **Granted cuts** (§2) | Granted | Exec blocks, runtime data, repeat-while, export calls | Mark them; nothing to solve across |
+| K8 | **Witness reuse** (today) | Yes | The first solve of a cone pays for the rest | Exists |
+
+Pieces that remain O(N) after K1-K5 are explicit chains over siblings and
+iterations. With K1 a chain solve sees only the uncommitted tail, O(N - i).
+With K8 one tail solve usually serves every later node. A long chain
+therefore costs O(N) total instead of O(N²), but its first solve is O(N).
+Only K4 (a summary of the tail, such as "x leaves room for N - i increasing
+values") makes the first solve O(1), and only where that summary is exact.
+That is the case to tell the user about (§5).
+
+## 5. Telling users where we cannot cut
+
+A **cut report**: static, located, and in the compiler's voice, like an
+optimisation remark.
+
+- `pssc cuts <model> [--export A]` (and a section in `--emit-manifest`)
+  lists, per export:
+  - each piece, with its node and variable counts;
+  - its **scaling class**: O(1), O(loop count), or hub (whole-scenario on
+    the first solve);
+  - for each merge, the constraint that caused it, at its `file:line`.
+- A warning for every piece that is not O(1), naming the construct and the
+  LRM clause that forbids the cut (from §2). Example:
+  `chain.pss:12: constraint a[i+1].x > a[i].x ties every traversal of a (13.4.9 lookahead); this piece grows with the replicate count`.
+  - Where the semantics allow a cheaper spelling, suggest it. For example,
+    when the chain is really a state, a state pool with `prev` is solved
+    incrementally.
+  - Make no suggestion that changes meaning.
+- A run-time summary (bc `--stats`, and the SV/py hosts) gives each
+  piece's solves, reuses, compiles, mean and peak solve time, and peak
+  variables, so the report can be checked against reality.
+- An opt-in **strict piecewise** mode makes a non-O(1) piece an error, for
+  users who must hold emulation rate. It is never the default: the LRM
+  requires the model to work either way.
+- Inexact cuts taken today (§3) are reported the same way, as long as they
+  remain.
+
+## 6. Speed
+
+Measured with dv-solve `bench/piece_overhead.py` at the Python API, per solve of a small cone (a chain
+of N 16-bit variables):
+
+| N | checkpoint/pin/solve/read/restore | reset+solve | build+compile |
+|---|---|---|---|
+| 4 | 4.6 µs | 5.0 µs | 30 µs |
+| 16 | 23 µs | 16 µs | 87 µs |
+| 64 | 154 µs | 139 µs | 337 µs |
+
+- Cost per variable grows with the piece (about 1.2 µs per variable at 4,
+  2.4 µs at 64). Finer cuts pay twice: smaller pieces, and each one
+  cheaper per variable.
+- Compile is 2-7× a solve, so K3 and session reuse are first-order.
+- Clause learning is required for arrangement solves. It took 0 ms against
+  9 s without it on an unsat tree of 160 groups (scenario-shapes §6.2).
+- Engine limits per context: 65,535 propagators (`uint16_t prop_id`) and
+  65,535 decision levels (`dvs_ctx_reserve_levels`). Both are far above an
+  O(1) piece.
+- Python overhead is in every number above. At emulation pace the run loop
+  must be native (rt-eng, the C engine), with Python only as a reference.
+  This repeats the pyvm-first, C-engine-later ruling (memory: the C engine
+  may lag); it does not change it.
+
+## 7. The open questions, through the lens of cuts
+
+These are scenario-shapes §9.
+
+1. **Sharing a producer.** Within a piece, yes: offer the piece's existing
+   instances. Across pieces sharing is free, because a committed producer's
+   object is a fixed supplier (K1). The binding literals are bounded by the
+   piece, not the scenario. **Recommend:** within a piece only.
+2. **Arrangement scope.** Neither per consumer nor per cone: **per piece**,
+   the consumer's K1 slice, which grows with K6 only as far as the core
+   asks. Two consumers share an arrangement only when their slices meet.
+3. **State demands in the arrangement.** The committed current state is a
+   cut (K1). A state demand needs no lookahead past it, except where a
+   buffer producer's choice depends on a state precondition. Keep it out by
+   default, and pull it in only when the slice contains such an edge. The
+   cut report shows when that happens.
+4. **Learning at the template level.** This is the biggest speed lever for
+   long runs. Pieces repeat: the same shapes and constraints with different
+   pins. A clause lifted to the shape, or a nogood keyed by
+   (piece signature, interface pins), carries across pieces in a session.
+   **Recommend:** measure piece repetition on the bench (piece-signature
+   histogram) before building it.
+5. **Growth count.** A per-piece budget, reported per piece by the cut
+   report, with `infer_limit` naming the piece and the demand.
+6. **Throughput target.** Estimate (owner's figures, 2026-12-01):
+   - An emulator at 1 MHz running a 1 GHz design covers 1 ms of design time
+     per real second.
+   - An NVMe controller at 1-3 M IOPS (4 KiB random) completes 1k-3k
+     commands per real second.
+   - At 1 to 5 actions per command, that is **1k-15k actions per real
+     second, about 100 µs per action**.
+   - **Target: at least 20k actions per real second per host core on an
+     NVMe queue bench, with no compile on the steady-state path.**
+   - Consequences:
+     - pieces of a few dozen variables;
+     - reused contexts (K3), since a compile is 30-340 µs;
+     - inference once per queue or phase, not per command;
+     - payload fills as bulk memory or import calls, never per-word PSS
+       loops;
+     - independent queues solved on separate cores, ahead of the emulator
+       up to the queue depth.
+
+   Earlier note on the measure: The engine's job
+   is O(1) pieces, so throughput is the per-piece cost (§6) times the piece
+   rate. Proposed measure: emulated actions per host second on
+   `bench/infer_buffer` and a long-scenario bench (to be written) at
+   N = 10^3 to 10^6 traversals.
+7. **Propagator id width.** Widen it anyway. The flags use 4 bits and the
+   priority 0-15, so they share one byte and `prop_id` gets 24 bits (16.7M)
+   in the same 24-byte header. It is free, and it gives margin for the
+   pieces that K4 cannot shrink. Do the same for decision levels.
+
+## 8. Proposed order
+
+Nothing is committed and nothing is started past G1a. Each step is
+measured against the census and §6 before the next.
+
+1. **Cut report, static** (§5), from today's cones: union-find edge
+   provenance in `_cones` and the scaling class. It is useful immediately,
+   and it is the instrument for everything after it.
+   **Done 2026-12-01:**
+   - Every cone constraint carries `cause` (`ScScopeConstraint.cause`;
+     never solved, never in images).
+   - ir-core `xf/pss_lower/cut_report.py` classes each piece O(1),
+     O(count), hub or model.
+   - `pssc cuts` gives text, `--json` and `--strict`.
+   - Tests: `tests/unit/test_cuts.py`; docs: `docs/cli.md`.
+   - Not yet: a location for inference and resource-attribute merges
+     (their constraints are generated, so they are reported with their
+     nodes only); the run-time half (`--stats`).
+2. **Long-scenario bench**: chains, hubs, loops and inference at N up to
+   10^6. It gives the piece-signature histogram (Q4) and the throughput
+   baseline (Q6).
+3. **K3**: one gated context per cone (uses G1a).
+4. **K1 + K2**: commit slicing on variable-level cones.
+5. **Lookahead calibration** for the inexact cuts of §3, and either make
+   them exact (K1 + K4) or report them.
+6. **K4** for hubs, then chains.
+7. G1b-G1d and G4 (scenario shapes) on top. Inference pieces are then
+   bounded by K6.
+8. Widen `prop_id` and the decision-level cap.

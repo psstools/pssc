@@ -1,0 +1,10 @@
+import std_pkg::*;
+component pss_top {
+  resource r_s { }
+  pool[4] r_s rp; bind rp *;
+  action A { lock r_s r; rand bit[8] x; }
+  action T {
+    A a[N];
+    activity { parallel { foreach (a[i]) { a[i]; } } }
+  }
+}

@@ -1,0 +1,22 @@
+[mdirenv: loading /packets/psstools/pssc-debug/.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/packages/packages.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/iverilog/iverilog/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/verilator/verilator/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/xezim/xezim/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/python/python/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/node/node/export.envrc
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 3 && #0.i.d1 == 3 && #0.i.d2 == 3 && #0.i.d3 == 3; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 3 && #0.i.d1 == 3 && #0.i.d2 == 3 && #0.i.d3 == 3; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 3 && #0.i.d1 == 3 && #0.i.d2 == 3 && #0.i.d3 == 3; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 4 && #0.i.d1 == 4 && #0.i.d2 == 4 && #0.i.d3 == 4; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 4 && #0.i.d1 == 4 && #0.i.d2 == 4 && #0.i.d3 == 4; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 4 && #0.i.d1 == 4 && #0.i.d2 == 4 && #0.i.d3 == 4; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 5 && #0.i.d1 == 5 && #0.i.d2 == 5 && #0.i.d3 == 5; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 5 && #0.i.d1 == 5 && #0.i.d2 == 5 && #0.i.d3 == 5; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 5 && #0.i.d1 == 5 && #0.i.d2 == 5 && #0.i.d3 == 5; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=
+export  consts  pass  parse  ast2ir  scenario  lower  run   RSS MB  solves  reused  compiled  cones / max vars
+t       TGT=1   3/3   0.04   0.02    0.08      0.15   0.01  72      15      4       6         2 / 101
+t       TGT=2   3/3   0.04   0.02    0.08      0.15   0.15  75      45      8       10        2 / 101
+t       TGT=3   0/3   0.04   0.02    0.09      0.16   0.03  74      9       0       10        2 / 101
+t       TGT=4   0/3   0.04   0.02    0.09      0.16   0.02  75      9       0       10        2 / 101
+t       TGT=5   0/3   0.04   0.02    0.08      0.16   0.02  75      9       0       10        2 / 101

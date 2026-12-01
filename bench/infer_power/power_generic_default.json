@@ -1,0 +1,278 @@
+[
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "1"
+  },
+  "stages": {
+   "parse_link": 0.037246201012749225,
+   "ast2ir": 0.02247232000809163,
+   "scenario": 0.07985563494730741,
+   "lower": 0.15285743202548474
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.002767287020106,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 2,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.001729288022034,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 3,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.00171625398798,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 151,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 101,
+     "rand": 101,
+     "constraints": {
+      "INFER": 40,
+      "TYPE": 316
+     }
+    }
+   ]
+  },
+  "rss_mb": 72.8828125
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "2"
+  },
+  "stages": {
+   "parse_link": 0.037016802991274744,
+   "ast2ir": 0.02126448502531275,
+   "scenario": 0.0802509100176394,
+   "lower": 0.15125278098275885
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.002597255981527,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 2,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.001667262986302,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 3,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.001650900987443,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 151,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 101,
+     "rand": 101,
+     "constraints": {
+      "INFER": 40,
+      "TYPE": 316
+     }
+    }
+   ]
+  },
+  "rss_mb": 72.625
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "3"
+  },
+  "stages": {
+   "parse_link": 0.03903795999940485,
+   "ast2ir": 0.022976210981141776,
+   "scenario": 0.07911868899827823,
+   "lower": 0.14963166799861938
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.002595464000478,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 2,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.00170862203231,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 3,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.001794737007003,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 151,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 101,
+     "rand": 101,
+     "constraints": {
+      "INFER": 40,
+      "TYPE": 316
+     }
+    }
+   ]
+  },
+  "rss_mb": 72.0
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "5"
+  },
+  "stages": {
+   "parse_link": 0.038901469961274415,
+   "ast2ir": 0.02288505801698193,
+   "scenario": 0.08321035699918866,
+   "lower": 0.15411048399982974
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.002674154995475,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 2,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.001732046017423,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   },
+   {
+    "seed": 3,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 10.001725142006762,
+    "solves": 3,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 0,
+    "lcg_retries": 2
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 151,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 101,
+     "rand": 101,
+     "constraints": {
+      "INFER": 40,
+      "TYPE": 316
+     }
+    }
+   ]
+  },
+  "rss_mb": 72.76171875
+ }
+]

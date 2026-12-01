@@ -243,6 +243,29 @@ pssc parse SOURCES... [--dump-ir FILE] [-q]
 Without `--dump-ir`, prints a one-line summary (`parsed OK: N types`). With
 `--dump-ir FILE`, writes the canonical `zuspec.ir.core.Context` as YAML.
 
+## `pssc cuts`
+
+Report the pieces each exported action's scenario is solved in, as the bc
+backend lowers it (`docs/design/cut-points.md`).
+
+```
+pssc cuts SOURCES... --root COMP [--export ACTION]... [-v] [--json] [--strict]
+```
+
+A piece is a cone of the action tree: actions whose fields are solved
+together. For each piece the report gives its nodes, variables and
+constraints, and how its size scales:
+
+- `O(1)`: it stays the same size;
+- `O(count)`: it grows with a handle array or replicate count;
+- `hub`: it is joined through a root variable, such as a resource attribute
+  or a state pool's initial object;
+- `model`: it was grown by inference.
+
+Each merge is listed at the source location of the constraint that made
+it, with the LRM clause that requires it. `-v` lists `O(1)` pieces too.
+`--strict` exits 1 when any piece is `O(count)`.
+
 ## `pssc test`
 
 Discover and run pssunit tests.

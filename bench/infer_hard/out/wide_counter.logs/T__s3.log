@@ -1,0 +1,12 @@
+inc 4 0
+mode 4 3
+inc 8 3
+inc 12 3
+inc 16 3
+inc 20 3
+inc 24 3
+inc 28 3
+inc 32 3
+inc 36 3
+inc 40 3
+reached 40 3

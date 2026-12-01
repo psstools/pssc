@@ -4,7 +4,8 @@ constraint's expression is not in the section (its cone's blobs and text
 hold it, P4.10b2), so it is left out of the tree comparison, as are source
 locations and docs; the blobs and text are compared instead. A buffer
 pick's inference candidates (``infer``, M9a2) are not in images until bc
-uses them (M9a3)."""
+uses them (M9a3). A constraint's ``cause`` is for the cut report only and
+is not in images either."""
 
 import dataclasses as dc
 import enum
@@ -12,7 +13,7 @@ import enum
 from zuspec.be.bc.format.writer import Section
 from zuspec.be.bc.model import ZbcModel
 
-_SKIP = {"loc", "doc", "doc_trailing", "constraint", "infer"}
+_SKIP = {"loc", "doc", "doc_trailing", "constraint", "infer", "cause"}
 
 
 def plain(x):

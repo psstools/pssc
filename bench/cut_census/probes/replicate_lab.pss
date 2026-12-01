@@ -1,0 +1,7 @@
+import std_pkg::*;
+component pss_top {
+  action A { rand bit[16] x; constraint x < 1000; }
+  action T {
+    activity { replicate (j : N) R[]: { do A with { x > j; }; } }
+  }
+}

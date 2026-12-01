@@ -1,0 +1,77 @@
+[
+ {
+  "export": "T",
+  "consts": {},
+  "stages": {
+   "parse_link": 0.0370131169911474,
+   "ast2ir": 0.022852342983242124,
+   "scenario": 0.08372405497357249,
+   "lower": 0.1830220029805787
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: branch 0 of a parallel cannot lock: '#0' (pss_top::reach) has no instance of ctl@0 left that the other branches do not lock (LRM 11.3.4: concurrent claims are not serialized)",
+    "run": 0.0012634829618036747,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: branch 0 of a parallel cannot lock: '#0' (pss_top::reach) has no instance of ctl@0 left that the other branches do not lock (LRM 11.3.4: concurrent claims are not serialized)",
+    "run": 0.0003690950106829405,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: branch 0 of a parallel cannot lock: '#0' (pss_top::reach) has no instance of ctl@0 left that the other branches do not lock (LRM 11.3.4: concurrent claims are not serialized)",
+    "run": 0.00031810696236789227,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 0,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 11,
+   "slots": 169,
+   "pools": 2,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 117,
+     "rand": 117,
+     "constraints": {
+      "INFER": 40,
+      "TYPE": 332
+     }
+    },
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    }
+   ]
+  },
+  "rss_mb": 72.1015625
+ }
+]

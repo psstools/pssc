@@ -1,0 +1,26 @@
+[mdirenv: loading /packets/psstools/pssc-debug/.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/packages/packages.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/iverilog/iverilog/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/verilator/verilator/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/xezim/xezim/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/python/python/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/node/node/export.envrc
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 9; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 9; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 9; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 12; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 12; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 12; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 1: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 20; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 2: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 20; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+  seed 3: ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 20; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22
+export  consts    pass  parse  ast2ir  scenario  lower  run   RSS MB  solves  reused  compiled  cones / max vars
+t       DEPTH=1   3/3   0.04   0.02    0.01      0.01   0.01  68      3       1       3         2 / 34
+t       DEPTH=2   3/3   0.03   0.02    0.01      0.01   0.00  68      4       2       4         2 / 34
+t       DEPTH=4   3/3   0.03   0.02    0.01      0.01   0.00  69      6       4       6         2 / 34
+t       DEPTH=6   3/3   0.04   0.02    0.01      0.01   0.00  69      8       6       8         2 / 34
+t       DEPTH=7   3/3   0.03   0.02    0.01      0.01   0.00  68      9       7       9         2 / 34
+t       DEPTH=8   3/3   0.03   0.02    0.01      0.01   0.00  68      10      8       10        2 / 34
+t       DEPTH=9   0/3   0.04   0.02    0.01      0.01   0.00  68      1       0       10        2 / 34
+t       DEPTH=12  0/3   0.04   0.02    0.01      0.01   0.00  68      1       0       10        2 / 34
+t       DEPTH=20  0/3   0.04   0.02    0.01      0.01   0.00  68      1       0       10        2 / 34

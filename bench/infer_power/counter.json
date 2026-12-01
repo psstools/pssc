@@ -1,0 +1,605 @@
+[
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "1"
+  },
+  "stages": {
+   "parse_link": 0.03573374397819862,
+   "ast2ir": 0.016951825993601233,
+   "scenario": 0.005836035998072475,
+   "lower": 0.01348083303309977
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.032768987002782524,
+    "solves": 3,
+    "reused": 1,
+    "compiles": 3,
+    "hits": 1,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.00047115900088101625,
+    "solves": 3,
+    "reused": 1,
+    "compiles": 3,
+    "hits": 1,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.0003825100138783455,
+    "solves": 3,
+    "reused": 1,
+    "compiles": 3,
+    "hits": 1,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.3203125
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "2"
+  },
+  "stages": {
+   "parse_link": 0.03422422398580238,
+   "ast2ir": 0.016412697033956647,
+   "scenario": 0.0057593490346334875,
+   "lower": 0.012893813021946698
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.0013994910405017436,
+    "solves": 4,
+    "reused": 2,
+    "compiles": 4,
+    "hits": 3,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.0006533470004796982,
+    "solves": 4,
+    "reused": 2,
+    "compiles": 4,
+    "hits": 3,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.0006123280036263168,
+    "solves": 4,
+    "reused": 2,
+    "compiles": 4,
+    "hits": 3,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 67.94140625
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "4"
+  },
+  "stages": {
+   "parse_link": 0.034032599010970443,
+   "ast2ir": 0.016191365022677928,
+   "scenario": 0.005786450987216085,
+   "lower": 0.013395190006121993
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.002229032979812473,
+    "solves": 6,
+    "reused": 4,
+    "compiles": 6,
+    "hits": 10,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.001659997971728444,
+    "solves": 6,
+    "reused": 4,
+    "compiles": 6,
+    "hits": 10,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.0013194169732742012,
+    "solves": 6,
+    "reused": 4,
+    "compiles": 6,
+    "hits": 10,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.890625
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "6"
+  },
+  "stages": {
+   "parse_link": 0.03640212002210319,
+   "ast2ir": 0.016415241989307106,
+   "scenario": 0.005848630040418357,
+   "lower": 0.01401740702567622
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.0034015700221061707,
+    "solves": 8,
+    "reused": 6,
+    "compiles": 8,
+    "hits": 21,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.003180087951477617,
+    "solves": 8,
+    "reused": 6,
+    "compiles": 8,
+    "hits": 21,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.002403907012194395,
+    "solves": 8,
+    "reused": 6,
+    "compiles": 8,
+    "hits": 21,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.80859375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "7"
+  },
+  "stages": {
+   "parse_link": 0.033939721004571766,
+   "ast2ir": 0.016796118987258524,
+   "scenario": 0.005729914002586156,
+   "lower": 0.013447669974993914
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.004557586973533034,
+    "solves": 9,
+    "reused": 7,
+    "compiles": 9,
+    "hits": 28,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.0030666920356452465,
+    "solves": 9,
+    "reused": 7,
+    "compiles": 9,
+    "hits": 28,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.0029991730116307735,
+    "solves": 9,
+    "reused": 7,
+    "compiles": 9,
+    "hits": 28,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.484375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "8"
+  },
+  "stages": {
+   "parse_link": 0.034206840966362506,
+   "ast2ir": 0.01632427901495248,
+   "scenario": 0.005869670014362782,
+   "lower": 0.013797877996694297
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.005069813982117921,
+    "solves": 10,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.0038143079727888107,
+    "solves": 10,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.0037601349758915603,
+    "solves": 10,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.0234375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "9"
+  },
+  "stages": {
+   "parse_link": 0.03521255002124235,
+   "ast2ir": 0.016938410990405828,
+   "scenario": 0.005813313007820398,
+   "lower": 0.01375927496701479
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 9; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0031372060184367,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 9; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0015181070193648338,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 9; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0013739619753323495,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.49609375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "12"
+  },
+  "stages": {
+   "parse_link": 0.03658459801226854,
+   "ast2ir": 0.01747435296420008,
+   "scenario": 0.0058883349993266165,
+   "lower": 0.013582627987489104
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 12; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0028713589999824762,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 12; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.001463342981878668,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 12; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0013462190399877727,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 68.171875
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "20"
+  },
+  "stages": {
+   "parse_link": 0.036336653982289135,
+   "ast2ir": 0.0167954980279319,
+   "scenario": 0.005890610045753419,
+   "lower": 0.013573600037489086
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 20; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0029174669762142003,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 20; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0014387950068339705,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.lvl == 20; ConstraintImplies; with #0.i.lvl=0, #0.i.initial=1; conflicting constraints: /packets/psstools/pssc-debug/bench/infer_power/counter.pss:22",
+    "run": 0.0013315409887582064,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 10,
+   "slots": 54,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 34,
+     "rand": 34,
+     "constraints": {
+      "INFER": 16,
+      "TYPE": 34
+     }
+    }
+   ]
+  },
+  "rss_mb": 67.796875
+ }
+]

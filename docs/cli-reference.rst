@@ -188,6 +188,29 @@ run the front end only; optionally dump IR
 ``-q, --quiet``
    (no description)
 
+``pssc cuts``
+-------------
+
+report the pieces each export's scenario is solved in
+
+``SOURCES``
+   PSS source file(s) (required)
+
+``--root ROOT``
+   the root component (as for the bc backend) (required)
+
+``--export ACTION``
+   report only this exported action (repeatable)
+
+``-v, --verbose``
+   list O(1) pieces too
+
+``--json``
+   write the report as JSON
+
+``--strict``
+   exit 1 if any piece grows with a count (O(count))
+
 ``pssc test``
 -------------
 

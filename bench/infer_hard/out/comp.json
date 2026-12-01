@@ -1,0 +1,69 @@
+[
+ {
+  "export": "T",
+  "consts": {},
+  "stages": {
+   "parse_link": 0.035732962016481906,
+   "ast2ir": 0.01889164897147566,
+   "scenario": 0.06167711003217846,
+   "lower": 0.4433417809777893
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 3 && #0.i.d1 == 3; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d1 <= #0.i.d0; ConstraintImplies; with #0.i.d0=0, #0.i.d1=0, #0.i.initial=1, #0.i$infer0.comp.which=0, #0.i$infer1.comp.which=1, #0.i$infer0.i$infer0.com",
+    "run": 0.004599063016939908,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 3,
+    "hits": 9,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 3 && #0.i.d1 == 3; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d1 <= #0.i.d0; ConstraintImplies; with #0.i.d0=0, #0.i.d1=0, #0.i.initial=1, #0.i$infer0.comp.which=0, #0.i$infer1.comp.which=1, #0.i$infer0.i$infer0.com",
+    "run": 0.0035042829695157707,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 3,
+    "hits": 9,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 3 && #0.i.d1 == 3; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d1 <= #0.i.d0; ConstraintImplies; with #0.i.d0=0, #0.i.d1=0, #0.i.initial=1, #0.i$infer0.comp.which=0, #0.i$infer1.comp.which=1, #0.i$infer0.i$infer0.com",
+    "run": 0.0033088590134866536,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 3,
+    "hits": 9,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 36,
+   "slots": 383,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 3,
+     "rand": 3,
+     "constraints": {
+      "TYPE": 3
+     }
+    },
+    {
+     "nodes": 35,
+     "vars": 275,
+     "rand": 241,
+     "constraints": {
+      "INFER": 102,
+      "TYPE": 343
+     }
+    }
+   ]
+  },
+  "rss_mb": 74.3984375
+ }
+]

@@ -1,0 +1,40 @@
+import std_pkg::*;
+
+// The writers live in two sub-component instances that share the root's
+// pool: c0's writer raises d0, c1's raises d1 (a component attribute set
+// at init decides which). The reader runs in the root; the chain alternates
+// instances.
+compile if (!compile has(TGT)) { const int TGT = 3; }
+
+state pwr_s {
+  rand bit[3] d0; rand bit[3] d1;
+  constraint d0 <= 5 && d1 <= 5 && d1 <= d0;
+  constraint initial -> (d0 == 0 && d1 == 0);
+}
+
+component ctl_c {
+  bit[1] which;
+  action up {
+    input  pwr_s i;
+    output pwr_s o;
+    rand bit[1] d;
+    constraint d == comp.which;
+    constraint (d == 0) -> { o.d0 == i.d0 + 1; o.d1 == i.d1; }
+    constraint (d == 1) -> { o.d1 == i.d1 + 1; o.d0 == i.d0; }
+    exec body { message(NONE, "step %d %d", o.d0, o.d1); }
+  }
+}
+
+component pss_top {
+  ctl_c c0;
+  ctl_c c1;
+  exec init_down { c0.which = 0; c1.which = 1; }
+  pool pwr_s pp;
+  bind pp *;
+  action reach {
+    input pwr_s i;
+    constraint i.d0 == TGT && i.d1 == TGT;
+    exec body { message(NONE, "reached %d %d", i.d0, i.d1); }
+  }
+  action T { activity { do reach; } }
+}

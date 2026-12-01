@@ -1,0 +1,28 @@
+import std_pkg::*;
+
+// Depth-N state chain, one writer: the end state is N steps away.
+compile if (!compile has(DEPTH)) { const int DEPTH = 4; }
+
+component pss_top {
+  state pwr_s {
+    rand bit[6] lvl;
+    constraint initial -> lvl == 0;
+  }
+  pool pwr_s pp;
+  bind pp *;
+
+  action step {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint o.lvl == i.lvl + 1;
+    exec body { message(NONE, "step %d -> %d", i.lvl, o.lvl); }
+  }
+  action reach {
+    input pwr_s i;
+    constraint i.lvl == DEPTH;
+    exec body { message(NONE, "reached %d", i.lvl); }
+  }
+  action t {
+    activity { do reach; }
+  }
+}

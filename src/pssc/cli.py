@@ -254,6 +254,10 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("-q", "--quiet", action="store_true")
     pa.set_defaults(func=_cmd_parse)
 
+    # --- cuts --------------------------------------------------------------
+    from . import cuts as _cuts
+    _cuts.add_parser(sub)
+
     # --- test --------------------------------------------------------------
     # `sources` is nargs="*", unlike compile/parse: a src-spec is a directory,
     # a glob or a filelist as well as a file, and running `pssc test` inside a

@@ -1,0 +1,38 @@
+import std_pkg::*;
+
+// A wide state: a 16-bit count and a 2-bit mode (262,144 states). `inc`
+// adds 1..4, `set_mode` changes the mode. The target needs ceil(TGT/4)
+// increments and one mode change. The state graph is too wide to build, so
+// the chain must be planned on the writers' constraints themselves.
+compile if (!compile has(TGT)) { const int TGT = 40; }
+
+component pss_top {
+  state cnt_s {
+    rand bit[16] count;
+    rand bit[2] mode;
+    constraint initial -> (count == 0 && mode == 0);
+  }
+  pool cnt_s cp;
+  bind cp *;
+
+  action inc {
+    input  cnt_s i;
+    output cnt_s o;
+    rand bit[3] step;
+    constraint step >= 1 && step <= 4;
+    constraint o.count == i.count + step && o.mode == i.mode;
+    exec body { message(NONE, "inc %d %d", o.count, o.mode); }
+  }
+  action set_mode {
+    input  cnt_s i;
+    output cnt_s o;
+    constraint o.count == i.count && o.mode != i.mode;
+    exec body { message(NONE, "mode %d %d", o.count, o.mode); }
+  }
+  action reach {
+    input cnt_s i;
+    constraint i.count == TGT && i.mode == 3;
+    exec body { message(NONE, "reached %d %d", i.count, i.mode); }
+  }
+  action T { activity { do reach; } }
+}

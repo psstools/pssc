@@ -1,0 +1,140 @@
+[
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "1"
+  },
+  "stages": {
+   "parse_link": 0.03921313397586346,
+   "ast2ir": 0.025209802959579974,
+   "scenario": 0.09676009102258831,
+   "lower": 0.8180054809781723
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 1 && #0.i.d1 == 1 && #0.i.d2 == 1 && #0.i.d3 == 1; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=",
+    "run": 0.0190217150375247,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 1 && #0.i.d1 == 1 && #0.i.d2 == 1 && #0.i.d3 == 1; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=",
+    "run": 0.016925445990636945,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 1 && #0.i.d1 == 1 && #0.i.d2 == 1 && #0.i.d3 == 1; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=",
+    "run": 0.016795136965811253,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 42,
+   "slots": 615,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 41,
+     "vars": 405,
+     "rand": 405,
+     "constraints": {
+      "INFER": 200,
+      "TYPE": 324
+     }
+    }
+   ]
+  },
+  "rss_mb": 81.3828125
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "2"
+  },
+  "stages": {
+   "parse_link": 0.040781966992653906,
+   "ast2ir": 0.026082488999236375,
+   "scenario": 0.09902069403324276,
+   "lower": 0.8297067380044609
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 2 && #0.i.d1 == 2 && #0.i.d2 == 2 && #0.i.d3 == 2; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=",
+    "run": 0.01942413399228826,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 2 && #0.i.d1 == 2 && #0.i.d2 == 2 && #0.i.d3 == 2; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=",
+    "run": 0.01714077702490613,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "error": "ScopeUnsatError: no values for traversal '#0' (pss_top::reach) satisfy the constraints in force: #0.i.d0 == 2 && #0.i.d1 == 2 && #0.i.d2 == 2 && #0.i.d3 == 2; #0.i.d0 <= 5 && #0.i.d1 <= 5 && #0.i.d2 <= 5 && #0.i.d3 <= 5; #0.i.d1 <= #0.i.d0 && #0.i.d2 <= #0.i.d1 && #0.i.d3 <= #0.i.d1; ConstraintImplies; with #0.i.d0=",
+    "run": 0.016987985000014305,
+    "solves": 1,
+    "reused": 0,
+    "compiles": 10,
+    "hits": 0,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 42,
+   "slots": 615,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 41,
+     "vars": 405,
+     "rand": 405,
+     "constraints": {
+      "INFER": 200,
+      "TYPE": 324
+     }
+    }
+   ]
+  },
+  "rss_mb": 80.66015625
+ }
+]

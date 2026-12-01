@@ -1,0 +1,14 @@
+[mdirenv: loading /packets/psstools/pssc-debug/.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/packages/packages.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/iverilog/iverilog/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/verilator/verilator/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/xezim/xezim/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/python/python/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/node/node/export.envrc
+export  consts    pass  parse  ast2ir  scenario  lower  run   RSS MB  solves  reused  compiled  cones / max vars
+t       DEPTH=8   3/3   0.03   0.02    0.03      0.34   0.01  74      10      8       10        2 / 258
+t       DEPTH=12  3/3   0.04   0.02    0.03      0.34   0.02  75      14      12      14        2 / 258
+t       DEPTH=16  3/3   0.03   0.02    0.03      0.34   0.04  75      18      16      18        2 / 258
+t       DEPTH=20  3/3   0.03   0.02    0.03      0.35   0.06  76      22      20      22        2 / 258
+t       DEPTH=24  3/3   0.04   0.02    0.03      0.34   0.08  76      26      24      26        2 / 258
+t       DEPTH=32  3/3   0.03   0.02    0.03      0.33   0.16  78      34      32      34        2 / 258

@@ -1,0 +1,7 @@
+import std_pkg::*;
+component pss_top {
+  state s_s { rand bit[8] v; constraint initial -> v == 0; }
+  pool s_s sp; bind sp *;
+  action step { input s_s i; output s_s o; rand bit[2] d; constraint o.v == i.v + d; }
+  action T { step s0; step s1; step s2; step s3; step s4; step s5; step s6; step s7; step s8; step s9; step s10; step s11; step s12; step s13; step s14; step s15; constraint s15.o.v == 16; activity { s0; s1; s2; s3; s4; s5; s6; s7; s8; s9; s10; s11; s12; s13; s14; s15; } }
+}

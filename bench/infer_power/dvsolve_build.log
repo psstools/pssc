@@ -1,0 +1,49 @@
+-- dv-solve: PACKAGES_DIR=/packets/psstools/pssc-debug/packages
+-- dv-solve: version 0.5.0
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /packets/psstools/pssc-debug/packages/dv-solve/build
+[1/44] Building C object CMakeFiles/kissat.dir/src/c/sat/kissat/src/build.c.o
+[2/44] dv-solve: build info
+[3/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_build_info.c.o
+[4/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_stack.c.o
+[5/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_nogood.c.o
+[6/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_block_alloc.c.o
+[7/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_conflict.c.o
+[8/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_shave.c.o
+[9/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_wiremask.c.o
+[10/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_trail.c.o
+[11/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_engine.c.o
+[12/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_checkpoint.c.o
+[13/44] Linking C static library libkissat.a
+[14/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_shape.c.o
+[15/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_ctx.c.o
+[16/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_oracle.c.o
+[17/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_clause_prop.c.o
+[18/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_propagate.c.o
+[19/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_kb.c.o
+[20/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_problem.c.o
+[21/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_cube.c.o
+[22/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_diffcycle.c.o
+[23/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_capture.c.o
+[24/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_costguided.c.o
+[25/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_oracle_core.c.o
+[26/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_smt2_emit.c.o
+[27/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_presolve.c.o
+[28/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_validate.c.o
+[29/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_parts.c.o
+[30/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_builder.c.o
+[31/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_placement.c.o
+[32/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_explain.c.o
+[33/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_handle.c.o
+[34/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_linprobe.c.o
+[35/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_lcg.c.o
+[36/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_sv.c.o
+[37/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_image.c.o
+[38/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_text.c.o
+[39/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_tmpl.c.o
+[40/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_compile.c.o
+[41/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_search.c.o
+[42/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_prop_templates.c.o
+[43/44] Building C object CMakeFiles/dv_solve.dir/src/c/dvs_bbsolver.c.o
+[44/44] Linking CXX shared library lib/libdv_solve.so

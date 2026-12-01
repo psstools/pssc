@@ -1,0 +1,13 @@
+clk 2
+clk 3
+step 1 0 0 0
+step 2 0 0 0
+step 2 1 0 0
+clk 7
+step 2 2 0 0
+step 2 2 1 0
+step 2 2 2 0
+clk 15
+step 2 2 2 1
+step 2 2 2 2
+reached 2 2 2 2

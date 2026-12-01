@@ -1,0 +1,5 @@
+import std_pkg::*;
+component pss_top {
+  action A { rand bit[16] x; constraint x < 1000; }
+  action T { activity { l0: do A; l1: do A; l2: do A; l3: do A; l4: do A; l5: do A; l6: do A; l7: do A; l8: do A; l9: do A; l10: do A; l11: do A; l12: do A; l13: do A; l14: do A; l15: do A; constraint { l1.x > l0.x; l2.x > l1.x; l3.x > l2.x; l4.x > l3.x; l5.x > l4.x; l6.x > l5.x; l7.x > l6.x; l8.x > l7.x; l9.x > l8.x; l10.x > l9.x; l11.x > l10.x; l12.x > l11.x; l13.x > l12.x; l14.x > l13.x; l15.x > l14.x; } } }
+}

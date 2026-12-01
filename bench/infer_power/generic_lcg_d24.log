@@ -1,0 +1,16 @@
+[mdirenv: loading /packets/psstools/pssc-debug/.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/packages/packages.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/iverilog/iverilog/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/verilator/verilator/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/xezim/xezim/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/python/python/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/node/node/export.envrc
+  seed 1: SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))
+  seed 2: SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))
+  seed 3: SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))
+export  consts  pass  parse  ast2ir  scenario  lower  run    RSS MB  solves  reused  compiled  cones / max vars
+t       TGT=1   3/3   0.04   0.02    0.23      1.12   0.02   83      15      4       6         2 / 293
+t       TGT=2   3/3   0.04   0.02    0.23      1.10   0.17   87      45      8       10        2 / 293
+t       TGT=3   3/3   0.04   0.02    0.23      1.11   1.84   92      91      12      14        2 / 293
+t       TGT=4   3/3   0.04   0.02    0.23      1.13   32.09  102     153     16      18        2 / 293
+t       TGT=5   0/3   0.04   0.02    0.23      1.10   23.75  121     20      0       21        2 / 293

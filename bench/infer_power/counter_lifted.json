@@ -1,0 +1,398 @@
+[
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "8"
+  },
+  "stages": {
+   "parse_link": 0.034941682999487966,
+   "ast2ir": 0.017230517987627536,
+   "scenario": 0.031803524994757026,
+   "lower": 0.34098723594797775
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.01287935598520562,
+    "solves": 10,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.01154535001842305,
+    "solves": 10,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.011408578953705728,
+    "solves": 10,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 66,
+   "slots": 390,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 65,
+     "vars": 258,
+     "rand": 258,
+     "constraints": {
+      "INFER": 128,
+      "TYPE": 258
+     }
+    }
+   ]
+  },
+  "rss_mb": 73.8671875
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "12"
+  },
+  "stages": {
+   "parse_link": 0.03584874398075044,
+   "ast2ir": 0.01676190400030464,
+   "scenario": 0.03132278803968802,
+   "lower": 0.3423370019881986
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.024501271022018045,
+    "solves": 14,
+    "reused": 12,
+    "compiles": 14,
+    "hits": 78,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.022456230013631284,
+    "solves": 14,
+    "reused": 12,
+    "compiles": 14,
+    "hits": 78,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.022575175971724093,
+    "solves": 14,
+    "reused": 12,
+    "compiles": 14,
+    "hits": 78,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 66,
+   "slots": 390,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 65,
+     "vars": 258,
+     "rand": 258,
+     "constraints": {
+      "INFER": 128,
+      "TYPE": 258
+     }
+    }
+   ]
+  },
+  "rss_mb": 74.6328125
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "16"
+  },
+  "stages": {
+   "parse_link": 0.03461119200801477,
+   "ast2ir": 0.016668456024490297,
+   "scenario": 0.03260065597714856,
+   "lower": 0.34380741795757785
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.040772229025606066,
+    "solves": 18,
+    "reused": 16,
+    "compiles": 18,
+    "hits": 136,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.03848754899809137,
+    "solves": 18,
+    "reused": 16,
+    "compiles": 18,
+    "hits": 136,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.0381745119811967,
+    "solves": 18,
+    "reused": 16,
+    "compiles": 18,
+    "hits": 136,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 66,
+   "slots": 390,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 65,
+     "vars": 258,
+     "rand": 258,
+     "constraints": {
+      "INFER": 128,
+      "TYPE": 258
+     }
+    }
+   ]
+  },
+  "rss_mb": 74.65625
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "20"
+  },
+  "stages": {
+   "parse_link": 0.034817987005226314,
+   "ast2ir": 0.016302036005072296,
+   "scenario": 0.031834825000260025,
+   "lower": 0.3456633590394631
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.05943706299876794,
+    "solves": 22,
+    "reused": 20,
+    "compiles": 22,
+    "hits": 210,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.05861560604535043,
+    "solves": 22,
+    "reused": 20,
+    "compiles": 22,
+    "hits": 210,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.05858520802576095,
+    "solves": 22,
+    "reused": 20,
+    "compiles": 22,
+    "hits": 210,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 66,
+   "slots": 390,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 65,
+     "vars": 258,
+     "rand": 258,
+     "constraints": {
+      "INFER": 128,
+      "TYPE": 258
+     }
+    }
+   ]
+  },
+  "rss_mb": 75.60546875
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "24"
+  },
+  "stages": {
+   "parse_link": 0.03509119799127802,
+   "ast2ir": 0.016567021957598627,
+   "scenario": 0.03191748296376318,
+   "lower": 0.34408657101448625
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.0851574509870261,
+    "solves": 26,
+    "reused": 24,
+    "compiles": 26,
+    "hits": 300,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.0840953949955292,
+    "solves": 26,
+    "reused": 24,
+    "compiles": 26,
+    "hits": 300,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.08488283702172339,
+    "solves": 26,
+    "reused": 24,
+    "compiles": 26,
+    "hits": 300,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 66,
+   "slots": 390,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 65,
+     "vars": 258,
+     "rand": 258,
+     "constraints": {
+      "INFER": 128,
+      "TYPE": 258
+     }
+    }
+   ]
+  },
+  "rss_mb": 76.38671875
+ },
+ {
+  "export": "t",
+  "consts": {
+   "DEPTH": "32"
+  },
+  "stages": {
+   "parse_link": 0.034617113997228444,
+   "ast2ir": 0.015734193031676114,
+   "scenario": 0.03190726297907531,
+   "lower": 0.3341707499930635
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.1575961629860103,
+    "solves": 34,
+    "reused": 32,
+    "compiles": 34,
+    "hits": 528,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.15622100897599012,
+    "solves": 34,
+    "reused": 32,
+    "compiles": 34,
+    "hits": 528,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.15573563397629187,
+    "solves": 34,
+    "reused": 32,
+    "compiles": 34,
+    "hits": 528,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 66,
+   "slots": 390,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 2,
+     "rand": 2,
+     "constraints": {
+      "TYPE": 2
+     }
+    },
+    {
+     "nodes": 65,
+     "vars": 258,
+     "rand": 258,
+     "constraints": {
+      "INFER": 128,
+      "TYPE": 258
+     }
+    }
+   ]
+  },
+  "rss_mb": 77.75
+ }
+]

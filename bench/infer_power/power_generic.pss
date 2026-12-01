@@ -1,0 +1,42 @@
+import std_pkg::*;
+
+// Four power domains, levels 0 (off) .. 5 (full on). A child domain is never
+// above its parent (d1 <= d0, d2 <= d1, d3 <= d1). One transition action
+// moves exactly one domain one level up or down; the solver picks which.
+// The test wants every domain at TGT: a chain of 4*TGT transitions.
+compile if (!compile has(TGT)) { const int TGT = 1; }
+
+component pss_top {
+  state pwr_s {
+    rand bit[3] d0; rand bit[3] d1; rand bit[3] d2; rand bit[3] d3;
+    constraint d0 <= 5 && d1 <= 5 && d2 <= 5 && d3 <= 5;
+    constraint d1 <= d0 && d2 <= d1 && d3 <= d1;
+    constraint initial -> (d0 == 0 && d1 == 0 && d2 == 0 && d3 == 0);
+  }
+  pool pwr_s pp;
+  bind pp *;
+
+  action transition {
+    input  pwr_s i;
+    output pwr_s o;
+    rand bit[2] dom;
+    rand bit up;
+    constraint (dom == 0 && up == 1) -> { o.d1 == i.d1; o.d2 == i.d2; o.d3 == i.d3; o.d0 == i.d0 + 1; }
+    constraint (dom == 0 && up == 0) -> { o.d1 == i.d1; o.d2 == i.d2; o.d3 == i.d3; o.d0 + 1 == i.d0; }
+    constraint (dom == 1 && up == 1) -> { o.d0 == i.d0; o.d2 == i.d2; o.d3 == i.d3; o.d1 == i.d1 + 1; }
+    constraint (dom == 1 && up == 0) -> { o.d0 == i.d0; o.d2 == i.d2; o.d3 == i.d3; o.d1 + 1 == i.d1; }
+    constraint (dom == 2 && up == 1) -> { o.d0 == i.d0; o.d1 == i.d1; o.d3 == i.d3; o.d2 == i.d2 + 1; }
+    constraint (dom == 2 && up == 0) -> { o.d0 == i.d0; o.d1 == i.d1; o.d3 == i.d3; o.d2 + 1 == i.d2; }
+    constraint (dom == 3 && up == 1) -> { o.d0 == i.d0; o.d1 == i.d1; o.d2 == i.d2; o.d3 == i.d3 + 1; }
+    constraint (dom == 3 && up == 0) -> { o.d0 == i.d0; o.d1 == i.d1; o.d2 == i.d2; o.d3 + 1 == i.d3; }
+    exec body { message(NONE, "transition dom=%d up=%d -> %d %d %d %d", dom, up, o.d0, o.d1, o.d2, o.d3); }
+  }
+  action reach {
+    input pwr_s i;
+    constraint i.d0 == TGT && i.d1 == TGT && i.d2 == TGT && i.d3 == TGT;
+    exec body { message(NONE, "reached %d %d %d %d", i.d0, i.d1, i.d2, i.d3); }
+  }
+  action t {
+    activity { do reach; }
+  }
+}

@@ -1,0 +1,3 @@
+SOLVE lcg=0 0.000s plain=None 0.000s
+SOLVE lcg=1 0.000s plain=1 0.000s
+SOLVE lcg=1 0.000s plain=2 0.174s

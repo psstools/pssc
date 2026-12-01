@@ -1,0 +1,335 @@
+[
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "1"
+  },
+  "stages": {
+   "parse_link": 0.04086446698056534,
+   "ast2ir": 0.02244155202060938,
+   "scenario": 0.23261274700053036,
+   "lower": 1.1243412650073878
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.018407966010272503,
+    "solves": 15,
+    "reused": 4,
+    "compiles": 6,
+    "hits": 10,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.01745231298264116,
+    "solves": 15,
+    "reused": 4,
+    "compiles": 6,
+    "hits": 10,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.015308510977774858,
+    "solves": 15,
+    "reused": 4,
+    "compiles": 6,
+    "hits": 10,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 26,
+   "slots": 423,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 25,
+     "vars": 293,
+     "rand": 293,
+     "constraints": {
+      "INFER": 120,
+      "TYPE": 940
+     }
+    }
+   ]
+  },
+  "rss_mb": 83.375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "2"
+  },
+  "stages": {
+   "parse_link": 0.04119805304799229,
+   "ast2ir": 0.02253537200158462,
+   "scenario": 0.2325735919876024,
+   "lower": 1.1007691759732552
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 0.1830599710228853,
+    "solves": 45,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 0.1633890260127373,
+    "solves": 45,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 0.1639717579819262,
+    "solves": 45,
+    "reused": 8,
+    "compiles": 10,
+    "hits": 36,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 26,
+   "slots": 423,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 25,
+     "vars": 293,
+     "rand": 293,
+     "constraints": {
+      "INFER": 120,
+      "TYPE": 940
+     }
+    }
+   ]
+  },
+  "rss_mb": 87.12109375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "3"
+  },
+  "stages": {
+   "parse_link": 0.03981986298458651,
+   "ast2ir": 0.02256006799871102,
+   "scenario": 0.2312191980308853,
+   "lower": 1.1108245630166493
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 1.8163964610430412,
+    "solves": 91,
+    "reused": 12,
+    "compiles": 14,
+    "hits": 78,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 1.7997816869756207,
+    "solves": 91,
+    "reused": 12,
+    "compiles": 14,
+    "hits": 78,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 1.9123241580091417,
+    "solves": 91,
+    "reused": 12,
+    "compiles": 14,
+    "hits": 78,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 26,
+   "slots": 423,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 25,
+     "vars": 293,
+     "rand": 293,
+     "constraints": {
+      "INFER": 120,
+      "TYPE": 940
+     }
+    }
+   ]
+  },
+  "rss_mb": 91.828125
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "4"
+  },
+  "stages": {
+   "parse_link": 0.04143976396881044,
+   "ast2ir": 0.02222864597570151,
+   "scenario": 0.2299798930180259,
+   "lower": 1.132199369953014
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 30.274438539985567,
+    "solves": 153,
+    "reused": 16,
+    "compiles": 18,
+    "hits": 136,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 2,
+    "run": 32.48671758099226,
+    "solves": 153,
+    "reused": 16,
+    "compiles": 18,
+    "hits": 136,
+    "lcg_retries": 0
+   },
+   {
+    "seed": 3,
+    "run": 33.50882938300492,
+    "solves": 153,
+    "reused": 16,
+    "compiles": 18,
+    "hits": 136,
+    "lcg_retries": 0
+   }
+  ],
+  "tree": {
+   "nodes": 26,
+   "slots": 423,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 25,
+     "vars": 293,
+     "rand": 293,
+     "constraints": {
+      "INFER": 120,
+      "TYPE": 940
+     }
+    }
+   ]
+  },
+  "rss_mb": 101.93359375
+ },
+ {
+  "export": "t",
+  "consts": {
+   "TGT": "5"
+  },
+  "stages": {
+   "parse_link": 0.04348165600094944,
+   "ast2ir": 0.023184499994385988,
+   "scenario": 0.23435898002935573,
+   "lower": 1.0978219019598328
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 24.811323365021963,
+    "solves": 20,
+    "reused": 0,
+    "compiles": 21,
+    "hits": 0,
+    "lcg_retries": 1
+   },
+   {
+    "seed": 2,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 23.291283516969997,
+    "solves": 20,
+    "reused": 0,
+    "compiles": 21,
+    "hits": 0,
+    "lcg_retries": 1
+   },
+   {
+    "seed": 3,
+    "error": "SolveBudgetError: choosing values for traversal '#0' (pss_top::reach): the solver gave up after 10000 restarts; the constraints may have no solution, or need more search than the budget allows (raise it with run_model(max_restarts=...))",
+    "run": 23.135435939009767,
+    "solves": 20,
+    "reused": 0,
+    "compiles": 21,
+    "hits": 0,
+    "lcg_retries": 1
+   }
+  ],
+  "tree": {
+   "nodes": 26,
+   "slots": 423,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 5,
+     "rand": 5,
+     "constraints": {
+      "TYPE": 4
+     }
+    },
+    {
+     "nodes": 25,
+     "vars": 293,
+     "rand": 293,
+     "constraints": {
+      "INFER": 120,
+      "TYPE": 940
+     }
+    }
+   ]
+  },
+  "rss_mb": 121.1953125
+ }
+]

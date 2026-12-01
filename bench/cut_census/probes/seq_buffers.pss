@@ -1,0 +1,11 @@
+import std_pkg::*;
+component pss_top {
+  buffer b_s { rand bit[8] v; }
+  pool b_s bp; bind bp *;
+  action P { output b_s o; }
+  action C { input b_s i; constraint i.v > 3; }
+  action T {
+    P p[N]; C c[N];
+    activity { foreach (p[i]) { p[i]; c[i]; bind p[i].o c[i].i; } }
+  }
+}

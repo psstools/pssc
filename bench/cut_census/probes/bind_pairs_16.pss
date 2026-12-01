@@ -1,0 +1,8 @@
+import std_pkg::*;
+component pss_top {
+  buffer b_s { rand bit[8] v; }
+  pool b_s bp; bind bp *;
+  action P { output b_s o; }
+  action C { input b_s i; constraint i.v > 3; }
+  action T { P p0; C c0; P p1; C c1; P p2; C c2; P p3; C c3; P p4; C c4; P p5; C c5; P p6; C c6; P p7; C c7; P p8; C c8; P p9; C c9; P p10; C c10; P p11; C c11; P p12; C c12; P p13; C c13; P p14; C c14; P p15; C c15; activity { p0; c0; p1; c1; p2; c2; p3; c3; p4; c4; p5; c5; p6; c6; p7; c7; p8; c8; p9; c9; p10; c10; p11; c11; p12; c12; p13; c13; p14; c14; p15; c15; bind p0.o c0.i; bind p1.o c1.i; bind p2.o c2.i; bind p3.o c3.i; bind p4.o c4.i; bind p5.o c5.i; bind p6.o c6.i; bind p7.o c7.i; bind p8.o c8.i; bind p9.o c9.i; bind p10.o c10.i; bind p11.o c11.i; bind p12.o c12.i; bind p13.o c13.i; bind p14.o c14.i; bind p15.o c15.i; } }
+}
