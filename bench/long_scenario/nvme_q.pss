@@ -1,0 +1,270 @@
+// An NVMe queue workload for the long-scenario bench (cut-points.md §8 step 2).
+//
+// The host fills a submission queue with QD commands, rings the doorbell, and
+// repeats NQ times: N = NQ * QD commands. Each export shapes the same command
+// stream so that one scaling class of cut-points.md §5 dominates:
+//
+//   io_flat     each command alone                              alone / O(1)
+//   io_queued   commands tied to their queue's setup (a `with`)  O(1) per queue
+//   io_pair     a write and a read-back of the same blocks       O(1)
+//   io_window   8 commands of a queue in one action, their blocks
+//               in order and disjoint                            O(count) in 8
+//   io_sq       commands lock a submission queue resource and
+//               read its attributes                              hub
+//   io_readback each read infers the write that produced its data  model
+//   io_ready    each command needs the controller ready (state)  state input
+//
+// NQ and QD are the scenario size; a file parsed first may set them.
+import std_pkg::*;
+
+compile if (!compile has(NQ)) {
+    const int NQ = 10;
+}
+compile if (!compile has(QD)) {
+    const int QD = 8;
+}
+
+package nvme_pkg {
+    enum opc_e { OPC_FLUSH, OPC_WRITE, OPC_READ }
+
+    // A submission queue entry, the fields a driver chooses.
+    struct sqe_s {
+        rand opc_e    opc;
+        rand bit[16]  cid;
+        rand bit[32]  nsid;
+        rand bit[64]  slba;
+        rand bit[16]  nlb;           // blocks - 1
+        rand bit[64]  prp1;
+
+        constraint nsid in [1..4];
+        constraint nlb < 64;
+        constraint slba + nlb < 0x100000;
+        constraint prp1 % 4096 == 0;
+        constraint prp1 in [0x10000000..0x1FFFF000];
+        constraint opc == OPC_FLUSH -> (slba == 0 && nlb == 0);
+    }
+
+    state ctrl_s {
+        rand bool ready;
+        rand bit[8] mps;             // memory page size, log2 - 12
+        constraint initial -> !ready;
+        constraint ready -> mps < 4;
+    }
+
+    buffer blocks_b {
+        rand bit[32] nsid;
+        rand bit[64] slba;
+        rand bit[16] nlb;
+    }
+
+    resource sq_r {
+        rand bit[16] qid;
+        rand bit[16] depth;
+        constraint qid in [1..64];
+        constraint depth in [16..1024];
+    }
+}
+
+component pss_top {
+    import nvme_pkg::*;
+
+    pool [4] sq_r    sqs;      bind sqs *;
+    pool blocks_b    blk_pool; bind blk_pool *;
+    pool ctrl_s      ctrl;     bind ctrl *;
+
+    // -- one command -------------------------------------------------------
+
+    action cmd_a {
+        rand sqe_s e;
+        rand bit[16] qid;
+        constraint qid in [1..64];
+        exec body {
+            message(NONE, "CMD q=%u cid=%u opc=%u ns=%u slba=%u nlb=%u",
+                    qid, e.cid, e.opc, e.nsid, e.slba, e.nlb);
+        }
+    }
+
+    action sq_setup_a {
+        rand bit[16] qid;
+        rand bit[32] nsid;
+        rand bit[64] lo;             // the queue's block window
+        rand bit[64] hi;
+        constraint qid in [1..64];
+        constraint nsid in [1..4];
+        constraint lo < hi;
+        constraint hi - lo in [256..4096];
+        constraint hi < 0x100000;
+        exec body { message(NONE, "SQ q=%u ns=%u lo=%u hi=%u", qid, nsid, lo, hi); }
+    }
+
+    action doorbell_a {
+        rand bit[16] tail;
+        exec body { message(NONE, "DB tail=%u", tail); }
+    }
+
+    // -- exports -----------------------------------------------------------
+
+    action io_flat {
+        activity {
+            repeat (NQ) {
+                repeat (QD) { do cmd_a; }
+                do doorbell_a;
+            }
+        }
+    }
+
+    action queue_a {
+        sq_setup_a s;
+        activity {
+            s;
+            repeat (QD) {
+                do cmd_a with {
+                    qid == s.qid;
+                    e.nsid == s.nsid;
+                    e.opc != OPC_FLUSH -> (e.slba >= s.lo && e.slba + e.nlb < s.hi);
+                };
+            }
+            do doorbell_a with { tail == QD; };
+        }
+    }
+
+    action io_queued {
+        activity { repeat (NQ) { do queue_a; } }
+    }
+
+    action pair_a {
+        cmd_a w, r;
+        constraint w.e.opc == OPC_WRITE;
+        constraint r.e.opc == OPC_READ;
+        constraint r.e.nsid == w.e.nsid;
+        constraint r.e.slba == w.e.slba;
+        constraint r.e.nlb <= w.e.nlb;
+        constraint r.qid == w.qid;
+        activity { w; r; }
+    }
+
+    action io_pair {
+        activity {
+            repeat (NQ) {
+                repeat (QD / 2) { do pair_a; }
+                do doorbell_a;
+            }
+        }
+    }
+
+    // Eight commands of one queue, their blocks in order and disjoint. The
+    // constraints are written out: `constraint foreach` over an action
+    // handle array does not lower on bc yet, and `foreach` traversing it
+    // runs the wrong nodes (long-scenario-bench.md, gaps).
+    action window_a {
+        cmd_a c[8];
+        constraint {
+            c[0].e.opc != OPC_FLUSH;
+            c[1].e.opc != OPC_FLUSH;
+            c[2].e.opc != OPC_FLUSH;
+            c[3].e.opc != OPC_FLUSH;
+            c[4].e.opc != OPC_FLUSH;
+            c[5].e.opc != OPC_FLUSH;
+            c[6].e.opc != OPC_FLUSH;
+            c[7].e.opc != OPC_FLUSH;
+            c[1].qid == c[0].qid;
+            c[2].qid == c[0].qid;
+            c[3].qid == c[0].qid;
+            c[4].qid == c[0].qid;
+            c[5].qid == c[0].qid;
+            c[6].qid == c[0].qid;
+            c[7].qid == c[0].qid;
+            c[1].e.slba > c[0].e.slba + c[0].e.nlb;
+            c[2].e.slba > c[1].e.slba + c[1].e.nlb;
+            c[3].e.slba > c[2].e.slba + c[2].e.nlb;
+            c[4].e.slba > c[3].e.slba + c[3].e.nlb;
+            c[5].e.slba > c[4].e.slba + c[4].e.nlb;
+            c[6].e.slba > c[5].e.slba + c[5].e.nlb;
+            c[7].e.slba > c[6].e.slba + c[6].e.nlb;
+        }
+        activity { c[0]; c[1]; c[2]; c[3]; c[4]; c[5]; c[6]; c[7]; }
+    }
+
+    action io_window {
+        activity {
+            repeat (NQ * QD / 8) {
+                do window_a;
+                do doorbell_a;
+            }
+        }
+    }
+
+    action sq_cmd_a {
+        rand sqe_s e;
+        lock sq_r sq;
+        constraint e.cid < sq.depth;
+        exec body {
+            message(NONE, "CMD q=%u sq=%u dep=%u cid=%u opc=%u ns=%u slba=%u nlb=%u",
+                    sq.qid, sq.instance_id, sq.depth, e.cid, e.opc, e.nsid, e.slba, e.nlb);
+        }
+    }
+
+    action io_sq {
+        activity {
+            repeat (NQ) {
+                repeat (QD) { do sq_cmd_a; }
+                do doorbell_a;
+            }
+        }
+    }
+
+    action write_a {
+        rand sqe_s e;
+        output blocks_b o;
+        constraint e.opc == OPC_WRITE;
+        constraint o.nsid == e.nsid;
+        constraint o.slba == e.slba;
+        constraint o.nlb == e.nlb;
+        exec body { message(NONE, "WR ns=%u slba=%u nlb=%u", e.nsid, e.slba, e.nlb); }
+    }
+
+    action read_a {
+        rand sqe_s e;
+        input blocks_b i;
+        constraint e.opc == OPC_READ;
+        constraint e.nsid == i.nsid;
+        constraint e.slba == i.slba;
+        constraint e.nlb <= i.nlb;
+        exec body { message(NONE, "RD ns=%u slba=%u nlb=%u", e.nsid, e.slba, e.nlb); }
+    }
+
+    action io_readback {
+        activity {
+            repeat (NQ) {
+                repeat (QD / 2) { do read_a; }
+                do doorbell_a;
+            }
+        }
+    }
+
+    action enable_a {
+        input  ctrl_s pre;
+        output ctrl_s post;
+        constraint !pre.ready;
+        constraint post.ready;
+        exec body { message(NONE, "EN mps=%u", post.mps); }
+    }
+
+    action ready_cmd_a {
+        rand sqe_s e;
+        input ctrl_s c;
+        constraint c.ready;
+        constraint e.prp1 % (4096 << c.mps) == 0;
+        exec body { message(NONE, "CMD cid=%u opc=%u prp=%u", e.cid, e.opc, e.prp1); }
+    }
+
+    action io_ready {
+        activity {
+            do enable_a;
+            repeat (NQ) {
+                repeat (QD) { do ready_cmd_a; }
+                do doorbell_a;
+            }
+        }
+    }
+}

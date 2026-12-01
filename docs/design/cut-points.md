@@ -197,7 +197,9 @@ of N 16-bit variables):
 - Cost per variable grows with the piece (about 1.2 µs per variable at 4,
   2.4 µs at 64). Finer cuts pay twice: smaller pieces, and each one
   cheaper per variable.
-- Compile is 2-7× a solve, so K3 and session reuse are first-order.
+- Compile is 2-7× a solve. Session reuse is first-order; K3 turned out
+  not to be on pyvm, because a run meets only a few piece signatures and
+  the cache compiles each once (§8 step 3).
 - Clause learning is required for arrangement solves. It took 0 ms against
   9 s without it on an unsat tree of 160 groups (scenario-shapes §6.2).
 - Engine limits per context: 65,535 propagators (`uint16_t prop_id`) and
@@ -262,7 +264,7 @@ These are scenario-shapes §9.
 
 ## 8. Proposed order
 
-Nothing is committed and nothing is started past G1a. Each step is
+Steps 1-3 are done (K3 itself deferred, see step 3); step 4 is next. Each step is
 measured against the census and §6 before the next.
 
 1. **Cut report, static** (§5), from today's cones: union-find edge
@@ -281,7 +283,25 @@ measured against the census and §6 before the next.
 2. **Long-scenario bench**: chains, hubs, loops and inference at N up to
    10^6. It gives the piece-signature histogram (Q4) and the throughput
    baseline (Q6).
+   **Done 2026-12-01** (`long-scenario-bench.md`):
+   - 9k-24k actions/s on pyvm, flat in N to 10^6, constant RSS.
+   - dv-solve is 4-9% of an action, and 2-4 piece signatures cover a
+     whole run.
+   - It found and fixed a silently wrong `foreach` over handle arrays
+     (ir-core) and an O(N^2) buffer pick (be-bc).
+   - Two gaps stay open (§4 there).
 3. **K3**: one gated context per cone (uses G1a).
+   **Done 2026-12-01 as per-signature caching; K3 itself deferred**
+   (`long-scenario-bench.md` §5):
+   - What is the same for every solve of a piece signature (the blob
+     tuple, what gates each constraint, the pin and write-back plans) is
+     computed once, in be-bc. Output is byte-identical.
+   - 18.9k-31k actions/s on pyvm (was 9k-24k); five of seven exports
+     reach 20k.
+   - K3's gain is bounded by compile time, which is 2-4 compiles a run on
+     the long-scenario bench and 1-7% of the run on the inference benches.
+     It waits for a model that churns liveness patterns, or for the C
+     engine to run activations.
 4. **K1 + K2**: commit slicing on variable-level cones.
 5. **Lookahead calibration** for the inexact cuts of §3, and either make
    them exact (K1 + K4) or report them.

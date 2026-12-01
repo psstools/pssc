@@ -1,0 +1,25 @@
+export       consts          pass  parse  ast2ir  scenario  lower  run    actions  act/s  RSS MB  solves   reused  compiled  cones / max vars
+io_flat      QD=8 NQ=125     1/1   0.05   0.03    0.01      0.15   0.05   1125     23612  75      1125     0       2         0 / 0
+io_flat      QD=8 NQ=125000  1/1   0.05   0.03    0.01      0.15   47.07  1125000  23899  74      1125000  0       2         0 / 0
+io_readback  QD=8 NQ=125     1/1   0.05   0.03    0.01      0.15   0.05   626      13787  74      627      0       3         1 / 19
+io_readback  QD=8 NQ=125000  1/1   0.05   0.03    0.01      0.15   43.49  625001   14373  74      625002   0       3         1 / 19
+
+io_flat QD=8 NQ=125 seed 1: 1125 solve sessions, 2 problems, 2 signatures; the top 2 hold 100.0%
+  problem 0      11 vars    0 pinned      1000 solves      3.1 us/solve
+  problem 1       1 vars    0 pinned       125 solves      2.0 us/solve
+
+io_flat QD=8 NQ=125000 seed 1: 1125000 solve sessions, 2 problems, 2 signatures; the top 2 hold 100.0%
+  problem 0      11 vars    0 pinned   1000000 solves      3.0 us/solve
+  problem 1       1 vars    0 pinned    125000 solves      2.0 us/solve
+
+io_readback QD=8 NQ=125 seed 1: 627 solve sessions, 3 problems, 4 signatures; the top 4 hold 100.0%
+  problem 1      23 vars    4 pinned       499 solves      3.4 us/solve
+  problem 2       1 vars    0 pinned       125 solves      2.1 us/solve
+  problem 0      27 vars    0 pinned         2 solves     20.1 us/solve
+  problem 0      27 vars   13 pinned         1 solves      5.1 us/solve
+
+io_readback QD=8 NQ=125000 seed 1: 625002 solve sessions, 3 problems, 4 signatures; the top 4 hold 100.0%
+  problem 1      23 vars    4 pinned    499999 solves      3.3 us/solve
+  problem 2       1 vars    0 pinned    125000 solves      2.0 us/solve
+  problem 0      27 vars    0 pinned         2 solves     19.7 us/solve
+  problem 0      27 vars   13 pinned         1 solves      5.2 us/solve

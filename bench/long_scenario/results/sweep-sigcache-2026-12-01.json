@@ -1,0 +1,532 @@
+[
+ {
+  "export": "io_flat",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.04819072099780897,
+   "ast2ir": 0.03200256299896864,
+   "scenario": 0.01343670800270047,
+   "lower": 0.15654731199902017
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 4.065940177999437,
+    "actions": 112500,
+    "solves": 112500,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 4.097276805994625,
+    "actions": 112500,
+    "solves": 112500,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 4.04789375699329,
+    "actions": 112500,
+    "solves": 112500,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 3,
+   "slots": 8,
+   "pools": 0,
+   "cones": []
+  },
+  "rss_mb": 74.01171875
+ },
+ {
+  "export": "io_queued",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.04984644000069238,
+   "ast2ir": 0.0325714480059105,
+   "scenario": 0.014386780996574089,
+   "lower": 0.1556529049994424
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 6.29299948499829,
+    "actions": 125000,
+    "solves": 112500,
+    "reused": 12500,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 6.224365598995064,
+    "actions": 125000,
+    "solves": 112500,
+    "reused": 12500,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 6.169953317999898,
+    "actions": 125000,
+    "solves": 112500,
+    "reused": 12500,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 5,
+   "slots": 13,
+   "pools": 0,
+   "cones": [
+    {
+     "nodes": 2,
+     "vars": 11,
+     "rand": 11,
+     "constraints": {
+      "TYPE": 13,
+      "WITH": 3
+     }
+    },
+    {
+     "nodes": 1,
+     "vars": 1,
+     "rand": 1,
+     "constraints": {
+      "WITH": 1
+     }
+    }
+   ]
+  },
+  "rss_mb": 73.62890625
+ },
+ {
+  "export": "io_pair",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.04988241899991408,
+   "ast2ir": 0.03248760900169145,
+   "scenario": 0.014851056999759749,
+   "lower": 0.16179448399634566
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 5.449502540002868,
+    "actions": 112500,
+    "solves": 62500,
+    "reused": 50000,
+    "compiles": 2,
+    "hits": 62498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 5.466088992005098,
+    "actions": 112500,
+    "solves": 62500,
+    "reused": 50000,
+    "compiles": 2,
+    "hits": 62498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 5.3125912319956115,
+    "actions": 112500,
+    "solves": 62500,
+    "reused": 50000,
+    "compiles": 2,
+    "hits": 62498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 5,
+   "slots": 17,
+   "pools": 0,
+   "cones": [
+    {
+     "nodes": 2,
+     "vars": 14,
+     "rand": 14,
+     "constraints": {
+      "TYPE": 22
+     }
+    }
+   ]
+  },
+  "rss_mb": 72.87890625
+ },
+ {
+  "export": "io_window",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.05041995400097221,
+   "ast2ir": 0.031955762999132276,
+   "scenario": 0.02158009599952493,
+   "lower": 0.14974545399309136
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 6.980061150999973,
+    "actions": 112500,
+    "solves": 25000,
+    "reused": 87500,
+    "compiles": 2,
+    "hits": 24998,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 6.9347116600038134,
+    "actions": 112500,
+    "solves": 25000,
+    "reused": 87500,
+    "compiles": 2,
+    "hits": 24998,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 6.828529619000619,
+    "actions": 112500,
+    "solves": 25000,
+    "reused": 87500,
+    "compiles": 2,
+    "hits": 24998,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 11,
+   "slots": 58,
+   "pools": 0,
+   "cones": [
+    {
+     "nodes": 8,
+     "vars": 56,
+     "rand": 56,
+     "constraints": {
+      "TYPE": 86
+     }
+    }
+   ]
+  },
+  "rss_mb": 74.37890625
+ },
+ {
+  "export": "io_sq",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.04878935300075682,
+   "ast2ir": 0.033412462995329406,
+   "scenario": 0.014951388002373278,
+   "lower": 0.162208533998637
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 6.632624971003679,
+    "actions": 112501,
+    "solves": 112500,
+    "reused": 1,
+    "compiles": 2,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 6.483170623003389,
+    "actions": 112501,
+    "solves": 112501,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 112499,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 6.563893528000335,
+    "actions": 112501,
+    "solves": 112501,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 112499,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 3,
+   "slots": 19,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 2,
+     "vars": 18,
+     "rand": 18,
+     "constraints": {
+      "TYPE": 20
+     }
+    }
+   ]
+  },
+  "rss_mb": 74.3671875
+ },
+ {
+  "export": "io_readback",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.04773511100211181,
+   "ast2ir": 0.03265520900458796,
+   "scenario": 0.014864463002595585,
+   "lower": 0.1570970109969494
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 3.319226671999786,
+    "actions": 62501,
+    "solves": 62502,
+    "reused": 0,
+    "compiles": 3,
+    "hits": 62499,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=50001"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 3.2939561429957394,
+    "actions": 62501,
+    "solves": 62502,
+    "reused": 0,
+    "compiles": 3,
+    "hits": 62499,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=50001"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 3.277100077000796,
+    "actions": 62501,
+    "solves": 62502,
+    "reused": 0,
+    "compiles": 3,
+    "hits": 62499,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=50001"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 4,
+   "slots": 20,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 2,
+     "vars": 19,
+     "rand": 19,
+     "constraints": {
+      "INFER": 3,
+      "TYPE": 23
+     }
+    }
+   ]
+  },
+  "rss_mb": 75.0703125
+ },
+ {
+  "export": "io_ready",
+  "consts": {
+   "QD": "8",
+   "NQ": "12500"
+  },
+  "stages": {
+   "parse_link": 0.04874139199819183,
+   "ast2ir": 0.0339583449967904,
+   "scenario": 0.0244473869970534,
+   "lower": 0.15465811800095253
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 6.7522807820059825,
+    "actions": 112502,
+    "solves": 112502,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 2,
+    "run": 6.606118224997772,
+    "actions": 112502,
+    "solves": 112502,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   },
+   {
+    "seed": 3,
+    "run": 6.588406130002113,
+    "actions": 112502,
+    "solves": 112502,
+    "reused": 0,
+    "compiles": 4,
+    "hits": 112498,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=100000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 20,
+   "slots": 169,
+   "pools": 1,
+   "cones": [
+    {
+     "nodes": 1,
+     "vars": 3,
+     "rand": 3,
+     "constraints": {
+      "TYPE": 3
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 54,
+     "rand": 54,
+     "constraints": {
+      "INFER": 24,
+      "TYPE": 63
+     }
+    },
+    {
+     "nodes": 9,
+     "vars": 57,
+     "rand": 57,
+     "constraints": {
+      "INFER": 24,
+      "TYPE": 67
+     }
+    }
+   ]
+  },
+  "rss_mb": 73.87890625
+ }
+]

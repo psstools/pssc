@@ -1,0 +1,12 @@
+export     consts          pass  parse  ast2ir  scenario  lower  run    actions  act/s  RSS MB  solves   reused  compiled  cones / max vars
+io_flat    QD=8 NQ=125000  1/1   0.05   0.03    0.01      0.15   56.73  1125000  19829  272     1125000  0       2         0 / 0
+io_queued  QD=8 NQ=125000  1/1   0.05   0.03    0.01      0.16   95.66  1250000  13067  289     1125000  125000  2         2 / 11
+
+io_flat QD=8 NQ=125000 seed 1: 1125000 solve sessions, 2 problems, 2 signatures; the top 2 hold 100.0%
+  problem 0      11 vars    0 pinned   1000000 solves      3.9 us/solve
+  problem 1       1 vars    0 pinned    125000 solves      2.4 us/solve
+
+io_queued QD=8 NQ=125000 seed 1: 1125000 solve sessions, 2 problems, 3 signatures; the top 3 hold 100.0%
+  problem 0      23 vars    4 pinned    875000 solves      4.7 us/solve
+  problem 0      23 vars    0 pinned    125000 solves      6.8 us/solve
+  problem 1       1 vars    0 pinned    125000 solves      2.3 us/solve

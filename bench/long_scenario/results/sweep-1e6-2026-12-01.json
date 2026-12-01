@@ -1,0 +1,143 @@
+[
+ {
+  "export": "io_flat",
+  "consts": {
+   "QD": "8",
+   "NQ": "125000"
+  },
+  "stages": {
+   "parse_link": 0.04888577800011262,
+   "ast2ir": 0.031365625000034925,
+   "scenario": 0.012973920001968509,
+   "lower": 0.1504401880010846
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 56.7346873839997,
+    "pieces": {
+     "sessions": 1125000,
+     "problems": 2,
+     "signatures": 2,
+     "top_share": 1.0,
+     "top": [
+      {
+       "problem": 0,
+       "vars": 11,
+       "pins": 0,
+       "sessions": 1000000,
+       "us_per_solve": 3.8540797267232842
+      },
+      {
+       "problem": 1,
+       "vars": 1,
+       "pins": 0,
+       "sessions": 125000,
+       "us_per_solve": 2.374628196528647
+      }
+     ]
+    },
+    "actions": 1125000,
+    "solves": 1125000,
+    "reused": 0,
+    "compiles": 2,
+    "hits": 1124998,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=1000000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 3,
+   "slots": 8,
+   "pools": 0,
+   "cones": []
+  },
+  "rss_mb": 272.375
+ },
+ {
+  "export": "io_queued",
+  "consts": {
+   "QD": "8",
+   "NQ": "125000"
+  },
+  "stages": {
+   "parse_link": 0.050098060000891564,
+   "ast2ir": 0.03352057500160299,
+   "scenario": 0.01465406499846722,
+   "lower": 0.15626538000287837
+  },
+  "seeds": [
+   {
+    "seed": 1,
+    "run": 95.66154488499888,
+    "pieces": {
+     "sessions": 1125000,
+     "problems": 2,
+     "signatures": 3,
+     "top_share": 1.0,
+     "top": [
+      {
+       "problem": 0,
+       "vars": 23,
+       "pins": 4,
+       "sessions": 875000,
+       "us_per_solve": 4.70426393883203
+      },
+      {
+       "problem": 0,
+       "vars": 23,
+       "pins": 0,
+       "sessions": 125000,
+       "us_per_solve": 6.785635829350213
+      },
+      {
+       "problem": 1,
+       "vars": 1,
+       "pins": 0,
+       "sessions": 125000,
+       "us_per_solve": 2.298502427787753
+      }
+     ]
+    },
+    "actions": 1250000,
+    "solves": 1125000,
+    "reused": 125000,
+    "compiles": 2,
+    "hits": 1124998,
+    "lcg_retries": 0,
+    "check": {
+     "pass": true,
+     "verdict": "PASS n=1000000"
+    }
+   }
+  ],
+  "tree": {
+   "nodes": 5,
+   "slots": 13,
+   "pools": 0,
+   "cones": [
+    {
+     "nodes": 2,
+     "vars": 11,
+     "rand": 11,
+     "constraints": {
+      "TYPE": 13,
+      "WITH": 3
+     }
+    },
+    {
+     "nodes": 1,
+     "vars": 1,
+     "rand": 1,
+     "constraints": {
+      "WITH": 1
+     }
+    }
+   ]
+  },
+  "rss_mb": 288.8359375
+ }
+]

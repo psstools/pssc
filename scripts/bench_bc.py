@@ -4,7 +4,7 @@
     python scripts/bench_bc.py MODEL [MODEL ...] --export A [--export B]
         [--sweep NAME=100,200,500] [--const NAME=V] [--seeds 1-5]
         [--check 'CMD {log} {export} {NAME}'] [--variety] [--tuple A:f,g]
-        [--fair-pick] [--trace] [--json OUT] [--log-dir DIR]
+        [--fair-pick] [--trace] [--pieces] [--json OUT] [--log-dir DIR]
 
 MODEL is a ``.pss`` file or a directory (its ``*.pss``, in name order).
 
@@ -36,6 +36,16 @@ joint distribution of those leaves of one action (a dotted leaf path, as in
 ``io.op``). Values are collected through be-bc ``run`` (``RunOpts(on_solve=...)``).
 
 ``--fair-pick`` solves with dv-solve's fair decision tie-break.
+
+**Throughput.** ``act/s`` is the traversals solved per second of the run
+(be-bc's ``on_solve`` calls over the run's wall time), the measure
+``docs/design/cut-points.md`` §7 question 6 sets its target in.
+
+**Pieces.** ``--pieces`` reports the piece-signature histogram
+(cut-points.md §7 question 4): each solve session is keyed by its problem
+(the compiled blob) and the set of variables it pinned, and the report gives,
+per signature, how many solves it made and their mean time. Few signatures
+with many solves each is what makes per-signature learning pay.
 """
 from __future__ import annotations
 
@@ -98,6 +108,8 @@ def _parser():
                    help="dv-solve's fair decision tie-break")
     p.add_argument("--trace", action="store_true",
                    help="keep each run's event trace (dropped by default)")
+    p.add_argument("--pieces", action="store_true",
+                   help="report the piece-signature histogram")
     p.add_argument("--json", help="write every result here")
     p.add_argument("--log-dir", help="keep each seed's log here")
     p.add_argument("--worker", help=argparse.SUPPRESS)
@@ -165,6 +177,65 @@ class _Variety:
         return {"leaves": leaves, "tuples": tuples}
 
 
+def _piece_cache(base):
+    """A ``SolveCache`` that records each session's piece signature: which
+    problem it solved (numbered in first-use order) and which variables it
+    pinned, with the time its solves took."""
+    import contextlib
+
+    class _Pinned:
+        def __init__(self, ctx, pins):
+            self._ctx, self._pins = ctx, pins
+
+        def pin(self, i, v):
+            self._pins.append(i)
+            return self._ctx.pin(i, v)
+
+        def __getattr__(self, name):
+            return getattr(self._ctx, name)
+
+    class PieceCache(base):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.blob_ids = {}
+            self.blob_vars = {}
+            self.sig = collections.Counter()
+            self.sig_time = collections.Counter()
+            self._t = 0.0
+
+        @contextlib.contextmanager
+        def session(self, blob):
+            pins = []
+            self._t = 0.0
+            with super().session(blob) as ctx:
+                key = self.blob_ids.setdefault(blob, len(self.blob_ids))
+                self.blob_vars.setdefault(key, ctx.n_vars)
+                yield _Pinned(ctx, pins)
+            sig = (key, tuple(sorted(set(pins))))
+            self.sig[sig] += 1
+            self.sig_time[sig] += self._t
+
+        def solve(self, ctx, seed):
+            t = time.perf_counter()
+            try:
+                return super().solve(ctx, seed)
+            finally:
+                self._t += time.perf_counter() - t
+
+        def report(self, top=12):
+            n = sum(self.sig.values())
+            rows = [{"problem": k[0], "vars": self.blob_vars.get(k[0], 0),
+                     "pins": len(k[1]), "sessions": c,
+                     "us_per_solve": 1e6 * self.sig_time[k] / c}
+                    for k, c in self.sig.most_common(top)]
+            return {"sessions": n, "problems": len(self.blob_ids),
+                    "signatures": len(self.sig),
+                    "top_share": (sum(r["sessions"] for r in rows) / n) if n else 0.0,
+                    "top": rows}
+
+    return PieceCache
+
+
 def _cones(tree):
     out = []
     for c in tree.cones:
@@ -226,28 +297,39 @@ def _work(cfg):
         if cfg["variety"] or cfg["tuples"]:
             variety = _Variety(module, model, cfg["tuples"])
 
+        cache_t = _piece_cache(SolveCache) if cfg.get("pieces") else SolveCache
         for seed in cfg["seeds"]:
-            cache = SolveCache(fair_pick=cfg["fair_pick"])
-            lines = []
+            cache = cache_t(fair_pick=cfg["fair_pick"])
+            acts = [0]
+
+            def on_solve(frame, acts=acts):
+                acts[0] += 1
+                if variety is not None:
+                    variety(frame)
             rec = {"seed": seed}
+            # The log streams to its file: held in memory, it was what a long
+            # run's RSS grew with (80 bytes a line), not the engine.
+            log = os.path.join(cfg["log_dir"] or tmp, "%s_%s_s%d.log" % (
+                export, "_".join("%s%s" % kv for kv in consts.items()), seed))
+            logf = open(log, "w")
             t = time.perf_counter()
             try:
                 bc_run(model, None, None, seed, RunOpts(
-                    solve_backend=NativeBlobBackend(), out=lines.append,
-                    verbosity=2, solve_cache=cache, on_solve=variety,
+                    solve_backend=NativeBlobBackend(),
+                    out=lambda line, w=logf.write: w(line + "\n"),
+                    verbosity=2, solve_cache=cache, on_solve=on_solve,
                     sink=MemorySink() if cfg["trace"] else NullSink())).check()
             except Exception as e:      # a located error is a result, not a crash
                 rec["error"] = "%s: %s" % (type(e).__name__, str(e)[:300])
             finally:
                 cache.clear()
             rec["run"] = time.perf_counter() - t
-            rec.update(solves=cache.solves, reused=cache.reused,
+            logf.close()
+            if cfg.get("pieces"):
+                rec["pieces"] = cache.report()
+            rec.update(actions=acts[0], solves=cache.solves, reused=cache.reused,
                        compiles=cache.compiles, hits=cache.hits,
                        lcg_retries=cache.lcg_retries)
-            log = os.path.join(cfg["log_dir"] or tmp, "%s_%s_s%d.log" % (
-                export, "_".join("%s%s" % kv for kv in consts.items()), seed))
-            with open(log, "w") as f:
-                f.write("\n".join(lines) + "\n")
             if cfg["check"] and "error" not in rec:
                 rec["check"] = _check(cfg["check"], log, export, seed, consts)
             res["seeds"].append(rec)
@@ -284,7 +366,7 @@ def _configs(args):
                    "consts": consts, "seeds": args.seeds, "check": args.check,
                    "variety": args.variety, "tuples": args.tuple,
                    "fair_pick": args.fair_pick, "log_dir": args.log_dir,
-                   "trace": args.trace}
+                   "trace": args.trace, "pieces": args.pieces}
 
 
 def _spawn(cfg):
@@ -308,6 +390,9 @@ def _fmt_row(res):
             "%d/%d" % (len(passed), len(seeds))] + [
             "%.2f" % st.get(k, 0) for k in ("parse_link", "ast2ir", "scenario", "lower")] + [
             "%.2f" % (sum(s["run"] for s in seeds) / n),
+            str(sum(s.get("actions", 0) for s in seeds) // n),
+            "%.0f" % (sum(s.get("actions", 0) for s in seeds)
+                      / max(sum(s["run"] for s in seeds), 1e-9)),
             "%.0f" % res.get("rss_mb", 0),
             str(sum(s.get("solves", 0) for s in seeds) // n),
             str(sum(s.get("reused", 0) for s in seeds) // n),
@@ -317,7 +402,7 @@ def _fmt_row(res):
 
 def _table(rows):
     head = ["export", "consts", "pass", "parse", "ast2ir", "scenario", "lower",
-            "run", "RSS MB", "solves", "reused", "compiled", "cones / max vars"]
+            "run", "actions", "act/s", "RSS MB", "solves", "reused", "compiled", "cones / max vars"]
     rows = [head] + rows
     w = [max(len(r[i]) for r in rows) for i in range(len(head))]
     return "\n".join("  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip()
@@ -339,6 +424,21 @@ def _print_variety(res):
             ", ".join(t["leaves"]), t["action"], t["n"], len(t["counts"])))
         for k, n in t["counts"][:40]:
             print("    %-30s %6d  %5.1f%%" % (tuple(k), n, 100.0 * n / t["n"]))
+
+
+def _print_pieces(res):
+    for s in res["seeds"][:1]:
+        p = s.get("pieces")
+        if not p:
+            continue
+        print("\n%s %s seed %d: %d solve sessions, %d problems, %d signatures; "
+              "the top %d hold %.1f%%" % (
+                  res["export"], " ".join("%s=%s" % kv for kv in res["consts"].items()),
+                  s["seed"], p["sessions"], p["problems"], p["signatures"],
+                  len(p["top"]), 100.0 * p["top_share"]))
+        for r in p["top"]:
+            print("  problem %-4d %4d vars  %3d pinned  %8d solves  %7.1f us/solve" % (
+                r["problem"], r["vars"], r["pins"], r["sessions"], r["us_per_solve"]))
 
 
 def main(argv=None):
@@ -363,6 +463,7 @@ def main(argv=None):
                 print("  seed %d: %s" % (s["seed"], s.get("error") or s["check"]["verdict"]))
     print(_table(rows))
     for res in results:
+        _print_pieces(res)
         _print_variety(res)
     if args.json:
         with open(args.json, "w") as f:

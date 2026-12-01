@@ -64,6 +64,24 @@ component pss_top {
     constraint { aa[0].x == 4; aa[1].x == 5; aa[2].x == 6; }
     activity { foreach (h : aa) { h; } }
   }
+  action T_harr_chain {
+    A aa[4];
+    constraint { aa[0].x < aa[1].x; aa[1].x < aa[2].x; aa[2].x < aa[3].x;
+                 aa[3].x < 8; }
+    activity { repeat (i : 4) { aa[i]; } }
+  }
+  action T_harr_chain_foreach {
+    A aa[4];
+    constraint { aa[0].x < aa[1].x; aa[1].x < aa[2].x; aa[2].x < aa[3].x;
+                 aa[3].x < 8; }
+    activity { foreach (aa[i]) { aa[i]; } }
+  }
+  action T_harr_chain_iter {
+    A aa[4];
+    constraint { aa[0].x < aa[1].x; aa[1].x < aa[2].x; aa[2].x < aa[3].x;
+                 aa[3].x < 8; }
+    activity { foreach (h : aa) { h; } }
+  }
 }
 """
 
@@ -126,6 +144,28 @@ def test_a_picked_element_takes_a_with_on_the_index(model):
 
 def test_foreach_over_a_handle_array_traverses_each_element(model):
     assert _run(model, "T_harr_foreach") == [4, 5, 6]
+
+
+@pytest.mark.parametrize("action", ["T_harr_chain", "T_harr_chain_foreach",
+                                    "T_harr_chain_iter"])
+@pytest.mark.parametrize("seed", range(1, 9))
+def test_elements_picked_by_a_loop_keep_their_constraints(model, action, seed):
+    # Each element is its own node: one picked on a later iteration is
+    # solved against those committed before it (a loop body's nodes are
+    # reset on each iteration, so the loop is unrolled onto its elements).
+    xs = _run(model, action, seed)
+    assert len(xs) == 4 and xs == sorted(set(xs)) and xs[-1] < 8, xs
+
+
+def test_a_loop_picking_elements_needs_a_constant_count(tmp_path):
+    p = tmp_path / "n.pss"
+    p.write_text("component pss_top { action A { }\n"
+                 "  action T { rand bit[2] n; A aa[3];\n"
+                 "    activity { repeat (i : n) { aa[i]; } } } }\n")
+    c = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+    assert not c.errors, c.errors
+    with pytest.raises(Exception, match="must have a constant count"):
+        bc_session.lower(c, "pss_top")
 
 
 def test_a_loop_past_the_end_of_a_handle_array_is_refused(tmp_path):
