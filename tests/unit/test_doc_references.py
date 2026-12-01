@@ -118,6 +118,8 @@ def test_the_archived_notes_say_they_are_archived():
                "inference-scaling-report.md",
                "inference-applications.md",
                "cut-points.md",
+               "long-scenario-bench.md",
+               "inference-debug.md",
                "op-model-field-defects-plan.md",
                "op-model-issues-plan.md",
                "write-struct-plan.md",
