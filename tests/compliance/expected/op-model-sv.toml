@@ -142,3 +142,321 @@ reason = "not an operation-model entry: the root action has an activity (export_
 [expected."act.symbol.001"]
 verdict = "UNSUPPORTED"
 reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+# Corpus tests added in pss-corpus 0a7e798 and 23a3a1f.
+
+[expected."act.foreach.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.join_branch.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.join_select.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.repeat.while.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.schedule.constraint.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.schedule.ordered.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.select.guard.enum.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.traverse.handle.index.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."act.uid.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."comp.override.instance.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."comp.override.type.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."constraint.dist_ranges.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."constraint.dist_weights.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."constraint.forall_actions.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."constraint.foreach_array.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."constraint.list_rand.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."constraint.soft_priority_activity.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."constraint.soft_priority_decl.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."constraint.soft_priority_extension.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."constraint.soft_priority_with.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."constraint.super_field.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."constraint.unique_array.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."cov.action_cg_post_solve.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."cov.bins_forms.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."cov.cg_type_instances.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."cov.cross.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."cov.illegal_bin_hit.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."cov.options.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."cov.struct_cg_sample.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."exec.claim.group.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."exec.claim.resource.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."exec.claim.trait.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."exec.group.hybrid.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.atomic.no_infer_inside.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.bind.nested.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.buffer.bind.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.buffer.bind.choice.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.buffer.implicit.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.buffer.infer.chain.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.buffer.infer.data.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.inherited.claims.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.par.infer.enum.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.pool.two_pools.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.select.infer.enum.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.state.basic.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.state.infer_writer.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.state.par_rw.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.state.par_rw.002"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.state.prev.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.stream.infer.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."flow.stream.pair.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."mem.addr_abs.001"]
+verdict = "FAIL"
+reason = "ast2ir: 'exec pre_body' is not translated yet"
+
+[expected."mem.claim.disjoint.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."mem.claim.region.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."mem.get_tag.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."mem.handle.contig.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."mem.handle.escape.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."mem.handle.from_claim.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."mem.packed_rw.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."mem.packed_rw.fixed.001"]
+verdict = "UNSUPPORTED"
+reason = "add_region: op-model-sv leaves address spaces to the environment"
+
+[expected."mem.sizeof_s.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."neg.exec.claim.no_group.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."neg.exec.claim.two.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."neg.flow.infer_limit.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."neg.lock.overcommit.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."neg.lock.share.overlap.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."proc.randomize_unsat.001"]
+verdict = "UNSUPPORTED"
+reason = "randomize is not lowered on an operation model (no solver)"
+
+[expected."proc.randomize_with.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the action has rand attributes (export_action.py)"
+
+[expected."resource.comp.pool.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."resource.lock.array.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."resource.lock.pool.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."resource.prevents_inference.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."resource.rand_attr.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."resource.select.lock.enum.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."resource.share.pool.001"]
+verdict = "UNSUPPORTED"
+reason = "not an operation-model entry: the root action has an activity (export_action.py)"
+
+[expected."types.array.oob.001"]
+verdict = "UNLOCATED"
+reason = "the out-of-bounds index assertion (pssc_index) reports no PSS file and line"
+
+[expected."types.list.methods.001"]
+verdict = "UNSUPPORTED"
+reason = "list methods (push_back, ...) are not lowered on op-model targets"
+
+[expected."types.map_set.methods.001"]
+verdict = "UNSUPPORTED"
+reason = "map and set methods (insert, size, ...) are not lowered on op-model targets"
+
+[expected."types.ref.fields.001"]
+verdict = "FAIL"
+reason = "component references (ref T) run on bc only (F6.8); op-model targets refuse them as a compile error"

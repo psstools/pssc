@@ -45,8 +45,12 @@ class CompileError(Exception):
     """Raised by :func:`compile` for user-facing errors (bad target, parse/translate
     failures) when ``raise_on_error=True``."""
 
-    def __init__(self, message: str, errors: Optional[Sequence[str]] = None) -> None:
+    def __init__(self, message: str, errors: Optional[Sequence[str]] = None,
+                 refused: bool = False) -> None:
         self.errors = list(errors or [])
+        #: The target declines the model (an `--export-action` it cannot
+        #: run), as against the model being wrong.
+        self.refused = refused
         super().__init__(message)
 
     @property
@@ -349,7 +353,7 @@ def compile(
         outputs = tgt.run(ctx, opts)
     except ExportActionError as e:
         if raise_on_error:
-            raise CompileError(str(e)) from None
+            raise CompileError(str(e), refused=True) from None
         return CompileResult(target=target, errors=[str(e)],
                              context=ctx.ir_context)
     return CompileResult(

@@ -78,13 +78,14 @@ def _run(sources, root, lines, gen_dir, diags):
     try:
         driver.compile(list(sources), target=TARGET, opts=ns)
     except CompileError as e:
-        # The legality gate's verdict ("N call(s) cannot be lowered") is the
-        # backend declining a construct; anything else is the front end.
+        # The legality gate's verdict ("N call(s) cannot be lowered") and a
+        # refused entry (`CompileError.refused`) are the backend declining a
+        # construct; anything else is the front end.
         extra = getattr(e, "errors", None) or []
         text = "\n".join([str(e)] + [str(x) for x in extra])
         diags.extend(diagnostics.from_exception(e))
-        return ("unsupported" if "cannot be lowered" in str(e)
-                else "compile_error", text)
+        refused = getattr(e, "refused", False) or "cannot be lowered" in str(e)
+        return ("unsupported" if refused else "compile_error", text)
     except ValueError as e:
         # The generator's diagnostics (an entry it refuses, a construct it has
         # no rendering for) are ValueErrors that name what they refuse.

@@ -136,8 +136,8 @@ def _run(sources, root, lines, out_dir, diags):
         extra = getattr(e, "errors", None) or []
         text = "\n".join([str(e)] + [str(x) for x in extra])
         diags.extend(diagnostics.from_exception(e))
-        return ("unsupported" if "cannot be lowered" in str(e)
-                else "compile_error", text)
+        refused = getattr(e, "refused", False) or "cannot be lowered" in str(e)
+        return ("unsupported" if refused else "compile_error", text)
     except ValueError as e:
         return "unsupported", f"{type(e).__name__}: {e}"
     except Exception:

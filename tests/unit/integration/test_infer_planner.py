@@ -310,12 +310,24 @@ def test_an_inferred_state_writer_gets_writers_of_its_own():
                      seed=seed) == ["Inc 1", "Inc 2", "Inc 3", "R 3"]
 
 
-def test_a_state_chain_longer_than_the_limit_is_an_error():
+def test_a_state_chain_past_the_laid_out_levels_is_planned():
+    # be-bc's chain planner (interp/state_chain.py) runs each step through
+    # the reader's own inferred writer, so it is not held to the MAX_DEPTH
+    # levels of inferred nodes laid out here
+    from .test_activity_bc_runs import trace
+
+    assert trace(_COUNTER.replace("@N@", "12"), root="pss_top::t", seed=1) == \
+        ["Inc %d" % k for k in range(1, 13)] + ["R 12"]
+
+
+def test_without_the_planner_a_chain_longer_than_the_limit_is_an_error(monkeypatch):
     import pytest
 
+    from zuspec.be.bc.interp import state_chain
     from zuspec.be.bc.interp.activation import ScopeUnsatError
     from .test_activity_bc_runs import trace
 
+    monkeypatch.setattr(state_chain, "ENABLED", False)
     with pytest.raises(ScopeUnsatError):
         trace(_COUNTER.replace("@N@", "12"), root="pss_top::t", seed=1)
 

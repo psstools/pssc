@@ -73,7 +73,15 @@ def _compliance():
 
     for t in discover(os.path.join(CORPUS, "compliance")):
         comp, _, action = t.root.rpartition("::")
-        yield f"compliance/{t.id}", _lower(t.sources, comp, action)
+        # The image may name its source file, so the model is read relative
+        # to the corpus: where the checkout lives must not reach it.
+        cwd = os.getcwd()
+        os.chdir(CORPUS)
+        try:
+            h = _lower([os.path.relpath(s, CORPUS) for s in t.sources], comp, action)
+        finally:
+            os.chdir(cwd)
+        yield f"compliance/{t.id}", h
 
 
 def _matrix():

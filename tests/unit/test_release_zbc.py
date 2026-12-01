@@ -14,8 +14,13 @@ retaken then, after checking that every model decodes to the same coroutines,
 code (by opcode name), entries and tables as before. pssvm plan step 8a
 added each import's declared ``params``/``returns`` to its IMPORT signature
 and an enum's name to its descriptor; retaken after checking that, with
-those two left out, all 688 models give the old bytes. Regenerate only
-for an intentional change to release bytecode::
+those two left out, all 688 models give the old bytes. The compliance
+models were then read through absolute paths, which 185 images name, so
+the snapshot held only in the checkout it was taken in; they are read
+relative to the corpus now, retaken after checking that two checkouts at
+different paths give the same hashes, and that the old way reproduced the
+old snapshot in the checkout it came from. Regenerate only for an
+intentional change to release bytecode::
 
     PYTHONPATH=./src python tests/unit/release_zbc.py --write
 """
