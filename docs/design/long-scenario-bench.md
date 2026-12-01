@@ -244,8 +244,10 @@ are in the VM loop, not in the pieces.
 ## 6. Next
 
 - Gaps 4 and 5, so the model can say what it means.
-- Step 4 (K1 + K2), commit slicing, is done and opt-in (`--slicing`;
-  `cut-points.md` §8 step 4): `io_window` +12%, `io_ready` +25%, the other
-  exports within 3%; hubs and chains of results are O(1) per traversal.
+- Step 4 (K1 + K2), commit slicing, is done (`cut-points.md` §8 step 4):
+  `io_window` +12%, `io_ready` +25%, the other exports within 3%; hubs and
+  chains of results are O(1) per traversal. It is on by default in pyvm
+  since step 6b (`--no-slicing` turns it off, which matches an image or
+  the C engine on a seed).
 - Re-run this bench after each step. A step that does not move `act/s` or
   the signature counts needs a reason.

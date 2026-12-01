@@ -135,6 +135,11 @@ sped up:
   - Where inference cannot help, the run fails although a solution exists:
     `W w; R r; activity { w; r; }` with `R`'s `i.v in [1..3]` fails on 40
     of 40 seeds.
+  - **Since step 6** a flow tie makes the cut exact wherever the activity
+    says which producer the input reads (§8 step 6). What remains inexact
+    is a producer in a `select` branch, one a loop repeats before a pick,
+    or a state the previous loop iteration wrote. `pssc cuts` still lists
+    those.
   - Resource locks are **not** among these cuts. A claim's instance and the
     resource's attributes are variables of the cone, and calibrated tests
     show the lookahead holds.
@@ -276,8 +281,10 @@ These are scenario-shapes §9.
 ## 8. Proposed order
 
 Steps 1-5 are done (K3 itself deferred, see step 3; K2's static half, see
-step 4; the two inexact cuts are reported, not yet exact, see step 5);
-step 6 is next. Each step is
+step 4). Step 6's flow ties are done (6a), and slicing is on by default in
+pyvm (6b), and a chain's traversals take the last solution without the
+slice walk (6c's fast path); all uncommitted. Next is the rest of 6c,
+K4 (below), if the first solve of a long chain matters. Each step is
 measured against the census and §6 before the next.
 
 1. **Cut report, static** (§5), from today's cones: union-find edge
@@ -440,7 +447,164 @@ measured against the census and §6 before the next.
        uncommitted tail is O(N) like any chain, so it waits for K4 (step 6).
      - A pick with several candidate producers needs a disjunction over
        them (a selector, as `$pool` is).
-6. **K4** for hubs, then chains.
+6. **K4** for hubs, then chains. It also makes step 5's two inexact cuts
+   exact (owner ruling, 2026-12-01): add the flow ties described there,
+   with K4 summarising the state chains they create.
+
+   **6a. Flow ties: done 2026-12-01 (uncommitted).**
+   - ir-core `xf/pss_lower/flow_order.py` (`FlowOrder`) says from the
+     activity which producer an input surely reads. The cut report and the
+     tree builder both ask it, so they agree. It also fixes a step-5
+     overstatement: one `select`'s branches no longer count as running
+     before each other.
+   - The tree (`TreeBuilder._ties`) adds a constraint of the new kind
+     `ScopeConstraintKind.FLOW` (`cause="flow-tie"`, image kind 5) where a
+     constraint needing lookahead reads the input:
+     - a state input or `prev` is tied leaf by leaf to the latest writer.
+       That writer surely runs before it, and no other writer may run in
+       between. A loop around both is fine, since each iteration resets
+       them;
+     - a picked buffer is tied to every producer that may run before it,
+       each surely once. With several producers, a `$src` selector picks
+       which; it stays free, so a later producer is held to the pick's
+       constraints only when no earlier one's object will do;
+     - inferred nodes are never tied. Leaves an exec computes (non-rand)
+       are not tied: that cut is granted (K7).
+   - A type constraint over `prev` now counts as needing lookahead (it is
+     no longer `cause="object"`): it ties the object to the one before it.
+   - be-bc: a tie is in force until its reader is solved (the reader is
+     its owner). If a solve with ties in force has no solution, they are
+     dropped until their readers are solved (`Activation._untie`) and the
+     solve is made again as before the ties. The reader may then infer a
+     producer, so a tie never makes a run fail that ran before.
+   - The C engine keeps kind 5 off, as it keeps INFER off (owner,
+     2026-12-01: work on the C engine only where a performance target
+     needs it). On a tied model it runs the producer without lookahead,
+     as before. The C-vs-pyvm sweep skips models with a tie
+     (`act_sweep._ties`).
+   - Tests: `test_cut_calibration.py` is now calibrated (state, a picked
+     buffer, two producers and a selector, a chain of three `prev`
+     writers), with a strict xfail for a producer in a `select` branch;
+     `test_cuts.py` (ties, and what stays listed).
+   - Census (280 exports): of the 55 inexact cuts step 5 listed, one is
+     left: `tests/perf` `jobs_rw`, whose producers run in a loop. 114 tie
+     constraints in 8 exports. Two release images change
+     (`flow.buffer.infer.data.001`, `flow.state.prev.001`, the two corpus
+     models with a tie); the snapshot is retaken.
+   - Cost: `io_ready` (3 ties) runs at the same speed with ties as without
+     (13.3k actions/s both, NQ = 2500). A tie merges a writer with its
+     reader, so a written-out sequence of state writers becomes one chain
+     cone: 9N nodes in place of 9 for `state_seq_N`.
+
+   **Chains, measured** (N `step` writers `o.v == i.v + d`, then a reader
+   needing `i.v == N`; pyvm, s/run):
+
+   | N | no ties | ties | ties + slicing |
+   |---|---|---|---|
+   | 100 | 2.5, fails every seed | 0.18 | 0.03 |
+   | 200 | 2.5, fails every seed | 0.73 | 0.10 |
+   | 400 | | | 0.43 |
+
+   Without ties every run fails (inference cannot meet the reader). With
+   them every run passes, but the cost is O(N²) with or without slicing:
+   every writer's slice is the uncommitted tail, all free. This is the
+   ordered-chain case of step 4, and the one K4 is for.
+
+   **6b. Slicing on by default in pyvm: done 2026-12-01 (uncommitted).**
+   Owner ruling, 2026-12-01: enable it in pyvm first, and align the C
+   engine with pyvm once the C engine is finished; the aim now is to scope
+   the potential performance.
+   - `ActivationTable.slicing` is True by default; `bench_bc.py
+     --no-slicing` turns it off.
+   - A table read from an image keeps no constraint IR, so it still
+     solves whole cones, as the C engine does. A test comparing either with
+     an in-memory run turns slicing off for that run
+     (`act_sweep.whole_cones`), and the C sweep compares C with a
+     whole-cone rerun of pyvm. So the C guard still holds, against pyvm's
+     whole-cone mode.
+   - Of the suite, only those comparisons needed it: six tests. The corpus
+     verdicts are unchanged (2769 passed).
+   - Long-scenario bench, pyvm, NQ = 2500, QD = 8, two seeds each, every
+     run checked; actions/s:
+
+     | export | `--no-slicing` | default (sliced) |
+     |---|---|---|
+     | `io_queued` | 22.5k | 22.0k |
+     | `io_pair` | 24.0k | 23.5k |
+     | `io_window` | 20.4k | 22.5k |
+     | `io_sq` | 19.0k | 18.5k |
+     | `io_ready` | 13.2k | 22.6k |
+
+     Every export is now above 18k actions/s; the cost of the walk on a
+     small cone stays 2-3%.
+
+   **6c. Where a chain's time goes, and K4.** Profiled: the state chain
+   above at N = 300, slicing on, makes 302 solves of which 2 are solved
+   and 300 take the cone's last solution (K8). Of 0.65 s, 0.56 s is
+   `_slice`, the walk that finds each traversal's slice: O(remaining
+   chain) per traversal, hence O(N²). The solver is not the cost; the
+   walk is, and without it the run would take about 0.09 s.
+   - *Cheaper than K4 here, done (owner, 2026-12-01):* the last solution
+     serves without walking when nothing since it was found can have
+     changed what the walk would find (be-bc `Activation._fast`,
+     `docs/spec/activation.md`):
+     - no constraint has come into force and no variable has become free
+       again: an epoch bumped on entering a block, resetting a node that
+       held something, and untying, plus the inferred nodes running, the
+       planned steps and the untied ties, compared as sets;
+     - every value it pinned or chose that is pinned now is still the
+       object's: each write to the object (ST_FIELD, the SOLVE write-back,
+       a pool copy, a pick, an address, a uid) is queued, and before the
+       next solve one that differs from the solution drops it; a node
+       committed other than from it drops it too;
+     - the node's own pins (its state input, a loop index) match, asked
+       directly, and so does each component attribute the solution read.
+
+     Then the node's slice is a part of the solution's, pinned to its
+     values, so the walk would reuse it too. Cones with a resource's busy
+     word or attribute, or a list, still walk. `ActivationTable.check_fast`
+     (or `ZSP_BC_CHECK_FAST=1`) walks as well and requires the same
+     answer; the unit suite passes under it. Calibrated: with the write
+     check off, a hub whose `post_solve` changes a value the solution had
+     pinned gives a member a wrong value (`test_bc_fast_reuse.py`).
+     Building the per-node state references scanned the whole cone; it
+     now reads the node's own variables.
+
+     The state chain (seconds per run, slicing on):
+
+     | N | 6b | 6c |
+     |---|---|---|
+     | 100 | 0.03 | 0.01 |
+     | 200 | 0.10 | 0.02 |
+     | 400 | 0.43 | 0.10 |
+     | 800 | – | 0.27 |
+
+     At N = 800, 0.18 s of 0.31 s is the first step's solve, of a slice
+     that is the whole chain; the other 800 traversals take about 0.08 s
+     together.
+
+     On the long-scenario bench (NQ = 2500, two seeds, every checker
+     PASS) the fast path neither gains nor costs: its slices are small,
+     and the same build with its hooks patched out (write queue, flush,
+     fast path) runs within 1% of it on every export. The state-reference
+     fix does gain: `io_window` 22.5k -> 28.4k actions/s. Measured on
+     another day than 6b's table, `io_ready` and `io_sq` read 21.2k and
+     17.7k with and without the hooks alike.
+   - *K4 summaries* are still what makes the FIRST solve of a chain O(1),
+     and what helps a chain whose links an exec recomputes (no reuse).
+     They are:
+     - *Chains.* A summary of the tail, computed backwards at lowering: the
+       values each tie's producer may output from which the rest of the
+       chain can still be met. It is a table over the tie's leaves where
+       their domain is small, by dv-solve enumeration, step by step, so
+       O(N·|D|) solves at lowering. It is exact only where the tail is
+       static: every node surely runs, and no constraint reads a value an
+       exec computes. Elsewhere, keep the tail.
+     - *Hubs.* A child whose constraints over the hub hold for every hub
+       value (`b[i].x != h`) is dropped from the hub's solve: decided at
+       lowering by enumeration over the hub's domain.
+     - Both act on the slice: a summary stands in for the variables the walk
+       would cross.
 7. G1b-G1d and G4 (scenario shapes) on top. Inference pieces are then
    bounded by K6.
 8. Widen `prop_id` and the decision-level cap.

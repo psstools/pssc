@@ -1,17 +1,18 @@
 """Lookahead calibration for the cuts bc takes between nodes
-(docs/design/cut-points.md §3, §8 step 5).
+(docs/design/cut-points.md §3, §8 steps 5-6).
 
 A cut that keeps lookahead (13.4.9) has a calibrated test: it passes on
 every seed, and fails on some with ``PSSToScenarioPass(lookahead=False)``.
 Resource claims are such cuts: a claim's instance and the resource's
 attributes are variables of the cone.
 
-Two are not exact. A state input reads its pool's current object, and an
-unbound buffer input picks a completed one: both are pinned when the
-consumer is solved, so the producer chose them without lookahead to the
-consumer's constraints. Each is a strict xfail here, and while it remains,
-``pssc cuts`` lists it (``test_cuts.py``) and the run's error names the
-producer.
+A state input reads its pool's current object, and an unbound buffer input
+picks a completed one: both are pinned when the consumer is solved. Where
+the activity says which producer that is, the tree ties the input to the
+producer's output (a flow tie, step 6), and the producer looks ahead.
+Where it does not (a producer in a ``select`` branch), the cut stays
+inexact: a strict xfail here, listed by ``pssc cuts`` (``test_cuts.py``),
+and the run's error names the producer.
 """
 import pytest
 
@@ -82,7 +83,7 @@ def test_without_lookahead_each_resource_test_fails_on_some_seed(body):
     assert _runs(body, lookahead=False)[1] > 0
 
 
-# -- states and picked buffers: inexact -------------------------------------------
+# -- states and picked buffers: tied where the producer is known ------------------
 
 _STATE = """
   state S { rand bit[8] v; constraint initial -> v == 0; }
@@ -90,7 +91,7 @@ _STATE = """
   action W { input S i; output S o; constraint i.v == 0;
              exec body { message(NONE, "W %u", o.v); } }
   action R { input S i; constraint i.v in [1..3]; exec body { message(NONE, "R %u", i.v); } }
-  action T { W w; R r; activity { w; r; } }
+  action T { W w; W w2; R r; activity { @ACT@ } }
 """
 
 _PICK = """
@@ -98,32 +99,87 @@ _PICK = """
   pool d_b dp; bind dp *;
   action P { output d_b o; exec body { message(NONE, "P %u", o.v); } }
   action C { input d_b i; constraint i.v < 3; exec body { message(NONE, "C %u", i.v); } }
-  action T { P p; C c; activity { p; c; } }
+  action T { P p; P p2; C c; activity { @ACT@ } }
 """
 
-_GAP = ("inexact cut (cut-points §3): the producer's output is pinned when "
-        "its consumer is solved, so it was chosen without lookahead to the "
-        "consumer's constraints")
+#: a state written along a chain: s must choose 3 for r (the step's
+#: writers each add 1); an inferred writer could also make it 5, so the
+#: test reads the trace, which then holds an extra line
+_CHAIN = """
+  state S { rand bit[8] v; rand bit[1] inc;
+            constraint initial -> v == 0 && inc == 0;
+            constraint inc == 1 -> v == prev.v + 1; }
+  pool S sp; bind sp *;
+  action Set { output S o; constraint o.inc == 0;
+               exec body { message(NONE, "Set %u", o.v); } }
+  action Inc { output S o; constraint o.inc == 1;
+               exec body { message(NONE, "Inc %u", o.v); } }
+  action R { input S i; constraint i.v == 5; exec body { message(NONE, "R %u", i.v); } }
+  action T { Set s; Inc a; Inc b; R r; activity { s; a; b; r; } }
+"""
+
+def _act(body, activity):
+    return body.replace("@ACT@", activity)
 
 
-@pytest.mark.xfail(strict=True, reason=_GAP)
+_GAP = ("inexact cut (cut-points §3): which producer ran is known only at run "
+        "time, so no flow tie is made, and the producer chooses without "
+        "lookahead to the consumer's constraints")
+
+
 def test_a_state_writer_looks_ahead_to_its_reader():
     """w writes the state r reads, and only a value in [1..3] lets r run;
     no second writer can be inferred (W needs the initial value)."""
-    done, failed = _runs(_STATE)
+    done, failed = _runs(_act(_STATE, "w; r;"))
     assert failed == 0
     assert all(1 <= int(w[1]) <= 3 for w, _ in done)
 
 
-@pytest.mark.xfail(strict=True, reason=_GAP)
 def test_a_producer_looks_ahead_to_the_input_that_picks_its_output():
-    done, failed = _runs(_PICK)
+    done, failed = _runs(_act(_PICK, "p; c;"))
     assert failed == 0
     assert all(int(p[1]) < 3 for p, _ in done)
 
 
-@pytest.mark.parametrize("body,who", [(_STATE, "sp@0's current object was output by 'w'"),
-                                      (_PICK, "'p' (pss_top::P) output it")],
+def test_of_two_producers_the_later_looks_ahead_only_when_it_must():
+    """c picks p's object or p2's: p2 is held to c's constraint only when
+    p's object will not do, so p ranges freely."""
+    done, failed = _runs(_act(_PICK, "p; p2; c;"))
+    assert failed == 0
+    assert all(int(p[1]) < 3 or int(p2[1]) < 3 for p, p2, _ in done)
+    assert any(int(p[1]) >= 3 for p, _, _ in done)
+    assert all(int(c[1]) < 3 for _, _, c in done)
+
+
+def test_a_chain_of_state_writers_looks_ahead_to_its_end():
+    done, failed = _runs(_CHAIN)
+    assert failed == 0
+    assert done and all(d == [["Set", "3"], ["Inc", "4"], ["Inc", "5"], ["R", "5"]]
+                        for d in done)
+
+
+@pytest.mark.parametrize("body", [_act(_STATE, "w; r;"), _act(_PICK, "p; c;"), _act(_PICK, "p; p2; c;")],
+                         ids=["state", "buffer", "buffers"])
+def test_without_lookahead_each_flow_test_fails_on_some_seed(body):
+    assert _runs(body, lookahead=False)[1] > 0
+
+
+def test_without_lookahead_the_chain_needs_inference():
+    done, failed = _runs(_CHAIN, lookahead=False)
+    assert failed or any(len(d) != 4 for d in done)
+
+
+@pytest.mark.xfail(strict=True, reason=_GAP)
+@pytest.mark.parametrize("body", [_act(_STATE, "select { w; w2; } r;"),
+                                  _act(_PICK, "select { p; p2; } c;")],
+                         ids=["state", "buffer"])
+def test_a_producer_in_a_branch_looks_ahead(body):
+    assert _runs(body)[1] == 0
+
+
+@pytest.mark.parametrize("body,who", [(_act(_STATE, "select { w; w2; } r;"),
+                                       "sp@0's current object was output by 'w"),
+                                      (_act(_PICK, "select { p; p2; } c;"), "(pss_top::P) output it")],
                          ids=["state", "buffer"])
 def test_the_error_names_the_producer_that_chose_without_lookahead(body, who):
     model = _lower(_HDR + body + "}\n")
@@ -132,3 +188,4 @@ def test_the_error_names_the_producer_that_chose_without_lookahead(body, who):
             run_model(model, seed=seed, solve_backend=NativeBlobBackend(),
                       out=lambda _: None)
     assert who in str(e.value) and "cut-points.md §3" in str(e.value)
+

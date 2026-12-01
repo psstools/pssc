@@ -1,10 +1,12 @@
 """Opt-in sweep (P4.10f1): with ``PSSC_ACT_SWEEP=c``, every model an
 integration test runs through be-bc's ``run_model`` is run again on the C
 engine, and the two runs' ``message()`` lines and outcome (ran / raised)
-are compared. Each run writes one JSON line to ``PSSC_ACT_SWEEP_OUT``
+are compared (with slicing off on the Python side, as the C engine solves
+whole cones). Each run writes one JSON line to ``PSSC_ACT_SWEEP_OUT``
 (default ``/tmp/act_sweep.jsonl``): ``verdict`` is ``same``, ``differ``,
 ``refused`` (the C engine does not run it yet), ``crashed`` (the C run, in a
 forked child, died) or ``skipped`` (the run
+has a flow tie, which the C engine does not make, or it
 passes the Python VM something the C engine has no counterpart for, or the
 test set ``model.act_sweep_unmirrored`` after changing the model in memory
 where the image does not carry it). The
@@ -128,6 +130,49 @@ def _record(rec):
         f.write(json.dumps(rec) + "\n")
 
 
+def _ties(model) -> bool:
+    from zuspec.ir.core.scenario import ScopeConstraintKind
+    return any(c.kind == ScopeConstraintKind.FLOW
+               for t in (getattr(model, "activations", None) or {}).values()
+               for cone in t.cones for c in cone.constraints)
+
+
+def _sliced(model) -> bool:
+    """Whether a run of *model* in memory may solve slices of its cones
+    (K1, on by default), which the C engine does not."""
+    return any(getattr(t, "slicing", False) and any(t.sliceable(c) for c in t.cones)
+               for t in (getattr(model, "activations", None) or {}).values())
+
+
+def whole_cones(model):
+    """Turn slicing off for *model*'s in-memory runs: a run then solves
+    whole cones, as the C engine and a table read from an image do, and
+    gives their values on a seed (pssc cut-points §8 step 6b)."""
+    for t in (getattr(model, "activations", None) or {}).values():
+        t.slicing = False
+    return model
+
+
+def _whole_cone_run(run_model, model, args, kw):
+    """``(lines, exc)`` of the same run with slicing off, as C runs it."""
+    tables = list(model.activations.values())
+    was = [t.slicing for t in tables]
+    lines = []
+    kw = dict(kw, out=lines.append)
+    kw.pop("solve_cache", None)     # a cache of its own: the test counts its cache's
+    exc = None
+    try:
+        for t in tables:
+            t.slicing = False
+        run_model(model, *args, **kw)
+    except Exception as e:      # noqa: BLE001 - compared
+        exc = e
+    finally:
+        for t, w in zip(tables, was):
+            t.slicing = w
+    return lines, exc
+
+
 def wrap(run_model, bad=None):
     """``run_model`` that also runs the model on C and records the verdict;
     with ``bad`` (a list), appends each record that is not ``same`` or
@@ -137,6 +182,10 @@ def wrap(run_model, bad=None):
         mirrored = (not args and not any(kw.get(k) is not None for k in _UNMIRRORED)
                     # a test changed the model in memory where C cannot see it
                     and not getattr(model, "act_sweep_unmirrored", None)
+                    # pyvm ties a flow input to its producer; C makes no tie
+                    # (pssc cut-points step 6: C may lag, worked on only for
+                    # a performance target)
+                    and not _ties(model)
                     # a misuse run_model refuses before it runs
                     and not (kw.get("max_restarts") is not None
                              and kw.get("solve_cache") is not None))
@@ -164,11 +213,18 @@ def wrap(run_model, bad=None):
                            why=c.get("crashed") or "C setup: " + c["setup"])
             else:
                 c_lines, c_exc = c["lines"], c["exc"]
-                same = py_lines == c_lines and _outcome(py_exc) == _outcome(c_exc)
+                if _sliced(model):
+                    # C solves whole cones: compare it with pyvm doing so
+                    py_lines, py_whole = _whole_cone_run(run_model, model, args, kw)
+                    py_cmp_exc = py_whole
+                else:
+                    py_cmp_exc = py_exc
+                same = py_lines == c_lines and _outcome(py_cmp_exc) == _outcome(c_exc)
                 rec["verdict"] = "same" if same else "differ"
                 if not same:
                     rec.update(py=py_lines[:20], c=c_lines[:20],
-                               py_exc=py_exc and f"{type(py_exc).__name__}: {py_exc}"[:300],
+                               py_exc=py_cmp_exc and
+                               f"{type(py_cmp_exc).__name__}: {py_cmp_exc}"[:300],
                                c_exc=c_exc)
         if bad is None:
             _record(rec)

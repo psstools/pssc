@@ -106,8 +106,9 @@ def _parser():
                    metavar="ACTION:a,b", help="report a joint distribution")
     p.add_argument("--fair-pick", action="store_true",
                    help="dv-solve's fair decision tie-break")
-    p.add_argument("--slicing", action="store_true",
-                   help="solve each traversal's slice of its cone (K1; off by default)")
+    p.add_argument("--no-slicing", dest="slicing", action="store_false",
+                   help="solve each traversal's whole cone, not its slice (K1 is "
+                        "on by default; off matches an image or the C engine)")
     p.add_argument("--trace", action="store_true",
                    help="keep each run's event trace (dropped by default)")
     p.add_argument("--pieces", action="store_true",

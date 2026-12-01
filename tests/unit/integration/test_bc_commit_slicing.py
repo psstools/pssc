@@ -8,8 +8,10 @@ choice. So a node tied to a committed hub, or to the committed results of
 the traversal before it, solves a piece of constant size however large its
 cone is, and a free value still carries the lookahead (13.4.9).
 
-Slicing is opt-in (``ActivationTable.slicing``) until an image and the C
-engine slice alike; these tests turn it on.
+Slicing is on by default in pyvm (``ActivationTable.slicing``; owner
+ruling, 2026-12-01, step 6b). A table read from an image and the C engine
+still solve whole cones, so a run compared with them turns it off
+(``act_sweep.whole_cones``).
 """
 import pytest
 
@@ -22,11 +24,13 @@ from .test_activity_bc_runs import _lower
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 
 
-def _runs(model, seeds, monkeypatch, slicing=True):
+def _runs(model, seeds, monkeypatch, slicing=True, fast=True):
     """Each seed's run: its lines split into words, the solves reused, and
-    the size (variables) of each slice solved or reused, by node path."""
+    the size (variables) of each slice solved or reused, by node path.
+    (*fast* False walks every slice: the fast path takes a witness's
+    values without one, step 6c, test_bc_fast_reuse.py.)"""
     for table in model.activations.values():
-        table.slicing = slicing
+        table.slicing, table.fast = slicing, fast
     sizes = []
     orig = A.Activation._slice
 
@@ -106,7 +110,7 @@ def test_a_hub_once_committed_cuts_its_cone(monkeypatch):
     n = 20
     model = _lower(_HUB % (n, " ".join("b[%d].x != h;" % i for i in range(n)),
                            " ".join("b[%d];" % i for i in range(n))))
-    for lines, _, sizes in _runs(model, range(6), monkeypatch):
+    for lines, _, sizes in _runs(model, range(6), monkeypatch, fast=False):
         h = int(lines[0][1])
         assert len(lines) == n + 1 and all(int(w[1]) != h for w in lines[1:])
         root = [sz for p, sz in sizes if not p]

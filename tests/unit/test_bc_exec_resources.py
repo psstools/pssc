@@ -110,6 +110,10 @@ def _lanes(m, action, seed, lanes):
             self.xs.append(args[0])
             return 0
 
+    from .integration.act_sweep import whole_cones
+    # an image and the C engine solve whole cones: so does the in-memory run
+    # compared with them (cut-points §8 step 6b)
+    whole_cones(m)
     img = ZbcModel.from_bytes(m.to_bytes())
     out = []
     for lane in lanes:

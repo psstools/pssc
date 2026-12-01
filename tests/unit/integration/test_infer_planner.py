@@ -128,7 +128,10 @@ def test_an_inferred_candidate_is_a_hidden_node_solved_with_its_consumer():
     assert [(p.ref, p.infer_nodes) for p in tree.nodes[2].picks] == [("i", [(0, [3])])]
     assert any((s.owner, s.target) == (2, 3) for s in tree.sites)
     (cone,) = [c for c in tree.cones if 3 in c.nodes]
-    assert cone.nodes == [2, 3]
+    # write1 too: its output is tied to read's input (a flow tie,
+    # cut-points step 6), a tie bc drops when it leaves no solution
+    assert cone.nodes == [1, 2, 3]
+    assert any(k.kind == SC.ScopeConstraintKind.FLOW and k.owner == 2 for k in cone.constraints)
     assert any(k.kind == SC.ScopeConstraintKind.INFER and k.owner == 3 for k in cone.constraints)
     back = ZbcModel.from_bytes(model.to_bytes())
     act_roundtrip.check(model.activations, back.image_activations)

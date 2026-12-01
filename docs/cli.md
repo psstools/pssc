@@ -272,7 +272,10 @@ input with no `bind` picks an object already output. An earlier action
 chose that object without lookahead to the consumer's constraints on it
 (LRM 13.4.9). A cut is listed when an action that may run first outputs to
 the pool, and a constraint other than the object type's own reads the
-input. When the object fails the consumer's constraints, bc infers a
+input. It is not listed where the activity says which action's object the
+input reads (that action surely runs first, and no other may run in
+between): bc then ties the two, and that action looks ahead to the input
+(a `flow-tie` merge of its piece). When the object fails the consumer's constraints, bc infers a
 producer if it can; otherwise the run fails, and the error names the
 action that chose the object. `--json` gives these cuts under `inexact`.
 `--strict` does not count them.

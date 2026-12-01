@@ -101,8 +101,11 @@ def _run_py(model, seed):
     return [ln.strip() for ln in lines if ln.strip()]
 
 
-def _values(src):
+def _values(src, whole=False):
     model = _lower(src)
+    if whole:
+        from .act_sweep import whole_cones
+        whole_cones(model)   # as the C engine solves (cut-points step 6b)
     return model, {seed: _run_py(model, seed) for seed in SEEDS}
 
 
@@ -165,7 +168,7 @@ def test_c_engine_matches_pyvm(src):
 
     from .act_sweep import run_c
 
-    model, runs = _values(src)
+    model, runs = _values(src, whole=True)
     for seed in range(4):
         try:
             lines, exc = run_c(model, seed, 0)
