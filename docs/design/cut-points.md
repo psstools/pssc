@@ -83,7 +83,8 @@ ACT = be-bc `interp/activation.py`):
 - A cone is one union-find component over the exported action tree
   (`_cones`, AT:2223). Every member node brings its whole layout
   (`_vars`, AT:2248), even if only one field is shared.
-- Each traversal re-solves the **whole cone**. Committed nodes stay in the
+- Each traversal re-solves the **whole cone** (until step 4: now the
+  slice it needs, §8). Committed nodes stay in the
   problem as pinned variables (ACT:1633-1905). The cone's witness is reused
   when the pins match (`_reuse`, ACT:1833); this is today's only
   amortisation.
@@ -122,11 +123,21 @@ ACT = be-bc `interp/activation.py`):
 
 **Cuts taken today that are not exact.** These must be reported, not just
 sped up:
-- State flow, resource locks and buffer picks pass between nodes by
-  pinning, with no lookahead. That is fast, but it is a cut 13.4.9 does not
-  grant whenever the later side constrains the earlier one.
-  - The corpus lookahead cases pass, so the gap is in untested shapes.
-  - It needs a calibrated test per construct, as `test_lookahead.py` does.
+- State flow and buffer picks pass between nodes by pinning, with no
+  lookahead. That is fast, but it is a cut 13.4.9 does not grant whenever
+  the later side constrains the earlier one (calibrated in step 5, §8).
+  - A state input reads its pool's current object, and an unbound buffer
+    input picks a completed one. Both are pinned when the consumer is
+    solved, and no constraint ties them to their producer's output before
+    that.
+  - Inference hides it where it can: the reader gets an inferred producer
+    instead.
+  - Where inference cannot help, the run fails although a solution exists:
+    `W w; R r; activity { w; r; }` with `R`'s `i.v in [1..3]` fails on 40
+    of 40 seeds.
+  - Resource locks are **not** among these cuts. A claim's instance and the
+    resource's attributes are variables of the cone, and calibrated tests
+    show the lookahead holds.
 - Inference probes chronologically (`_infer_next`/`_chain_probe`). It is
   exact only up to `MAX_DEPTH` and `MAX_SLOTS`. Past them, a valid
   completion is missed (Annex E c allows a tool limit, so this is granted).
@@ -264,7 +275,9 @@ These are scenario-shapes §9.
 
 ## 8. Proposed order
 
-Steps 1-3 are done (K3 itself deferred, see step 3); step 4 is next. Each step is
+Steps 1-5 are done (K3 itself deferred, see step 3; K2's static half, see
+step 4; the two inexact cuts are reported, not yet exact, see step 5);
+step 6 is next. Each step is
 measured against the census and §6 before the next.
 
 1. **Cut report, static** (§5), from today's cones: union-find edge
@@ -303,8 +316,130 @@ measured against the census and §6 before the next.
      It waits for a model that churns liveness patterns, or for the C
      engine to run activations.
 4. **K1 + K2**: commit slicing on variable-level cones.
+   **Done 2026-12-01 (uncommitted); the slicing is opt-in**
+   (`ActivationTable.slicing`, `bench_bc.py --slicing`; owner ruling,
+   2026-12-01: off until every engine slices alike). In be-bc `interp/activation.py`
+   (`Activation._slice`, `_solve_slice`; spec: be-bc
+   `docs/spec/activation.md`, "The slice"). Tests:
+   `tests/unit/integration/test_bc_commit_slicing.py`.
+
+   *Lowering was O(variables × constraints) per cone.* Each constraint's
+   blob declared every variable of its cone, and ir-core's `_owner_of`
+   scanned every node per slot. A cone of N handles took 13.5 s to lower
+   at N = 1000. Now:
+   - a constraint's blob declares only the variables it reads;
+   - `_owner_of` bisects.
+
+   Lowering at N = 1000 is 1.1 s, and every run's output is byte-identical.
+   The `.zbc` images are smaller, so `release_zbc_sha256.json` moves.
+
+   *K1 at run time, at variable level.*
+   - A traversal solves its slice: its own variables, plus every
+     constraint in force that reads one, extended through free variables
+     only.
+   - A pinned value is an input and stops the walk.
+   - A node the slice reaches comes whole, so the solution still serves
+     that node's own solve (K8). Without that, `io_pair` lost all 1000 of
+     its reuses.
+   - Pins and in-force tests are asked only for what the slice reaches.
+   - A node's last slice is memoized, and it is re-checked rather than
+     re-walked.
+   - An unsat slice falls back to the whole cone for the error and for
+     inference.
+
+   This gives K2's run-time half: a node's unshared fields are in no
+   other node's slice unless a free path reaches them. K2's static half
+   (ir-core cones by variable, and the cut report with them) is not done.
+   The cut report still describes node-level cones, which overstates
+   them.
+
+   Results (pyvm, one seed, `run` stage):
+
+   | model (N = 2000) | before | after | why |
+   |---|---|---|---|
+   | hub: N children each `!= h` | 3.67 s, O(N²) | 0.12 s | after the root commits `h`, each child's slice is 2 variables |
+   | results chain: `a[i+1].x` within 10 of `a[i].y`, set by an exec | 24 s, O(N²), no reuse | 0.26 s | each slice is 5 variables |
+   | ordered chain: `a[i+1].x > a[i].x` | O(N²) | O(N²) | the slice is the uncommitted tail, all free: K4's case |
+
+   Long-scenario bench, A/B with slicing off and on (NQ = 2500, QD = 8,
+   two runs each, every run checked):
+
+   | export | off | on |
+   |---|---|---|
+   | `io_queued` | 22.6k | 22.3k |
+   | `io_pair` | 23.9k | 23.4k |
+   | `io_window` | 20.3k | 22.8k |
+   | `io_sq` | 19.1k | 18.6k |
+   | `io_ready` | 18.8k | 23.4k |
+
+   - A small cone pays 1-3% for the walk. A cone of inferred state writers
+     (`io_ready`) or of eight commands (`io_window`) gains 12-25%.
+   - Values move from those of the whole-cone solve on the same seed,
+     wherever a slice is smaller than its cone. That is why slicing is
+     opt-in: a `.zbc` image keeps no constraint IR, so pyvm reading an
+     image, and the C engine, still solve whole cones. A sliced in-memory
+     run would then differ from them on the same seed, and seven equality
+     tests (image vs memory, C engine vs pyvm) hold them alike.
+   - **Next, to turn it on by default:** dv-solve composes a slice from
+     the image's per-constraint blobs, renumbering their variables (a
+     mapped `add_constraint`, in Python and C). The in-memory slice is
+     then built the same way, so the three engines agree; the C engine
+     also needs the walk.
+   - Off (the default), every run is byte-identical to before step 4.
+   - The whole cone is still solved for:
+     - buffer picks and address claims;
+     - runs with bounds;
+     - stream inference;
+     - cones that read a list;
+     - tables read from an image. The image keeps no constraint IR, so a
+       slice cannot be built from it.
 5. **Lookahead calibration** for the inexact cuts of §3, and either make
    them exact (K1 + K4) or report them.
+   **Done 2026-12-01: calibrated, and reported (not yet exact).**
+   - **Calibrated tests** (`tests/unit/integration/test_cut_calibration.py`,
+     40 seeds each):
+     - Resource locks are exact. Two tests pass, and both fail on some seed
+       without lookahead:
+       - a later claim constrains an earlier claim's `instance_id`;
+       - a later sharer constrains the resource's attribute.
+       Parallel footprints already had a calibrated test
+       (`test_bc_resources.py`).
+     - A state written then read (`w; r;`) and a buffer produced then picked
+       (`p; c;`), each where the reader constrains the value, fail on every
+       seed. They are strict xfails, so whichever is made exact flips its
+       test.
+   - **Reported, statically.**
+     - `pssc cuts` lists each inexact cut at the consumer's constraint, with
+       the producers that may run first and whether inference can stand in.
+       The data comes from ir-core `cut_report.inexact_cuts`.
+     - A constraint from the flow object's own type does not count, since
+       the producer's output holds it too. ir-core tags those constraints
+       `cause="object"`.
+     - The producers come from the activity's structure (`_Order`):
+       statement order, loops, and parallel/schedule blocks. A reader of the
+       initial object is not listed.
+     - Tests: `tests/unit/test_cuts.py`; docs: `docs/cli.md`.
+   - **Reported, at run time.** An unsat state read whose conflict needs
+     the pinned value, or a pick that fails, names the traversal that chose
+     the object, with "an inexact cut" (be-bc `activation.py`
+     `_state_cut_hint`, `_pick_cut_hint`).
+   - **Census** (280 corpus, bench and probe exports):
+     - 11 exports take such a cut: 53 state reads and 2 picks.
+     - All but one can infer a producer instead. The exception is
+       `tests/perf` `jobs_rw`, whose `read_a` constrains `off < d.len`.
+     - The NVMe bench's `io_ready` has one: `ready_cmd_a` reads `c.mps`.
+       It does no harm there, because `enable_a` ensures `post.ready` and
+       nothing constrains `mps`.
+   - **To make them exact (next; it needs the owner's call):**
+     - Add a flow tie, `consumer.in == producer.out` leaf by leaf, as a
+       `bind` is. Keep it in force only while the producer is uncommitted
+       and is the latest producer that may run before the consumer, with
+       a fallback to today's solve when inference must step in.
+     - That merges each writer with its reader. A state sequence then
+       becomes a chain: with K1 a committed state still cuts it, but the
+       uncommitted tail is O(N) like any chain, so it waits for K4 (step 6).
+     - A pick with several candidate producers needs a disjunction over
+       them (a selector, as `$pool` is).
 6. **K4** for hubs, then chains.
 7. G1b-G1d and G4 (scenario shapes) on top. Inference pieces are then
    bounded by K6.

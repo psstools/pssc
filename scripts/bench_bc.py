@@ -106,6 +106,8 @@ def _parser():
                    metavar="ACTION:a,b", help="report a joint distribution")
     p.add_argument("--fair-pick", action="store_true",
                    help="dv-solve's fair decision tie-break")
+    p.add_argument("--slicing", action="store_true",
+                   help="solve each traversal's slice of its cone (K1; off by default)")
     p.add_argument("--trace", action="store_true",
                    help="keep each run's event trace (dropped by default)")
     p.add_argument("--pieces", action="store_true",
@@ -298,6 +300,8 @@ def _work(cfg):
             variety = _Variety(module, model, cfg["tuples"])
 
         cache_t = _piece_cache(SolveCache) if cfg.get("pieces") else SolveCache
+        for table in getattr(model, "activations", {}).values():
+            table.slicing = bool(cfg.get("slicing"))
         for seed in cfg["seeds"]:
             cache = cache_t(fair_pick=cfg["fair_pick"])
             acts = [0]
@@ -366,6 +370,7 @@ def _configs(args):
                    "consts": consts, "seeds": args.seeds, "check": args.check,
                    "variety": args.variety, "tuples": args.tuple,
                    "fair_pick": args.fair_pick, "log_dir": args.log_dir,
+                   "slicing": args.slicing,
                    "trace": args.trace, "pieces": args.pieces}
 
 

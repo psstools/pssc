@@ -266,6 +266,17 @@ Each merge is listed at the source location of the constraint that made
 it, with the LRM clause that requires it. `-v` lists `O(1)` pieces too.
 `--strict` exits 1 when any piece is `O(count)`.
 
+The report also lists every **inexact cut**, at the consumer's
+constraint. A state input reads its pool's current object, and a buffer
+input with no `bind` picks an object already output. An earlier action
+chose that object without lookahead to the consumer's constraints on it
+(LRM 13.4.9). A cut is listed when an action that may run first outputs to
+the pool, and a constraint other than the object type's own reads the
+input. When the object fails the consumer's constraints, bc infers a
+producer if it can; otherwise the run fails, and the error names the
+action that chose the object. `--json` gives these cuts under `inexact`.
+`--strict` does not count them.
+
 ## `pssc test`
 
 Discover and run pssunit tests.
