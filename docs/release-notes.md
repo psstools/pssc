@@ -1,6 +1,215 @@
 # pssc release notes
 
-## Unreleased
+## 0.4.0
+
+pssc 0.4.0 needs pssparser 3.7, zuspec-ir-core 0.4.0, zuspec-be-bc 0.2.0,
+zuspec-be-sw 0.2.2, dv-solve 0.6.2 and zuspec-be-py 0.3.0; zuspec-be-sv
+stays at 0.2.0. This release adds a test and debug environment that runs PSS
+on the bytecode (bc) backend (`pssc test` and the commands around it), and a
+way to run a compiled model image inside a SystemVerilog simulation or from
+Python. The op-model targets gain floats, line directives and action
+functions, and the generated-C scenario targets now run exec bodies through
+op-model-c. Default op-model output is unchanged except where noted below.
+
+### Output changes
+
+- **`%d` prints an unsigned value as non-negative.** An unsigned value is
+  converted to a signed type wide enough to hold it, as SystemVerilog's `%d`
+  does: a `bit[3]` holding 7 prints `7`, and a `bit[32]` holding
+  `0xFFFFFFFF` prints `4294967295`. Before, it was read as signed at its own
+  width and printed negative. This changes op-model-py, op-model-sv (no more
+  `$signed`) and the C/C++ seam (`PSSC_FMT_UNSIGNED` in `pssc_env.h` /
+  `pssc_env.hpp`; a vendored copy of the header must be updated).
+- **c-embedded is freestanding, pre-solved and has no `main`.** The platform
+  calls `pssc_run(seed)` and supplies `pssc_message`, `pssc_fatal` and the
+  bus. The runtime allocates from a static arena (`PSSC_HEAP_SIZE`) and the
+  op-model-c code it includes uses `--lifecycle static`. Values are now
+  pre-solved by default; `--runtime-solve` links dv-solve as before.
+- **c-host, c-host-presolved, c-embedded and sv-dpi run exec bodies through
+  op-model-c.** Each traversed action's exec body becomes a function of its
+  context component (`<pfx>_<A>__body`, taking a `<A>__f_s` struct of the
+  action's fields), written by op-model-c into the same output directory, and
+  a new `pssc_bodies.c` calls it. Bodies can now call component functions and
+  access registers (the `--mem-access functions` seam; `pssc_bodies.c` gives
+  weak `pssc_mem_read<N>`/`pssc_mem_write<N>` over a sparse memory, which a
+  device model replaces by name). An atomic root action's body runs too. A
+  context component with more than one instance is refused.
+- **Refusals name the file.** A refusal from the IR translator now starts
+  `file:line:col: `, as other located diagnostics do, instead of `line N: `.
+
+### Additions
+
+- **Floats on the op-model targets.** `float32` and `float64` are C/C++
+  `float`/`double`, Python floats (a `float32` rounded on store) and SV
+  `shortreal`/`real`, with PSS truncation toward zero on conversion to an
+  integer (`pssc_rtol`, `pssc_f32` in `pssc_reg_pkg`). The float math
+  library and `%f %e %E %g %G` formats are supported. Before, a float was
+  refused.
+- **`--line-directives`.** The op-model targets precede each generated
+  statement with a line directive naming its PSS source line: `#line` in C
+  and C++, `` `line `` in SV, a `# file:line` comment in Python. A debugger,
+  gcov or a simulator then reports PSS lines. Off by default.
+- **`--export-action` takes patterns.** Besides a qualified name or a unique
+  `::`-aligned suffix, it accepts a glob over qualified names: `*` within one
+  `::` segment, `**` across (`dma_c::*`, `dma_pkg::**`). Abstract matches are
+  skipped and reported; a pattern that matches nothing, or only abstract
+  actions, is an error that names it.
+- **Action functions (a pssc extension).** A function declared in an action
+  can be called from its exec body and overridden by a derived action, with
+  `super.f()` reaching the base's. bc inlines them; op-model-py and
+  op-model-sv render each as a private helper of the exported entry
+  (`_pss_af_<entry>_<function>`). pssparser warns on each (`LINT412`): other
+  tools reject them. See `docs/action-functions.rst`.
+- **op-model-c runs `exec init_down` / `init_up`.** `<pfx>_init` calls the
+  component's init blocks after the constructor: its `init_down` blocks,
+  each sub-component's, then its `init_up` blocks (LRM 20.1.2), with
+  `super;` reaching the base's. They were refused before. A transparent
+  region's `add_region(r)` renders as `(r).addr`. C++ still refuses init
+  blocks.
+- **Target-template exec bodies in the C scenario targets.** `exec body C =
+  """..."""` is emitted verbatim into the lifted body function, each `{{e}}`
+  rendered as C. A template in another language is refused at its line; bc
+  skips a C template with a note at its line.
+- **Interrupts in generated C.** `pssc_bodies.c` provides
+  `pssc_raise_irq(line)` for the platform's ISR or device model, and a weak
+  `pssc_platform_poll()`. A blocked `get()` polls the platform and serves
+  each pending line through the root component's `notify_irq`, with or
+  without an `irq` parameter.
+- **Inline `with` constraints in the C scenario targets.** A traversal's
+  inline constraints are added to the sub-action's solve, pre-solved and
+  runtime-solved. They were dropped before, so the values were looser than
+  the model.
+- **Covergroups on `sv-native`.** Each covergroup of an action or struct is
+  an embedded SV `covergroup` with its coverpoints, `iff` guards, bins
+  (arrays, ranges, `default`, `with`, ignore and illegal bins), crosses and
+  options. An action's covergroups are sampled in `post_solve()`, a struct's
+  in `post_randomize()`.
+- **The manifest describes pools and register arrays.** `--emit-manifest`
+  adds `pools`, `bindings` and `icl` (the pool-binding and inference
+  candidate tables, LRM 12.3 and Annex E) and, per register accessor,
+  `counts` and `array_at`, so a reader can enumerate every array instance.
+  Adding fields is not a version bump.
+- **Activities and inheritance.** A derived compound action with no activity
+  runs its base's, and `super;` in an activity runs the base's inline
+  (LRM 17.1). `do Base::act` on a component whose type overrides `act` now
+  runs the override (LRM 9.2.2), and `override { type ...; instance ...; }`
+  blocks are applied in the front end, so every consumer sees plain types.
+- **`pss_top` names the root.** Where nothing called `pss_top` is declared, a
+  path that starts with it is the root component instance (bc). The op-model
+  targets refuse it in the gate.
+
+### Testing and debugging on bc
+
+- **`pssc test` runs pssunit tests.** It discovers tests from files,
+  directories, globs or `@filelist` (default `.`), runs them on the bc
+  backend and writes a CTRF report (`--ctrf`, `--junit`, `--json` NDJSON
+  events). The bundled `pssunit_pkg` library gives tests, fixtures, checks,
+  set-up and tear-down, skip and xfail, expected access sequences and
+  property tests (`docs/writing-tests.rst`; `--pssunit-lib` replaces it).
+  Exit codes: 0 pass, 1 a test failed, 2 the model did not compile, 3
+  internal error, 5 nothing selected.
+- **Test selection and scheduling.** `-k`, `--fixture`, `--group`,
+  `--collect-only`, `--lf`, `--changed [--base REV]` (only tests whose
+  reachable code changed), `--watch`, `--seed`/`--seeds N`, `-j N` and `-x`.
+  `--targets` names the op-model targets whose gate the code under test must
+  pass first (default op-model-c). `--image FILE` runs a built image instead
+  of sources.
+- **Engines and platforms.** `--engine py|c|gen-py|gen-sv` runs on the
+  Python VM, the C engine, or as op-model-py / op-model-sv generated code
+  (under Verilator) checked bus access by bus access against the Python VM.
+  `--platform fake|py:MOD[:CLASS]|sim:S|replay:TRACE` picks a register fake,
+  Python platform doubles (`docs/platform-doubles.rst`), a simulation or a
+  recorded run. `--reg-semantics FILE` reads field kinds from IP-XACT,
+  SystemRDL (the `rdl` extra) or JSON.
+- **Coverage.** `pssc test --cov PATH` writes statement, branch-arm,
+  register, field-bin and covergroup coverage as a UCIS database (`.cdb`) or
+  JSON; `--cov-scope` limits it. `pssc cov` reports it (`report`, `gaps`,
+  `diff`, `lcov`, `cobertura`, `merge`) and `pssc cov from-trace` builds it
+  from recorded simulation or C-engine runs.
+- **Traces, mutation and plans.** `--trace off|fail|all` records runs, which
+  `pssc trace show|why|slice|diff` reads. `--mutate` runs mutants of the
+  model (flipped operator, constant off by one, moved register offset,
+  swapped field) and lists those no test kills. `--plan-out`, `--reduce` and
+  `--drop` write, shrink and replay a test's realised plan.
+- **`pssc run`.** Runs one root action once with a seed
+  (`--root COMP::ACTION`), prints a `PASS`/`FAIL` verdict line, and with
+  `--cov PATH` writes its coverage in `pssc test --cov`'s formats.
+- **Debugging.** `pssc dbg` debugs one test from the command line
+  (breakpoints, register watches, step, step back and reverse-continue on the
+  Python engine, `eval`, register and bus views) and `pssc dap` serves the
+  Debug Adapter Protocol to an editor. `pssc dbg reload` and `pssc sim
+  reload` hot-reload rebuilt sources (`docs/debugging.rst`,
+  `docs/hot-reload.rst`).
+- **Model queries.** `pssc model api|regs|explain|tests` answers from the
+  op-model manifest: the API, every register instance and its address, the
+  register at an address or path and the operations that touch it, and the
+  test catalog (`--json`, schema `pssc.model/1`).
+- **A workspace daemon.** `pssc test`, `pssc model` and `pssc dbg` are
+  served by a per-workspace daemon that keeps the compiler loaded and caches
+  the translated model, so a warm command starts in tens of milliseconds.
+  `pssc daemon status|stop`; `PSSC_NO_DAEMON=1` runs in-process.
+- **`pssc help --json`** describes every command, argument and
+  machine-readable output (schema `pssc.help/1`); `pssc help --rst` writes
+  `docs/cli-reference.rst`.
+- **pytest and dv-flow.** An installed pssc registers a pytest plugin that
+  is inert until `pssunit_paths` is set; it then collects PSS tests as pytest
+  items and provides a `pss` fixture. dv-flow gains `pssc.Image` and
+  `pssc.Test` tasks.
+
+### Running an image in simulation and from Python
+
+- **`pssc build --image` and `pssc image ls`.** `build` writes a model image
+  (`.zbc`) with one or more root candidates (`--root`, repeatable or a glob)
+  and exported actions (`--export-action PATTERN`); `--api` keeps every
+  function of the root. `image ls` prints its catalog: roots with API hash
+  and constructor, exported actions with their roots and fixed parameters.
+- **The pssvm SystemVerilog runtime.** `pssvm_pkg` (`pssvm::load`,
+  `pssvm_if`, the test runner `pssvm_runner`, `pssvm_uvm_pkg` and a generic
+  bench `tb/`) runs an image in a simulation, on the Python VM through
+  pyhdl-if or on the C engine over DPI-C. The generic layer, `zsp_rt_bc_pkg`,
+  ships with zuspec-be-bc. `pssc sv-pssvm-path` prints the paths
+  (`--file`, `--rt-bc py|c`, `--rt-bc-incdir`, `--py`, `--lib`). `message()`
+  lines print from SV as `PSSVM-MSG: <text>`, in time order with the bench.
+- **`pssc sv-api IMAGE`** writes a typed SV package from the image alone:
+  per root `T`, `T_imp_if`, `T_imp_base`, `T_exp_if` (exported actions and
+  exported global functions) and `T_rt::create`. `create` refuses an image
+  only for an import the package does not serve or serves with another
+  signature, or a typed entry that is missing or changed, naming each one.
+- **`op-model-sv-vm`.** A new target: op-model-sv's API with a facade that
+  calls into an engine running the image. `--with-gen` adds the generated
+  classes too, and `+pssvm.impl=gen|vm` picks one at run time.
+- **`pssc.pssvm` and `pssc py-api`.** `pssc.pssvm.load(image, engine=...)`
+  runs an image from Python with a duck-typed platform; exported functions
+  and actions are methods found by name. `pssc py-api IMAGE` writes a
+  typing-only module (Protocols, IntEnums, `create_<t>`) for a type checker;
+  nothing needs it to run (`docs/python-host.rst`).
+- **Runtime options are plusargs of one shape**, `+pssvm.[<engine>.]<key>=
+  <value>`, always valued: `+pssvm.seed`, `+pssvm.verbosity`,
+  `+pssvm.impl`, `+pssvm.trace` (each traverse and typed action run writes a
+  trace for `pssc cov from-trace`), `+pssvm.dbg_on_fail`, the bench's
+  `+pssvm.tb.*` and `+pssunit.tests`. Every one is listed in
+  `docs/runtime-options.rst`.
+- **Interrupts reach the handler with their line.** `raise_irq(n)` calls
+  `notify_irq(int irq)` with `n` on the Python VM and in SV
+  (`vm.call_irq`); a handler with no parameter still works.
+
+### Refusals
+
+- **The C scenario targets refuse what C cannot run, at file:line.** On
+  c-host, c-host-presolved, c-embedded and sv-dpi, a `select` of more than
+  one branch, a non-constant `repeat`, `match`/`if`/`foreach` and other
+  activity nodes, and a constraint that translates to nothing are refused.
+  Before, `select` took its first branch and the others lowered to nothing
+  or were dropped. `parallel` and `schedule` still run in order.
+- **An `exec body` in a compound action is refused** (LRM 9.2.1 a) on every
+  target. It used to be dropped silently.
+- **`executor()` on a target without executor delegation.** op-model-c,
+  op-model-cpp and op-model-sv refuse a call to `executor()` in a model
+  with executors, which they rendered as null.
+- **Component references** (`ref` to a component) are refused on the
+  op-model targets with a location; they run on bc only.
+- **`this.x` where a parameter is also named `x`** is refused: the IR cannot
+  tell the two apart.
 
 ### Fixes
 
@@ -25,6 +234,29 @@
   component that is not a derived class, an empty init block (or one
   holding only a detached comment) rendered `_pss_init` as a comment alone,
   a syntax error. It now gets `pass`.
+- **op-model-c: a channel in a sub-component.** A call such as
+  `c.done.try_put(1)` or `chs[n].done.get()` on a sub-component's channel
+  was an internal error. It now renders `&_self->sub[i].chan[j]`.
+- **op-model-sv: string literals are escaped.** A newline, quote or other
+  control character from a triple-quoted PSS string no longer ends or breaks
+  the SV literal.
+- **C scenario targets: constraint functions no longer reach the C output**
+  as bare expression statements.
+- **bc: `select` and claims.** `select` takes only a branch whose guard and
+  inline constraints can hold (LRM 13.4.4), chooses with a seeded draw
+  instead of a fixed rotation, and looks ahead inside `parallel` so no
+  sibling is left with nothing to run; a given seed may therefore pick
+  differently than before. A memory claim carried by a buffer lives until the
+  buffer's last consumer ends (LRM 24.8.5), and one in a state output while
+  the state is current or previous.
+
+### Packaging
+
+- **The `pssc` console script is `pssc._entry:main`**, a thin entry that
+  routes to the workspace daemon; `pssc.cli.main` still runs in-process.
+  `import pssc` no longer imports the front end until it is used.
+- **New optional extra `rdl`** (`systemrdl-compiler`) for
+  `pssc test --reg-semantics FILE.rdl`.
 
 ## 0.3.0
 

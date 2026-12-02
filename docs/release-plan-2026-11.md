@@ -197,16 +197,20 @@ Proposed versions (minor bump for feature work, patch for fixes; confirm):
 
 | Step | Repo | Version | Tag pushed | On PyPI |
 |---|---|---|---|---|
-| 3.0 | dv-solve | | ☐ | ☐ |
-| 3.1 | zuspec-ir-core | | ☐ | ☐ |
-| 3.2 | zuspec-rt-core | | ☐ | ☐ |
-| 3.3 | pssparser | | ☐ | ☐ |
-| 3.4 | zuspec-solver | | ☐ | ☐ |
-| 3.5 | zuspec-rt-eng | | ☐ | ☐ |
-| 3.6 | zuspec-be-py | | ☐ | ☐ |
-| 3.7 | zuspec-be-bc | | ☐ | ☐ |
-| 3.8 | pssc | | ☐ | ☐ |
-| 3.9 | agent-skills-pss | | ☐ | ☐ |
+| 3.0 | dv-solve | 0.6.2 (v0.6.0 and v0.6.1 tagged, never published: macOS arm64 wheels failed, a retired runner label then a CMake test registration, fixed 2a88d93) | ✅ | ✅ |
+| 3.1 | zuspec-ir-core | 0.4.0 (d37178d) | ✅ | ✅ |
+| 3.2 | zuspec-rt-core | 0.2.0, not 0.1.1: new image sections (a36199d) | ✅ | ✅ |
+| 3.3 | pssparser | 3.7.1 (3980f17): v3.7.0 (6a33be5) built but npm refused its token; publishing moved to npm trusted publishing (4f6b207) | ✅ | ✅ |
+| 3.4 | zuspec-solver | 0.2.0 (dv-solve>=0.6.2: handle.py, array builder) | ✅ | ✅ |
+| 3.5 | zuspec-rt-eng | 0.2.0 (ec0b200; rt-core>=0.2.0) | ✅ | ✅ |
+| 3.6 | zuspec-be-py | 0.3.0 (c7d1053; ir-core>=0.4.0) | ✅ | ✅ |
+| 3.6b | zuspec-be-sw | 0.2.2 (1d95c04): pssc needs deefeda; GCC 14 fix 0e7f440 | ✅ | ✅ |
+| 3.7 | zuspec-be-bc | 0.2.0 | ✅ | ✅ |
+| 3.8 | pssc | 0.4.0 | ☐ | ☐ |
+| 3.9 | agent-skills-pss | 0.2.0 | ☐ | ☐ |
+
+zuspec-be-sv is not released: pssc's SV tests pass 446/446 against 0.2.0,
+and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
 
 ## Status
 
@@ -217,3 +221,18 @@ Proposed versions (minor bump for feature work, patch for fixes; confirm):
   workflow added (uncommitted). completion_a.pss reverted. dv-solve
   fast-forwarded to GitHub main. Release authority is GitHub everywhere.
   Next: start 1.0.
+- 2026-12-02: Phase 3 started (user: full chain, after pssc main b485eb9
+  carried the detached-comment fixes). Re-survey: every repo clean and
+  mirrored; GitHub red on dv-solve (Windows tests, being fixed on main by
+  another session) and be-sw (GCC 14 on the runner; fixed, 0e7f440).
+  Every package in the chain is needed by a dependent (survey of symbols
+  used at HEAD vs each last tag); be-sw joins, be-sv does not.
+- 2026-12-02: Published dv-solve 0.6.2, zuspec-ir-core 0.4.0, zuspec-rt-core
+  0.2.0, pssparser 3.7.1, zuspec-solver 0.2.0, zuspec-rt-eng 0.2.0,
+  zuspec-be-py 0.3.0, zuspec-be-sw 0.2.2, zuspec-be-bc 0.2.0. pssparser now
+  publishes to npm by trusted publishing (no NPM_TOKEN). Floor check: pssc
+  at its release commit, every dependency at its floor from PyPI (uv
+  --resolution lowest-direct) plus the test extra, imported from the
+  wheel: no floor or packaging failure; what failed needs covsight, the
+  dev checkout's sibling paths, or was a test bug (fixed, 55c6f02).
+  Open: pssc's coverage commands need covsight, which no extra declares.
