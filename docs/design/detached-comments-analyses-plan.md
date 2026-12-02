@@ -20,10 +20,10 @@ The request has three items. Every claim was checked against pssc `ae7dee5`
 
 | Phase | Content | State |
 |-------|---------|-------|
-| 1 | U1: `_pure()` skips comment-only statements; tests | done, uncommitted (branch `labs/comment-only-analyses`) |
-| 2 | U2: one helper, seven sites, the differential test | done, uncommitted |
-| 3 | Docs: release notes, AGENTS.md rule | done, uncommitted |
-| 4 | U3: release, Route B: 0.4.0 via `release-plan-2026-11.md` Phase 3 (§5, ruling 1) | open; needs the user's go-ahead for every push and tag |
+| 1 | U1: `_pure()` skips comment-only statements; tests | done (e54010a, merged b485eb9) |
+| 2 | U2: one helper, seven sites, the differential test | done (e54010a) |
+| 3 | Docs: release notes, AGENTS.md rule | done (e54010a) |
+| 4 | U3: release, Route B: pssc 0.4.1 via `release-plan-2026-11.md` Phase 3 (§5, ruling 1) | done: pssc 0.4.1 on PyPI (v0.4.0 tagged, never published), with pssparser 3.7.1 and the zuspec chain |
 
 ### Implementation notes (2026-12-02)
 
@@ -372,4 +372,4 @@ activity work off the op-model path.
    back to the dense layout exactly as an undeclared one does, never the
    "declares no instance" refusal it hits by accident today.
 
-Next: the user reviews and commits phases 1–3 (nothing is committed); then §5.4 step 2, the reply to the requester.
+Next: §5.4 step 2/6, the reply to the requester: move the pin to pssc 0.4.1 (not 0.4.0, which was never published) and drop L1b.

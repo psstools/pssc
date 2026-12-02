@@ -206,8 +206,8 @@ Proposed versions (minor bump for feature work, patch for fixes; confirm):
 | 3.6 | zuspec-be-py | 0.3.0 (c7d1053; ir-core>=0.4.0) | ✅ | ✅ |
 | 3.6b | zuspec-be-sw | 0.2.2 (1d95c04): pssc needs deefeda; GCC 14 fix 0e7f440 | ✅ | ✅ |
 | 3.7 | zuspec-be-bc | 0.2.0 | ✅ | ✅ |
-| 3.8 | pssc | 0.4.1: v0.4.0 (b463d2c) failed the tag check, `BASE = ` written with spaces | ☐ | ☐ |
-| 3.9 | agent-skills-pss | 0.2.0 | ☐ | ☐ |
+| 3.8 | pssc | 0.4.1: v0.4.0 (b463d2c) failed the tag check, `BASE = ` written with spaces | ✅ | ✅ |
+| 3.9 | agent-skills-pss | 0.2.0 (ef1df66: the pssunit CLI reference regenerated from pssc 0.4.1) | ✅ | ✅ |
 
 zuspec-be-sv is not released: pssc's SV tests pass 446/446 against 0.2.0,
 and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
@@ -236,3 +236,6 @@ and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
   wheel: no floor or packaging failure; what failed needs covsight, the
   dev checkout's sibling paths, or was a test bug (fixed, 55c6f02).
   Open: pssc's coverage commands need covsight, which no extra declares.
+- 2026-12-02: Phase 3 done. pssc 0.4.1 (370e8fc; v0.4.0 failed its tag
+  check, nothing published) and agent-skills-pss 0.2.0 on PyPI. Every release of
+  the chain is published; zuspec-be-sv stays 0.2.0.
