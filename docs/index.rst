@@ -61,6 +61,9 @@ the toctree above because this build has no Markdown parser configured.
 - ``docs/op-model-manifest.md`` — the ``--emit-manifest`` schema
 - ``docs/cli.md`` — CLI guide (examples, exit codes); the option-by-option
   reference, generated, is :doc:`cli-reference`
+- ``docs/pss-features.md`` — every PSS 3.1 feature, by LRM clause, with what
+  bc (the Python interpreter) and the op-model profile support and the test
+  that shows it
 
 ``docs/design/`` holds the design notes and implementation plans the shipped
 source cites by section. They are archived working notes, not guides: each

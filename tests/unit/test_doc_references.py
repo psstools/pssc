@@ -120,6 +120,8 @@ def test_the_archived_notes_say_they_are_archived():
                "cut-points.md",
                "long-scenario-bench.md",
                "inference-debug.md",
+               "pss-features-plan.md",
+               "pss-features-p1-p3-plan.md",
                "op-model-field-defects-plan.md",
                "op-model-issues-plan.md",
                "write-struct-plan.md",
