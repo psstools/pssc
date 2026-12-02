@@ -63,15 +63,22 @@ def _mangle(name: str) -> str:
 
 
 def load(image, *, engine: str = "py", seed: int = 0,
+         traverse_seed: str = "index",
          await_style: str = "sync", module=None,
          out: Optional[Callable[[str], None]] = None) -> "Vm":
     """Load ``image`` (a path, or the bytes of a ``.zbc``) on ``engine``.
 
-    ``seed`` seeds the tree and every call. ``module``: for ``gen-py``, the
+    ``seed`` seeds the tree and every call. ``traverse_seed``: "index"
+    (default) gives the n-th action call after the first its own seed forked
+    from ``seed``, so repeated calls differ yet repeat with ``seed``; "root"
+    gives every action call ``seed``. ``module``: for ``gen-py``, the
     generated op-model-py module (or the path of its ``.py``). ``out``
     takes each line the model prints (default: ``print``)."""
     if engine not in ENGINES:
         raise PssvmError(f"no engine '{engine}' (engines: {', '.join(ENGINES)})")
+    if traverse_seed not in ("index", "root"):
+        raise PssvmError(f"traverse_seed is 'index' or 'root', not "
+                         f"'{traverse_seed}'")
     if await_style not in ("sync", "async"):
         raise PssvmError(f"await_style is 'sync' or 'async', not "
                          f"'{await_style}'")
@@ -84,16 +91,30 @@ def load(image, *, engine: str = "py", seed: int = 0,
             data = f.read()
     model = ZbcModel.from_bytes(data)
     return Vm(model, data, path=path, engine=engine, seed=seed,
-              await_style=await_style, module=module, out=out)
+              traverse_seed=traverse_seed, await_style=await_style, module=module, out=out)
 
 
 class Vm:
     """A loaded image: its catalog, and the factory of its root."""
 
+    def action_seed(self) -> int:
+        """The seed of the next action call: the first takes ``seed``, the
+        n-th after it ``fork_seed(seed, n)`` (``traverse_seed`` "root":
+        ``seed`` for every one)."""
+        n, self.traversals = self.traversals, self.traversals + 1
+        if self.traverse_seed == "root" or n == 0:
+            return self.seed
+        from zuspec.be.bc.determinism import fork_seed
+        return fork_seed(self.seed & ((1 << 64) - 1), n)
+
     def __init__(self, model, data: bytes, *, path: str, engine: str,
-                 seed: int, await_style: str, module, out):
+                 seed: int, await_style: str, module, out,
+                 traverse_seed: str = "index"):
         self.model, self.data, self.path = model, data, path
         self.engine, self.seed, self.await_style = engine, seed, await_style
+        self.traverse_seed = traverse_seed
+        #: action calls made so far (``action_seed``)
+        self.traversals = 0
         self.out = out
         self._apis: Dict[str, RootApi] = {}
         self._root: Optional[Root] = None
@@ -460,6 +481,7 @@ class _PyEngine:
         from zuspec.be.bc.interp import VM
         from zuspec.be.bc.interp.host import calls_of
         self.api, self.seed, self.wait_time = api, vm.seed, wait_time
+        self.top = vm
         self.async_ = vm.await_style == "async"
         self.seam = _Seam(api.model, imp)
         out = vm.out if vm.out is not None else (lambda l: print(l, flush=True))
@@ -520,11 +542,12 @@ class _PyEngine:
 
     def action(self, e: Export, args, comp: str, pins: dict):
         parent = self.t.sub(self.h, comp) if comp else self.h
-        obj = self.t.new(e.qname, parent, seed=self.seed)
+        seed = self.top.action_seed()
+        obj = self.t.new(e.qname, parent, seed=seed)
         try:
             for path, v in pins.items():
                 self.t.pin(obj, path, _pin_text(v))
-            c = self.t.call(obj, "", args, seed=self.seed)
+            c = self.t.call(obj, "", args, seed=seed)
         except BaseException:
             self.t.release(obj)
             raise
@@ -718,7 +741,7 @@ class _CEngine:
         except native.NativeUnsupported as e:
             raise PssvmError(f"engine c: {e}") from None
         from zuspec.rt.eng.host import Engine
-        self.native, self.seed = native, vm.seed
+        self.native, self.seed, self.top = native, vm.seed, vm
         self.api, self.seam = api, _Seam(api.model, imp)
         self.eng = Engine(native.engine_lib(native.needs_solver(api.model)),
                           vm.data, native.ENGINE_OPTS)
@@ -739,7 +762,8 @@ class _CEngine:
             raise PssvmError(f"engine c: {e.qname}: field overrides and comp= "
                              f"are not in the C engine yet (M14)")
         n = self.native._action_obj(self.api.model, e.symbol)
-        self._run(self.eng.call(e.symbol, args, seed=self.seed, obj_slots=n))
+        self._run(self.eng.call(e.symbol, args, seed=self.top.action_seed(),
+                                obj_slots=n))
 
     def run_end(self):
         return None

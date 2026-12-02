@@ -46,33 +46,37 @@ only supplies one the code did not pass.
 Engine options
 --------------
 
-================================== =========================================================
-``+pssvm[.<name>].img=FILE``       the image to load, when the bench passes none
-``+pssvm[.<name>].root=TYPE``      the root candidate to construct (default: the image's)
-``+pssvm[.<name>].platform=P``     pyvm's platform (``fake``, the default under SV; empty
-                                   for none)
-``+pssvm[.<name>].seed=N``         the seed of the tree and the calls (``pssc test --seed``)
-``+pssvm[.<name>].seed_mode=M``    how children's seeds fork: ``keyed`` (default) or
-                                   ``stream``
-``+pssvm[.<name>].verbosity=N``    message verbosity
-``+pssvm[.<name>].trace=DIR``      write each test's or run's events to ``DIR``:
-                                   ``<test>.ndjson``, or ``<action>.<n>.ndjson`` for
-                                   the n-th run (``traverse``, a typed action
-                                   call); ``pssc trace show``, ``pssc cov
-                                   from-trace``
-``+pssvm[.<name>].dbg_signal=1``   where the model is, as waveform signals (module
-                                   ``pssvm_dbg``)
-``+pssvm[.<name>].dbg_start=1``    hold sim time before the first call, for a debugger
-``+pssvm[.<name>].dbg_on_fail=1``  hold a failing test for the debugger (``pssc sim
-                                   attach``)
-``+pssvm[.<name>].serve=NAME``     server mode: register with the workspace daemon
-                                   (``=1``: the default name; ``pssc sim``)
-``+pssvm[.<name>].run=LIST``       the engine's run list, ``A:f=v,f=v;B:...`` (quote the
-                                   ``;`` in a shell): ``pssvm_if::runs`` parses it for a
-                                   sequence that traverses actions by name
-``+pssvm[.<root>].impl=vm|gen``    ``<root>_root_sel``: the PSS VM, or op-model-sv's
-                                   generated model (default ``gen``)
-================================== =========================================================
+=================================== =========================================================
+``+pssvm[.<name>].img=FILE``        the image to load, when the bench passes none
+``+pssvm[.<name>].root=TYPE``       the root candidate to construct (default: the image's)
+``+pssvm[.<name>].platform=P``      pyvm's platform (``fake``, the default under SV; empty
+                                    for none)
+``+pssvm[.<name>].seed=N``          the seed of the tree and the calls (``pssc test --seed``)
+``+pssvm[.<name>].seed_mode=M``     how children's seeds fork: ``keyed`` (default) or
+                                    ``stream``
+``+pssvm[.<name>].traverse_seed=M`` the seed of each ``traverse`` (or typed action call):
+                                    ``index`` (default; the first takes ``seed``, each
+                                    later one its own, forked from ``seed``) or ``root``
+                                    (every one takes ``seed``, as before); pyvm
+``+pssvm[.<name>].verbosity=N``     message verbosity
+``+pssvm[.<name>].trace=DIR``       write each test's or run's events to ``DIR``:
+                                    ``<test>.ndjson``, or ``<action>.<n>.ndjson`` for
+                                    the n-th run (``traverse``, a typed action
+                                    call); ``pssc trace show``, ``pssc cov
+                                    from-trace``
+``+pssvm[.<name>].dbg_signal=1``    where the model is, as waveform signals (module
+                                    ``pssvm_dbg``)
+``+pssvm[.<name>].dbg_start=1``     hold sim time before the first call, for a debugger
+``+pssvm[.<name>].dbg_on_fail=1``   hold a failing test for the debugger (``pssc sim
+                                    attach``)
+``+pssvm[.<name>].serve=NAME``      server mode: register with the workspace daemon
+                                    (``=1``: the default name; ``pssc sim``)
+``+pssvm[.<name>].run=LIST``        the engine's run list, ``A:f=v,f=v;B:...`` (quote the
+                                    ``;`` in a shell): ``pssvm_if::runs`` parses it for a
+                                    sequence that traverses actions by name
+``+pssvm[.<root>].impl=vm|gen``     ``<root>_root_sel``: the PSS VM, or op-model-sv's
+                                    generated model (default ``gen``)
+=================================== =========================================================
 
 Generated code (op-model-sv's top, which runs one model) reads the same
 ``+pssvm.seed=N`` and ``+pssvm.verbosity=N``, so ``+pssvm.impl`` swaps

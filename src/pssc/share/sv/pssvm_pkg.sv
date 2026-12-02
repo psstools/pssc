@@ -88,18 +88,18 @@ package pssvm_pkg;
     // What an engine reads. The load options among them (`load_key`) go to
     // zsp_rt_bc::load, a plusarg winning over the bench's `opts`.
     static function void engine_keys(output string keys[$]);
-      keys = '{"img", "root", "platform", "seed", "seed_mode", "verbosity",
+      keys = '{"img", "root", "platform", "seed", "seed_mode", "traverse_seed", "verbosity",
                "dbg_signal", "dbg_start", "dbg_on_fail", "trace", "serve",
                "run", "impl"};
     endfunction
 
     static function bit load_key(string key);
-      return key inside {"root", "platform", "seed", "seed_mode", "verbosity",
+      return key inside {"root", "platform", "seed", "seed_mode", "traverse_seed", "verbosity",
                          "dbg_signal", "dbg_start"};
     endfunction
 
     // `+pssvm.<key>=<value>`, whatever is loaded.
-    static function bit global(string key, output string v);
+    static function bit global_opt(string key, output string v);
       return $value$plusargs({"pssvm.", key, "=%s"}, v);
     endfunction
 
@@ -108,7 +108,7 @@ package pssvm_pkg;
     static function bit get(string name, string key, output string v);
       if (name != "" && $value$plusargs({"pssvm.", name, ".", key, "=%s"}, v))
         return 1;
-      if (engines.size() <= 1 && global(key, v)) return 1;
+      if (engines.size() <= 1 && global_opt(key, v)) return 1;
       return 0;
     endfunction
 
@@ -136,7 +136,7 @@ package pssvm_pkg;
       if (engines.size() == 0) return "";
       engine_keys(keys);
       foreach (keys[i])
-        if (global(keys[i], v))
+        if (global_opt(keys[i], v))
           given = {given, given == "" ? "" : ", ", "+pssvm.", keys[i]};
       if (given == "") return "";
       foreach (names[i]) all = {all, names[i], ", "};
