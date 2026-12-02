@@ -1,5 +1,31 @@
 # pssc release notes
 
+## Unreleased
+
+### Fixes
+
+- **A detached comment at the end of a block no longer changes an
+  analysis.** With `--keep-detached-comments` (or a target that sets
+  `keep_detached_comments`), a comment after a block's last statement is a
+  comment-only statement in the IR, and several analyses counted it as code:
+  a constructor ending in one was not `Binding.pure_bindings`; an offset
+  function holding only one counted as implemented (a note-only
+  `get_offset_of_instance` was refused instead of taking the dense layout,
+  and a note-only `get_offset_of_path` was refused as unsupported); a
+  note-only `exec pre_solve` refused an `--export-action`, and a marker
+  action with a note stopped being a marker; op-model-sv left the register
+  group of a note-only constructor unbound (a wrong address); op-model-py
+  wrote a note-only constructor with no `pass` (a syntax error). Each now
+  answers as it does without the comment (`comments.executable`). SV no
+  longer hoists the declarations after a merged note, and in the statement
+  read form a `repeat ... while` body's note stays its last line. Compiles
+  that do not keep detached comments are unaffected: default output is
+  unchanged.
+- **op-model-py: an empty `exec init_down` / `init_up` imports.** In a
+  component that is not a derived class, an empty init block (or one
+  holding only a detached comment) rendered `_pss_init` as a comment alone,
+  a syntax error. It now gets `pass`.
+
 ## 0.3.0
 
 pssc now needs pssparser 3.6. 0.2.0 was never tagged or published, so
