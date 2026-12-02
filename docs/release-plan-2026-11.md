@@ -206,7 +206,7 @@ Proposed versions (minor bump for feature work, patch for fixes; confirm):
 | 3.6 | zuspec-be-py | 0.3.0 (c7d1053; ir-core>=0.4.0) | ✅ | ✅ |
 | 3.6b | zuspec-be-sw | 0.2.2 (1d95c04): pssc needs deefeda; GCC 14 fix 0e7f440 | ✅ | ✅ |
 | 3.7 | zuspec-be-bc | 0.2.0 | ✅ | ✅ |
-| 3.8 | pssc | 0.4.0 | ☐ | ☐ |
+| 3.8 | pssc | 0.4.1: v0.4.0 (b463d2c) failed the tag check, `BASE = ` written with spaces | ☐ | ☐ |
 | 3.9 | agent-skills-pss | 0.2.0 | ☐ | ☐ |
 
 zuspec-be-sv is not released: pssc's SV tests pass 446/446 against 0.2.0,

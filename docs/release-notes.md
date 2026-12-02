@@ -1,8 +1,12 @@
 # pssc release notes
 
-## 0.4.0
+## 0.4.1
 
-pssc 0.4.0 needs pssparser 3.7, zuspec-ir-core 0.4.0, zuspec-be-bc 0.2.0,
+0.4.1 is 0.4.0, published: the v0.4.0 tag failed CI's version check
+(the version line was written in a form the check does not read) before
+anything was published. The notes below are its changes.
+
+pssc 0.4.1 needs pssparser 3.7, zuspec-ir-core 0.4.0, zuspec-be-bc 0.2.0,
 zuspec-be-sw 0.2.2, dv-solve 0.6.2 and zuspec-be-py 0.3.0; zuspec-be-sv
 stays at 0.2.0. This release adds a test and debug environment that runs PSS
 on the bytecode (bc) backend (`pssc test` and the commands around it), and a
