@@ -5,8 +5,9 @@ such a model ran: an inferred producer's consumer failed its solve as plain
 "unsat", a stream sender ran without a partner, every uid read 0.
 
 * What is always wrong is refused at load, before anything runs
-  (docs/design/pssvm-in-practice.md §2.1, rule 2): a stream that needs an
-  inferred partner, uid numbering.
+  (docs/design/pssvm-in-practice.md §2.1, rule 2): uid numbering, and a
+  stream that needs an inferred partner (through shapes since G4d; the
+  image's shape section counts such streams, G7).
 * An inferred buffer producer or state writer is needed only when the solve
   cannot do without one, so a model with candidates may run correctly (the
   corpus's flow.state.basic does). Those run, and a solve that fails with

@@ -1,6 +1,12 @@
 # Why inference fails: debugging with the solve structure
 
 Status (2026-12-01): steps 1-5 done (uncommitted); 6-8 not started.
+2026-12-02: G4d (dv-solve `docs/design/scenario-shapes-design.md` §5.2d)
+retired the hidden buffer tree, and `_why_producers` with it. A buffer
+input is now fed by an arrangement of shapes, whose failure names the
+candidates and whether none can serve at any depth, but no conflict yet;
+`buf_contra` and `buf_chain` are strict xfails until the arrangement says
+why. State chains (`StateChains.why`) are unchanged.
 Tests: `tests/unit/integration/test_infer_debug.py`, the probe models
 inline; all six failed before the change. Code: be-bc
 `interp/activation.py` (`_conflict`, `_why_producers`, `describe`),

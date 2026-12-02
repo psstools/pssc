@@ -1,0 +1,64 @@
+W=4 d=7 seed=1 shapes lower 65 ms run 8 ms  9 actions: S T1 T4 T4 T4 T4 T4 T3 R
+W=4 d=7 seed=2 shapes lower 25 ms run 4 ms  12 actions: S T1 T3 T2 T3 T2 T3 T2 T3 T2 T3 R
+W=4 d=7 seed=3 shapes lower 25 ms run 4 ms  13 actions: S T1 T2 T2 T2 T2 T2 T2 T2 T2 T3 T4
+W=4 d=7 seed=4 shapes lower 24 ms run 3 ms  10 actions: S T3 T3 T3 T3 T3 T3 T3 T3 R
+W=4 d=7 seed=5 shapes lower 25 ms run 3 ms  10 actions: S T3 T3 T3 T3 T3 T3 T3 T3 R
+W=4 d=7 seed=6 shapes lower 36 ms run 10 ms  26 actions: S T1 T1 T1 T1 T1 T1 T1 T1 T1 T1 T
+W=8 d=8 seed=1 shapes lower 77 ms run 45 ms  40 actions: S T1 T1 T2 T1 T2 T1 T2 T1 T2 T1 T
+W=8 d=8 seed=2 shapes lower 36 ms run 5 ms  10 actions: S T7 T7 T7 T7 T7 T7 T7 T7 R
+W=8 d=8 seed=3 shapes lower 35 ms run 9 ms  15 actions: S T1 T1 T5 T5 T5 T5 T5 T5 T5 T5 T5
+W=8 d=8 seed=4 shapes lower 45 ms run 8 ms  13 actions: S T2 T8 T3 T8 T3 T8 T7 T4 T2 T5 T6
+W=8 d=8 seed=5 shapes lower 35 ms run 10 ms  16 actions: S T1 T2 T6 T2 T6 T2 T6 T2 T6 T2 T
+W=8 d=8 seed=6 shapes lower 35 ms run 14 ms  21 actions: S T1 T1 T3 T3 T3 T3 T3 T3 T3 T3 T
+W=8 d=20 seed=1 shapes lower 73 ms run 351 ms  104 actions: S T1 T1 T2 T1 T2 T1 T2 T1 T2 T
+W=8 d=20 seed=2 shapes lower 37 ms run 19 ms  26 actions: S T1 T1 T3 T7 T7 T7 T7 T7 T7 T7 
+W=8 d=20 seed=3 shapes lower 35 ms run 30 ms  34 actions: S T2 T1 T5 T5 T5 T5 T5 T5 T5 T5 
+W=8 d=20 seed=4 shapes lower 49 ms run 25 ms  30 actions: S T7 T3 T8 T3 T8 T3 T8 T3 T8 T3 
+W=8 d=20 seed=5 shapes lower 36 ms run 40 ms  40 actions: S T1 T2 T6 T2 T6 T2 T6 T2 T6 T2 
+W=8 d=20 seed=6 shapes lower 36 ms run 70 ms  53 actions: S T1 T1 T3 T3 T3 T3 T3 T3 T3 T3 
+W=4 d=7 seed=1 old lower 67 ms run 4 ms  run: no object output to bp@0 so far satisfies buffer input 'i' of traversal '#
+W=4 d=7 seed=2 old lower 28 ms run 2 ms  run: no object output to bp@0 so far satisfies buffer input 'i' of traversal '#
+W=8 d=8 seed=1 old lower 73 ms run 5 ms  run: no object output to bp@0 so far satisfies buffer input 'i' of traversal '#
+W=8 d=8 seed=2 old lower 36 ms run 3 ms  run: no object output to bp@0 so far satisfies buffer input 'i' of traversal '#
+
+# 2026-12-02 G4c: level growth (shortest first, up to 4 levels), then path
+W=4 d=3 seed=1 shapes lower 67 ms run 6 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=2 shapes lower 26 ms run 3 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=3 shapes lower 26 ms run 3 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=4 shapes lower 26 ms run 3 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=5 shapes lower 26 ms run 3 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=6 shapes lower 37 ms run 3 ms  4 actions: S T4 T4 R
+W=8 d=20 seed=1 shapes lower 76 ms run 381 ms  104 actions: S T1 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 R
+W=8 d=20 seed=2 shapes lower 37 ms run 36 ms  26 actions: S T1 T1 T3 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 R
+W=8 d=20 seed=3 shapes lower 37 ms run 47 ms  34 actions: S T2 T1 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T1 T8 R
+W=8 d=20 seed=4 shapes lower 51 ms run 44 ms  30 actions: S T7 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T3 T8 T7 T4 T2 T5 T6 R
+W=8 d=20 seed=5 shapes lower 37 ms run 60 ms  40 actions: S T1 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T2 T6 T7 R
+W=8 d=20 seed=6 shapes lower 39 ms run 91 ms  53 actions: S T1 T1 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T3 T8 T1 R
+
+# 2026-12-02 G4d (shapes only, no switch)
+W=4 d=3 seed=1 shapes lower 77 ms run 8 ms  4 actions
+W=4 d=3 seed=2 shapes lower 31 ms run 4 ms  4 actions
+W=4 d=3 seed=3 shapes lower 31 ms run 3 ms  4 actions
+W=4 d=3 seed=4 shapes lower 30 ms run 4 ms  4 actions
+W=4 d=3 seed=5 shapes lower 29 ms run 3 ms  4 actions
+W=4 d=3 seed=6 shapes lower 49 ms run 4 ms  4 actions
+W=8 d=20 seed=1 shapes lower 100 ms run 445 ms  104 actions
+W=8 d=20 seed=2 shapes lower 43 ms run 40 ms  26 actions
+W=8 d=20 seed=3 shapes lower 42 ms run 52 ms  34 actions
+W=8 d=20 seed=4 shapes lower 63 ms run 47 ms  30 actions
+W=8 d=20 seed=5 shapes lower 42 ms run 65 ms  40 actions
+W=8 d=20 seed=6 shapes lower 40 ms run 99 ms  53 actions
+
+== G7 (2026-12-02): from the image (--image) vs in memory; same chains per seed
+W=4 d=3 seed=1 shapes lower 75 ms run 8 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=2 shapes lower 31 ms run 4 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=3 shapes lower 30 ms run 4 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=1 image lower 94 ms run 8 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=2 image lower 39 ms run 4 ms  4 actions: S T4 T4 R
+W=4 d=3 seed=3 image lower 41 ms run 4 ms  4 actions: S T4 T4 R
+W=8 d=20 seed=1 shapes lower 90 ms run 434 ms  104 actions: S T1 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 
+W=8 d=20 seed=2 shapes lower 42 ms run 42 ms  26 actions: S T1 T1 T3 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7
+W=8 d=20 seed=3 shapes lower 44 ms run 55 ms  34 actions: S T2 T1 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5
+W=8 d=20 seed=1 image lower 98 ms run 456 ms  104 actions: S T1 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1 T
+W=8 d=20 seed=2 image lower 50 ms run 41 ms  26 actions: S T1 T1 T3 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 T7 
+W=8 d=20 seed=3 image lower 66 ms run 52 ms  34 actions: S T2 T1 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 T5 

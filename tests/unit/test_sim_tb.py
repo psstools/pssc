@@ -1688,8 +1688,10 @@ _CLAIM_CASES = ["mem/claim_region", "mem/claim_disjoint", "mem/handle_from_claim
 
 #: corpus cases whose runs infer actions (M9b1a). The C engine infers
 #: nothing until M14 (bc-sim.toml), so they run on pyvm in the bench.
-_INFER_CASES = ["flow/buffer_infer_data", "flow/buffer_infer_chain",
-                "flow/state_infer_writer", "flow/stream_infer",
+#: state writers through their writer nodes; buffer producers and stream
+#: partners through shapes, which the image carries (scenario-shapes G7)
+_INFER_CASES = ["flow/state_infer_writer"]
+_SHAPE_CASES = ["flow/buffer_infer_data", "flow/buffer_infer_chain", "flow/stream_infer",
                 "flow/atomic_no_infer_inside", "resource/prevents_inference"]
 
 
@@ -1784,13 +1786,14 @@ def test_sim_claims_match_standalone_pyvm(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
-def test_sim_inferred_actions_match_standalone_pyvm(tmp_path, monkeypatch):
+@pytest.mark.parametrize("cases", [_INFER_CASES, _SHAPE_CASES], ids=["state", "shapes"])
+def test_sim_inferred_actions_match_standalone_pyvm(tmp_path, monkeypatch, cases):
     """The inference corpus runs on pyvm in the bench with the standalone
     run's messages and trace records (S1/S2), and the simulated trace names
     each inferred action as such: its ``action`` start record says which
     action it was inferred for, one that starts in the same run (M9b1a,
     F9.5)."""
-    runs = _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, _INFER_CASES, min_trace=0)
+    runs = _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=0)
     for case, recs in runs.items():
         starts = [r["detail"] for r in recs
                   if r.get("kind") == "action" and r["detail"].get("phase") == "start"]

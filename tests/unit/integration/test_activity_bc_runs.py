@@ -511,9 +511,9 @@ def test_stream_partners_share_one_object(body):
 ])
 def test_stream_without_parallel_partner_gets_inferred_partners(body):
     """M9a6a: a stream reference with no partner that starts with it gets
-    hidden partner nodes (test_infer_planner.py `-k stream`)."""
+    partners inferred through shapes (G4d; test_shape_infer.py)."""
     model = _lower(_STREAM % body)
-    assert any(n.stream_infer for t in model.activations.values() for n in t.tree.nodes)
+    assert any(getattr(t.tree, "stream_shapes", None) for t in model.activations.values())
 
 
 def test_stream_bind_in_sequence_rejected():

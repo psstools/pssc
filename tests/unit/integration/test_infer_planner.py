@@ -109,32 +109,21 @@ component pss_top {
 """
 
 
-def test_an_inferred_candidate_is_a_hidden_node_solved_with_its_consumer():
-    # M9a3a (corpus flow.buffer.infer.data): read's input may be fed by an
-    # inferred write2 (write1 cannot satisfy it), a node no activity
-    # traverses, in read's cone; its constraints are off (INFER) until bc
-    # runs it. The image keeps all of it.
-    from zuspec.be.bc.model import ZbcModel
-    from zuspec.ir.core import scenario as SC
-
-    from . import act_roundtrip
+def test_an_inferred_candidate_is_a_shape_node_of_its_consumer():
+    # M9a3a (corpus flow.buffer.infer.data), through shapes (G4d): read's
+    # input may be fed by an inferred write2 (write1 is traversed, so not
+    # inferred), a hidden node no activity traverses, at a site of read's;
+    # its constraints are off until bc runs it
     from .test_activity_bc_runs import _lower
 
     model = _lower(_DATA, root="pss_top::t")
     (tree,) = [t.tree for t in model.activations.values() if len(t.tree.nodes) > 1]
-    n = tree.nodes[3]
-    assert (n.path, n.type_qname, n.inferred_for) == ("#1.i$infer0", "pss_top::write2", (2, "i", 1))
-    assert [nd.inferred_for for nd in tree.nodes[:3]] == [None] * 3
-    assert [(p.ref, p.infer_nodes) for p in tree.nodes[2].picks] == [("i", [(0, [3])])]
-    assert any((s.owner, s.target) == (2, 3) for s in tree.sites)
-    (cone,) = [c for c in tree.cones if 3 in c.nodes]
-    # write1 too: its output is tied to read's input (a flow tie,
-    # cut-points step 6), a tie bc drops when it leaves no solution
-    assert cone.nodes == [1, 2, 3]
-    assert any(k.kind == SC.ScopeConstraintKind.FLOW and k.owner == 2 for k in cone.constraints)
-    assert any(k.kind == SC.ScopeConstraintKind.INFER and k.owner == 3 for k in cone.constraints)
-    back = ZbcModel.from_bytes(model.to_bytes())
-    act_roundtrip.check(model.activations, back.image_activations)
+    hid = [n for n in tree.nodes if n.inferred_for is not None]
+    assert [(n.path, n.type_qname) for n in hid] == [("#1.i$shape0", "pss_top::write2")]
+    assert all(n.inferred_for[:2] == (2, "i") and n.id in tree.shape_nodes for n in hid)
+    assert [(p.ref, p.infer_nodes) for p in tree.nodes[2].picks] == [
+        ("i", [(0, sorted(n.id for n in hid))])]
+    assert all(any((s.owner, s.target) == (2, n.id) for s in tree.sites) for n in hid)
 
 
 _RUN = """import std_pkg::*;
@@ -365,27 +354,24 @@ def test_stream_partners_are_listed_for_each_side():
         ("send", False, {})]
 
 
-def test_a_stream_partner_is_a_hidden_node_next_to_its_producer():
-    # M9a6a (corpus flow.stream.infer): send alone in a sequence has no
-    # partner, so each possible receiver is a hidden node at send's site
-    # whose input INFER constraints make one object with send's output
-    from zuspec.ir.core import scenario as SC
-
+def test_a_stream_partner_is_a_shape_node_next_to_its_producer():
+    # M9a6a (corpus flow.stream.infer), through shapes (G4d): send alone in
+    # a sequence has no partner, so each possible receiver is a hidden node
+    # at send's site, recorded for send's stream
     from .test_activity_bc_runs import _lower
 
     model = _lower(_STREAM.replace("@BODY@", "do send;"), root="pss_top::t")
     (tree,) = [t.tree for t in model.activations.values() if len(t.tree.nodes) > 1]
-    (s,) = [n for n in tree.nodes if n.type_qname == "pss_top::send"]
+    (s,) = [n for n in tree.nodes if n.type_qname == "pss_top::send"
+            and n.inferred_for is None]
     hid = [n for n in tree.nodes if n.inferred_for is not None]
-    assert [(n.path, n.type_qname, n.inferred_for) for n in hid] == [
-        ("#0.o$infer0", "pss_top::receive", (s.id, "o", 0)),
-        ("#0.o$infer1", "pss_top::recv2", (s.id, "o", 1))]
-    assert s.stream_infer == [("o", [(0, [n.id for n in hid])])]
+    # (and a send: the reach follows every stream port of a shape it
+    # takes, receive's too, though receive here only partners)
+    assert sorted(n.type_qname for n in hid) == [
+        "pss_top::receive", "pss_top::recv2", "pss_top::send"]
+    assert all(n.inferred_for[:2] == (s.id, "o") for n in hid)
+    assert tree.stream_shapes == {(s.id, "o"): [(0, [n.id for n in hid])]}
     assert all(any((st.owner, st.target) == (s.id, n.id) for st in tree.sites) for n in hid)
-    (cone,) = [c for c in tree.cones if hid[0].id in c.nodes]
-    assert s.id in cone.nodes
-    assert any(k.kind == SC.ScopeConstraintKind.INFER and k.owner == hid[0].id
-               for k in cone.constraints)
 
 
 def test_paired_streams_infer_no_partner():
@@ -394,7 +380,8 @@ def test_paired_streams_infer_no_partner():
     model = _lower(_STREAM.replace("@BODY@", "parallel { do send; do receive; }"),
                    root="pss_top::t")
     for t in model.activations.values():
-        assert all(n.inferred_for is None and not n.stream_infer for n in t.tree.nodes)
+        assert all(n.inferred_for is None for n in t.tree.nodes)
+        assert not t.tree.stream_shapes
 
 
 def test_a_bound_stream_pair_in_a_sequence_is_a_located_error():
@@ -452,20 +439,19 @@ def test_bc_starts_an_inferred_stream_partner_with_its_producer():
     assert len(seen) > 1
 
 
-def test_an_inferred_stream_partner_runs_in_a_loop_and_from_a_saved_image():
+@pytest.mark.parametrize("image", [False, True])
+def test_an_inferred_stream_partner_runs_in_a_loop(image):
     from zuspec.be.bc.model import ZbcModel
     from zuspec.be.bc.interp import NativeBlobBackend, run_model
 
     from .test_activity_bc_runs import _lower
 
     model = _lower(_STREAM_RUN.replace("@BODY@", "repeat (2) { do send; }"), root="pss_top::t")
-    back = ZbcModel.from_bytes(model.to_bytes())
-    (tree,) = [t.tree for t in back.activations.values() if len(t.tree.nodes) > 1]
-    (s,) = [n for n in tree.nodes if n.type_qname == "pss_top::send"]
-    assert s.stream_infer and s.stream_infer[0][0] == "o"
+    if image:
+        model = ZbcModel.from_bytes(model.to_bytes())
     for seed in range(4):
         lines = []
-        run_model(back, seed=seed, solve_backend=NativeBlobBackend(), out=lines.append)
+        run_model(model, seed=seed, solve_backend=NativeBlobBackend(), out=lines.append)
         got = [ln.strip() for ln in lines if ln.strip() and "body" not in ln]
         assert [x.split()[0] for x in got].count("recv") == 2, got
         sends = [x.split()[1] for x in got if x.startswith("send")]

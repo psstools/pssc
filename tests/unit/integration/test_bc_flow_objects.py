@@ -292,7 +292,7 @@ def test_a_pick_with_no_candidate_infers_a_writer_in_its_lane():
 
 
 def test_a_pick_no_writer_can_feed_is_an_error():
-    with pytest.raises(ScopeUnsatError, match="no inferred producer made one"):
+    with pytest.raises(ScopeUnsatError, match="no arrangement .* none can, at any depth"):
         _runs(_LANES.replace("@BODY@", """
     action T { activity { do lane_c::R with { i.lane > 5; }; } }"""), seeds=range(1),
               unmirrored="C runs no inferred node (M14)")

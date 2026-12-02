@@ -284,10 +284,13 @@ Steps 1-5 are done (K3 itself deferred, see step 3; K2's static half, see
 step 4). Step 6's flow ties (6a), slicing on by default in pyvm (6b) and
 the fast path past the slice walk (6c) are committed. 6d, measuring a long
 chain end to end before K4, found the time in lowering and in dv-solve's
-variable selection, not in the first solve; both are fixed (uncommitted).
-K4 summaries are not built: what they would remove is measured in 6d, and
-needs the owner's call. Each step is measured against the census and §6
-before the next.
+variable selection, not in the first solve; both are fixed and committed.
+K4 summaries are not built (owner: move on to step 7). Step 7 is under
+way: G1b-G1d (dv-solve templates, instances and growth), G4a (the
+shape table), G4b (bc's buffer inference on shapes, behind a switch) and
+G4c (streams on shapes, and growth by level, shortest chains first) are
+done; G4d is next. Each step is measured against the
+census and §6 before the next.
 
 1. **Cut report, static** (§5), from today's cones: union-find edge
    provenance in `_cones` and the scaling class. It is useful immediately,
@@ -669,4 +672,31 @@ before the next.
    and its members take that solution.
 7. G1b-G1d and G4 (scenario shapes) on top. Inference pieces are then
    bounded by K6.
+   **G1b-G1d done 2026-12-01** (dv-solve `growing-problems-plan.md`):
+   templates and instances in C, demands and Stage A growth in
+   `dv_solve/arrange.py`. What to grow comes from grow literals decided
+   first, not from a failed-assumption core (scenario-shapes §4.3, "As
+   built"). K6 holds: on `bench/arrange_tree.py` the instances are
+   (W + 1) × d, and W = 8, d = 20 solves in 12 ms. Sharing a producer
+   between demands is correct but times out, so it is off (§7 question 1
+   stands: within a piece, but offering committed objects only).
+   **G4a done** (ir-core `xf/pss_lower/shapes.py`): a shape per inferable
+   action type and instance, projected onto its ports, and the static
+   filter as a least fixpoint with no depth cap; it agrees with the
+   planner on every corpus inference case (`test_shape_table.py`).
+   **G4b done 2026-12-02, Stage A, behind a switch**
+   (`PSSToScenarioPass(shapes=True)`, `ZSP_SHAPES=1`, both gone in G4d; scenario-shapes
+   §5.2a). An arrangement per consumer solve (per piece: my choice for
+   scenario-shapes §9 question 2, which the owner has not ruled on),
+   offering pool objects only, with no sharing. Same
+   verdicts on the corpus with it on and off. `bench/infer_buffer/` at
+   W = 8, d = 20 runs in 19-351 ms, where the hidden tree fails at d = 3.
+   **G4c done 2026-12-02, Stage A** (scenario-shapes §5.2c): streams
+   through shapes, lifting two stream limits; with it, growth by level,
+   the shortest chain first up to 4 levels (owner ruling on §9 question
+   8; §5.2b). **G4d done 2026-12-02** (§5.2d): shapes are the only
+   way a buffer producer or stream partner is inferred; the hidden tree
+   stays for state chains (owner ruling); images carry shapes since
+   G7 (§5.2e). `pssc cuts` shows a consumer fed by shapes as an
+   "inference" merge ("N inferable shapes, at any depth").
 8. Widen `prop_id` and the decision-level cap.

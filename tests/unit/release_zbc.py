@@ -55,9 +55,10 @@ def _lower(sources, comp, action=None) -> str:
                              regions=bc_session._region_table(ctx, comp) if comp else None)
         if claims:
             model.memmap = bc_session._memmap(ctx, model)
+        # (an image may refuse a model it cannot carry)
+        return _hash(model)
     except Exception as e:
         return f"error:{type(e).__name__}"
-    return _hash(model)
 
 
 def _compliance():
