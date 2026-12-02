@@ -113,6 +113,28 @@ component pss_top { int a = 1; target function void g() { } }""")
     assert "_pss_init" not in text
 
 
+@pytest.mark.parametrize("kind", ["init_down", "init_up"])
+@pytest.mark.parametrize("body", ["", "// only a note"], ids=["empty", "note"])
+@pytest.mark.parametrize("derived", [False, True], ids=["flat", "derived"])
+def test_an_empty_block_is_a_method_that_does_nothing(tmp_path, kind, body,
+                                                      derived):
+    """Its method is the `# exec` line alone, or that and the note a compile
+    keeping detached comments puts there: a suite of only comments, a syntax
+    error, unless it gets `pass`. A derived class renders a method per kind,
+    the root of a flat tree one `_pss_init`."""
+    base = "component base_c { int a; }\n" if derived else ""
+    mod, rt = _load(_compile(tmp_path, base + """
+component pss_top%s {
+  int b = 3;
+  exec %s {
+    %s
+  }
+  target function void g() { }
+}""" % (" : base_c" if derived else "", kind, body),
+                             keep_detached_comments=True))
+    assert mod.PssTop(rt.MemoryBus()).b == 3
+
+
 # --- what the blocks do ------------------------------------------------------
 
 def test_the_last_writer_wins(tmp_path):

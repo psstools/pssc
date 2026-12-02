@@ -47,6 +47,7 @@ import zuspec.ir.core as ir
 
 from ..diag import Refusal
 from .call_legality import REG_DIRECTION
+from .comments import is_comment_only
 from .ir_ops import short_circuit
 from .ir_walk import Transformer, child_fields, rebuild, walk, _is_node
 
@@ -354,8 +355,13 @@ class _Sequencer(Transformer):
         body = self.visit(st.body)
         self.st = st
         pre, c2, _ = self._expr(st.condition)
+        # The test goes before a trailing comment-only statement, which
+        # stays the block's last line, as written.
+        k = len(body)
+        while k and is_comment_only(body[k - 1]):
+            k -= 1
         return rebuild(st, condition=ir.ExprConstant(value=True),
-                       body=body + self._until(c2, pre))
+                       body=body[:k] + self._until(c2, pre) + body[k:])
 
     # -- expressions -------------------------------------------------------
 

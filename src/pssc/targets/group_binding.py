@@ -27,6 +27,7 @@ from .progseq_model import (FuncKind, _dt_name, array_element_type,
                             field_is_array, func_kind, is_reg_group,
                             sub_components)
 from .ir_walk import children
+from .comments import executable
 
 __all__ = ["Binding", "bindings", "check", "group_fields", "handle_params"]
 
@@ -336,7 +337,7 @@ def _pure(comp, ctor, ctor_names, seen=None) -> bool:
     seen = (seen or set()) | {id(ctor)}
     from .progseq_model import current_ctor_names
     names = set(ctor_names or current_ctor_names())
-    for st in getattr(ctor, "body", None) or []:
+    for st in executable(getattr(ctor, "body", None)):
         if _dt_name(st) != "StmtExpr" or _dt_name(st.expr) != "ExprCall":
             return False
         call, func = st.expr, st.expr.func

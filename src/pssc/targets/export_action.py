@@ -58,6 +58,8 @@ from typing import Any, List, Optional, Sequence, Tuple
 
 import zuspec.ir.core as ir
 
+from .comments import executable
+
 
 class ExportActionError(ValueError):
     """An `--export-action` that cannot be an operation-model entry point."""
@@ -210,7 +212,7 @@ def _check_atomic(qname: str, act, via: str = "") -> None:
             f"{who} has rand attributes ({', '.join(rand)}); an "
             f"operation-model entry is not randomized (there is no solver)")
     solve = [fn.name for fn in (getattr(act, "functions", None) or [])
-             if fn.name in _SOLVE_EXECS and fn.body]
+             if fn.name in _SOLVE_EXECS and executable(fn.body)]
     if solve:
         raise ExportActionError(
             f"{who} has exec {', '.join(solve)}; an operation-model "
@@ -226,7 +228,7 @@ def _is_marker(act) -> bool:
             and not [f for f in (getattr(act, "fields", None) or [])
                      if f.name != "comp"]
             and not [fn for fn in (getattr(act, "functions", None) or [])
-                     if fn.body])
+                     if executable(fn.body)])
 
 
 def _chain(ctx, qname: str, act) -> List[Tuple[str, Any]]:

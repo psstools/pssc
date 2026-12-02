@@ -18,6 +18,8 @@ from contextvars import ContextVar
 from enum import Enum
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
+from .comments import executable
+
 
 # --- Function kind ---------------------------------------------------------
 
@@ -529,7 +531,8 @@ def _check_offset_fns(group_dtype) -> None:
     (W48) -- and one implementing all three offset functions, an error."""
     gname = _strip_pkg_name(group_dtype)
     have = {fn.name for fn in getattr(group_dtype, "functions", []) or []
-            if fn.body and fn.name in _REG_OFFSET_FNS | {"get_offset_of_path"}}
+            if executable(fn.body)
+            and fn.name in _REG_OFFSET_FNS | {"get_offset_of_path"}}
     if len(have) == 3:
         raise OffsetFoldError(
             f"register group '{gname}' implements get_offset_of_path, "
@@ -581,7 +584,7 @@ def scalar_offset(group_dtype, name: str) -> int:
     _check_offset_fns(group_dtype)
     gname = _strip_pkg_name(group_dtype)
     fn = _offset_fn(group_dtype, "get_offset_of_instance")
-    if fn is not None and fn.body:
+    if fn is not None and executable(fn.body):
         off = _OffsetEval(fn, gname, name).result()
         if off is None:
             raise OffsetFoldError(
@@ -635,7 +638,7 @@ class _OffsetEval:
         """``(base, stride)``, or ``None`` when the function has no offset
         for the name: it returns the -1 sentinel, or no case answers it."""
         body = getattr(self.fn, "body", None) or []
-        if not body:
+        if not executable(body):
             raise OffsetFoldError(
                 f"{self.where} returns no offset for '{self.instance}', so "
                 f"its offsets cannot be evaluated at build time")

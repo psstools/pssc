@@ -33,7 +33,8 @@ from ..progseq_model import (channel_count, channel_dtype, enum_first_item, func
                              channel_fields, array_base_stride, scalar_offset,
                              OffsetFoldError, exec_kind, INIT_EXEC_KINDS)
 from ..comp_inherit import SUPER_BLOCK
-from ..comments import blank_line, comment_lines, doc_block
+from ..comments import (blank_line, comment_lines, doc_block, executable,
+                        is_comment_only)
 
 _DT_STRUCT = "DataTypeStruct"
 _DT_INT = "DataTypeInt"
@@ -526,6 +527,8 @@ class _BodyEmitter(BodyWalker):
         hoist = set()
         seen_stmt = False
         for s in body or []:
+            if is_comment_only(s):
+                continue
             if _dt_name(s) != "StmtAnnAssign":
                 seen_stmt = True
             elif seen_stmt or self._blocks(getattr(s, "value", None)):
@@ -2620,12 +2623,15 @@ def _initialize_def(comp, ctor, members, *, super_base=None, namer=None,
     With a body, that body IS the address binding, rendered as any solve
     body is (`_CtorEmitter`). An EMPTY body keeps the flat convention the
     backends share: every register group -- inherited ones too -- sits at the
-    first argument.
+    first argument. A body of comments alone is empty: it binds as the empty
+    body does, and keeps its comments after the bindings.
     """
     params = ", ".join(f"{sv_type(a.annotation)} {mangle(a.arg)}"
                        for a in ctor.args.args)
     reg_groups = [f.name for f in comp.fields if field_is_reg_group(f)]
-    if ctor.body:
+    notes = [ln for s in ctor.body or []
+             for ln in comment_lines(getattr(s, "comment", None), "      ")]
+    if executable(ctor.body):
         be = _CtorEmitter(ctor, comp, members, reg_groups=reg_groups,
                           namer=namer, ctor_names=ctor_names, ctx=ctx,
                           consts=consts)
@@ -2635,9 +2641,9 @@ def _initialize_def(comp, ctor, members, *, super_base=None, namer=None,
     elif ctor.args.args:
         base = mangle(ctor.args.args[0].arg)
         body = [f"      {members[g]} = new({IMP_MEMBER}, {base});"
-                for g in reg_groups]
+                for g in reg_groups] + notes
     else:
-        body = []
+        body = notes
     lines = doc_block(getattr(ctor, "doc", None), "    ")
     lines.append(f"    function void {mangle(ctor.name)}({params});")
     lines += body

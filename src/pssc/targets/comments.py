@@ -59,6 +59,20 @@ def is_comment_only(s: Any) -> bool:
     return getattr(prov, "pass_name", None) == COMMENT_ONLY
 
 
+def executable(body: Optional[List[Any]]) -> List[Any]:
+    """*body* without its comment-only statements: what an analysis asks
+    about. An emitter renders ``body`` itself.
+
+    An analysis that tests a body by TYPE or POSITION -- ``body[0]``,
+    ``body[-1]``, its length or truthiness, "every statement is a ..." --
+    asks this, never the body itself: under ``keep_detached_comments`` a
+    block may end in, hold in its middle (a merged nested `{ }` or exec
+    block), or consist only of a comment-only statement, and the answer must
+    not depend on a comment. Generic walks see a no-op and need not ask.
+    """
+    return [s for s in body or () if not is_comment_only(s)]
+
+
 def _has_close_marker(text: str) -> bool:
     return "*/" in text
 
