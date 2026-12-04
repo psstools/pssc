@@ -178,7 +178,13 @@ separated by a `comments.RUN_BREAK` line (a form feed, never an empty line,
 which is a paragraph break); `comment_lines` renders each as its own
 comment. The option is per compile (`--keep-detached-comments`) or per
 target class (`OpModelTarget.keep_detached_comments`), and file-scope and
-declaration comments stay dropped either way.
+declaration comments stay dropped either way. Such a statement may also end
+a block of nothing else, or sit mid-list (a nested `{ }` and merged exec
+blocks join their parent's list), so an analysis that tests a body by type
+or position (truthiness, `body[-1]`, "every statement is a ...") asks
+`comments.executable(body)`, never the body itself;
+`tests/progseq/test_comment_only_analyses.py` holds every analysis and
+target to the answer it gives with no comment.
 
 The two scans are free functions, not methods: `scan_write_only` (locals the
 model assigns and never reads — emitted as `(void)x;`) and

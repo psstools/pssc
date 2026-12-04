@@ -32,11 +32,12 @@ import addr_reg_pkg::*;
 """
 
 
-def _model(tmp_path, src, root):
+def _model(tmp_path, src, root, keep_detached_comments=False):
     p = tmp_path / "m.pss"
     p.write_text(REGS + src)
     tgt = targets.get("op-model-c")
-    ctx = driver.translate([str(p)], prelude=tgt.prelude(argparse.Namespace()))
+    ctx = driver.translate([str(p)], prelude=tgt.prelude(argparse.Namespace()),
+                           keep_detached_comments=keep_detached_comments)
     return tgt.build_model(ctx, argparse.Namespace(
         progseq_root=root, output_dir=str(tmp_path)))
 
@@ -153,6 +154,57 @@ def test_control_flow_is_not_pure(tmp_path):
     b = _binding(m, "top_c")
     assert dict(b.params) == {("a",): "pa"}
     assert not b.pure_bindings
+
+
+_TWO_GROUPS = """
+    component top_c {
+        r_pkg::g_c a;
+        r_pkg::g_c b;
+        solve function void initialize(addr_handle_t pa, addr_handle_t pb) {
+            %s
+            a.set_handle(pa);%s
+            b.set_handle(pb);
+            %s
+        }
+    }"""
+
+#: Where a comment may stand in a constructor, as (before the first call,
+#: at the end of a call line, after the last call). Only the last is a
+#: detached comment the IR keeps as a statement (`comments.is_comment_only`).
+_PLACES = {
+    "trailing //": ("", "", "// a comment"),
+    "trailing /* */": ("", "", "/* a comment */"),
+    "leading //": ("// a comment", "", ""),
+    "end of line //": ("", "  // a comment", ""),
+}
+
+
+@pytest.mark.parametrize("place", sorted(_PLACES))
+@pytest.mark.parametrize("keep", [False, True], ids=["dropped", "kept"])
+def test_a_comment_keeps_the_constructor_pure(tmp_path, place, keep):
+    """A comment is not a statement, wherever it stands: under
+    keep_detached_comments the trailing one IS one in the IR, and
+    `pure_bindings` must not see it."""
+    m = _model(tmp_path, _TWO_GROUPS % _PLACES[place], "top_c",
+               keep_detached_comments=keep)
+    b = _binding(m, "top_c")
+    assert b.pure_bindings
+    assert dict(b.params) == {("a",): "pa", ("b",): "pb"}
+
+
+@pytest.mark.parametrize("keep", [False, True], ids=["dropped", "kept"])
+def test_a_comment_does_not_make_an_assignment_pure(tmp_path, keep):
+    m = _model(tmp_path, """
+    component top_c {
+        r_pkg::g_c a;
+        int n;
+        solve function void initialize(addr_handle_t pa) {
+            a.set_handle(pa);
+            n = 1;
+            // a comment
+        }
+    }""", "top_c", keep_detached_comments=keep)
+    assert not _binding(m, "top_c").pure_bindings
 
 
 def test_an_array_of_sub_components_has_no_single_parameter(tmp_path):

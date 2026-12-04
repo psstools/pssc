@@ -314,6 +314,7 @@ def test_facade_type_checks(dma, tmp_path):
         "class P:\n"
         "    def wait_done(self, ch: int) -> None: ...\n"
         "    def write32(self, addr: int, data: int) -> None: ...\n"
+        "    def num_channels(self) -> int: return 4\n"
         "r = create_dma_c(pssvm.load('x.zbc'), P(), 0x1000)\n"
         "n: int = r.chan_mask(3)\n")
     stdout, _, rc = mypy.run([str(user), "--ignore-missing-imports"])

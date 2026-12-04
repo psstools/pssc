@@ -70,6 +70,16 @@ _INITIALIZERS = _initializers()
 
 
 
+def _suite(body: List[str]) -> List[str]:
+    """*body*, a method's lines, with `pass` added when it holds nothing but
+    comments: a suite of only comments is a syntax error. The rule of
+    `lower_progseq` `block()`; an init block always renders its `# exec`
+    line, and a body may be a detached comment alone."""
+    if not any(ln.strip() and not ln.strip().startswith("#") for ln in body):
+        return body + ["        pass"]
+    return body
+
+
 def _chan_value(f, arg: str) -> str:
     """A channel field's value: a `Chan1`, or a list of them for an array of
     channels (E10)."""
@@ -750,7 +760,7 @@ class PyOpModelBackend(object):
                                                 others=False)
             be = self._emitter(self.ctor_emitter_cls, own_ctor, comp, model)
             body += be.stmts(own_ctor.body, 2)
-            lines += body or ["        pass"]
+            lines += _suite(body)
         elif base is not None and ctor is not None and \
                 self._bind_groups(view):
             # The constructor is the base's; this class binds its own groups
@@ -769,10 +779,8 @@ class PyOpModelBackend(object):
             body = []
             for fn in blocks:
                 body += self._init_body(fn, comp, model)
-            lines += ["", f"    def {init_kind_method(kind)}(self):"] + body
-            if not any(l.strip() and not l.strip().startswith("#")
-                       for l in body):
-                lines.append("        pass")
+            lines += (["", f"    def {init_kind_method(kind)}(self):"]
+                      + _suite(body))
         if model.initializes(comp):
             lines += ["", f"    def {INIT_METHOD}(self):"]
             if model.init_blocks(comp, "init_down"):
@@ -1002,7 +1010,7 @@ class PyOpModelBackend(object):
                 body.append(f"        self.{mangle(sub.name)}.{INIT_METHOD}()")
         for fn in model.init_blocks(comp, "init_up"):
             body += self._init_body(fn, comp, model)
-        return lines + (body or ["        pass"])
+        return lines + _suite(body)
 
     def emit_super_block(self, fn, comp, model) -> List[str]:
         """A base component's exec block, as the method `super;` calls."""

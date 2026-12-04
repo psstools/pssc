@@ -26,21 +26,29 @@ dependencies = [
   # 3.5: annotation values (`pssparser.annotations`) and their checks (PSS150).
   # 3.6: function access (`ast.FunctionAccess`), which says what is on the
   # op-model API (`targets/op_api.py`). tests/unit/test_dependency_floors.py.
-  "pssparser>=3.6",
+  # 3.7: behaviour, not API (the AST is 3.6's): `pss_top` names the root
+  # whatever its type, left unlinked for ast2ir's TypeExprRefRoot; functions
+  # declared in an action parse.
+  "pssparser>=3.7",
   # 0.2.0 across the zuspec set: pssc reads IR that 0.1.0 does not have
   # (typed and named constants, FlowKind/JoinKind, the action and component
   # trees), and the 0.2.0 backends read it too. Without floors a resolver
   # may pick 0.1.0 and fail on first compile.
   # 0.3.0: StmtIfChain and Base.annotations.
-  "zuspec-ir-core>=0.3.0",
-  "zuspec-be-py>=0.2.0",
+  # 0.4.0: StmtTargetCode, the coverage IR (BinKind), TypeExprRefRoot and the
+  # flow and resource tables; be-py 0.3.0 reads its coverage IR.
+  "zuspec-ir-core>=0.4.0",
+  "zuspec-be-py>=0.3.0",
   "zuspec-be-sv>=0.2.0",
   # 0.2.1: string constants are decoded in the IR and escaped in C.
-  "zuspec-be-sw>=0.2.1",
+  # 0.2.2: an unresolved name (a lifted exec-body call) renders by name.
+  "zuspec-be-sw>=0.2.2",
   # The bc backend (user ruling, 2026-10-15): lowering, the interpreter, and
   # through it zuspec-solver, zuspec-rt-core and zuspec-rt-eng.
-  "zuspec-be-bc>=0.1.1",
-  "dv-solve>=0.2.3",
+  # 0.2.0: zuspec.be.bc.session, coverage, the pssvm host and runtime.
+  "zuspec-be-bc>=0.2.0",
+  # 0.6.2: what be-bc and the solver call (dv_solve.handle, array builder).
+  "dv-solve>=0.6.2",
 ]
 
 # zuspec-dataclasses is the Python authoring frontend (``@zdc``); pssc's
