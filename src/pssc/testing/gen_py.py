@@ -19,9 +19,7 @@ records have ``replay.steps``' shape, for comparing with a pyvm run.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import os
-import sys
 from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -169,23 +167,12 @@ def build(paths: Sequence[str], comp: str, tests: Sequence[str],
 
 
 def _load(outputs: List[str], out_dir: str) -> ModuleType:
-    """Import the generated module (not ``pssc_rt``, which it imports)."""
-    mods = [p for p in outputs if p.endswith(".py")
-            and os.path.basename(p) != "pssc_rt.py"]
-    if len(mods) != 1:
-        raise GenError("%s generated %d modules, not 1: %s"
-                       % (TARGET, len(mods), ", ".join(mods) or "none"))
-    path = os.path.join(out_dir, mods[0]) if not os.path.isabs(mods[0]) \
-        else mods[0]
-    name = "_pssc_gen_%x" % (abs(hash(os.path.abspath(path))))
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, os.path.dirname(path))
+    """Import the generated module or package (not its runtime)."""
+    from .py_model import load_py_model
     try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(os.path.dirname(path))
-    return module
+        return load_py_model(out_dir)
+    except RuntimeError as e:
+        raise GenError("%s: %s" % (TARGET, e)) from e
 
 
 class Adapter:

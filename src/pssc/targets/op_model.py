@@ -1051,6 +1051,7 @@ class OpModelTarget(Target):
             model, target=self.name, settings=self.abi_settings(opts),
             files=outputs, runtime_files=self.core_file_names(model, opts),
             include_files=self.include_only_files(outputs),
+            out_dir=model.out_dir,
             enum_symbol=lambda e, item: self.enum_item_symbol(e, item, opts),
             extern=lambda dt: self.is_extern_type(dt, opts),
             constants=self.named_constants(model, opts))

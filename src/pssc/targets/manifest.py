@@ -295,7 +295,7 @@ def _flow(model) -> Dict[str, List[Dict[str, Any]]]:
 
 def build(model, *, target: str, settings: Optional[Dict[str, Any]] = None,
           files: Sequence = (), runtime_files: Sequence[str] = (),
-          include_files: Sequence[str] = (),
+          include_files: Sequence[str] = (), out_dir=None,
           enum_symbol=None, extern=None,
           constants: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """The manifest document for one generation.
@@ -317,8 +317,24 @@ def build(model, *, target: str, settings: Optional[Dict[str, Any]] = None,
     and deciding by comparing bytes against the shipped copy would answer a
     different question: whether the file happens to match today, rather than
     where it came from.
+
+    A file's `name` is its path relative to ``out_dir`` (posix), so a target
+    that writes a package is described file by file; a flat target's names are
+    its basenames, as before. ``runtime_files`` and ``include_files`` are
+    relative paths too, matched whole.
     """
     from .. import __version__
+
+    def rel(p) -> str:
+        if out_dir is not None:
+            try:
+                return Path(str(p)).relative_to(Path(str(out_dir))).as_posix()
+            except ValueError:
+                pass
+        return Path(str(p)).name
+
+    runtime = set(runtime_files)
+    include = set(include_files)
 
     return {
         "schema": SCHEMA,
@@ -343,11 +359,11 @@ def build(model, *, target: str, settings: Optional[Dict[str, Any]] = None,
         "components": [_component(n, model) for n in model.components],
         # pools, bindings, icl (design: activity-flow-resource-bc-design §4)
         **_flow(model),
-        "files": [dict({"name": Path(p).name,
-                        "role": ("runtime" if Path(p).name in set(runtime_files)
+        "files": [dict({"name": rel(p),
+                        "role": ("runtime" if rel(p) in runtime
                                  else "generated")},
                        **({"include": True}
-                          if Path(p).name in set(include_files) else {}))
+                          if rel(p) in include else {}))
                   for p in files],
     }
 

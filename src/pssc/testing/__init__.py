@@ -42,7 +42,10 @@ __all__ = [
     "assert_common_tier", "assert_deterministic", "golden_dir_compare",
     "assert_dirs_match", "generated_sections", "diff_from_baseline",
     "assert_differs_from_baseline",
+    "load_py_model", "load_py_runtime", "py_source_texts",
 ]
+
+from .py_model import load_py_model, load_py_runtime, py_source_texts  # noqa: E402
 
 #: The root component of the bundled model, as `--root` wants it.
 op_model_root = "dma_engine_c"
