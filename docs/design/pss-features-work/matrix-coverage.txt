@@ -1,0 +1,85 @@
+[mdirenv: loading /packets/psstools/pssc-debug/.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/packages/packages.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/iverilog/iverilog/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/verilator/verilator/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/xezim/xezim/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/python/python/export.envrc
+[mdirenv: loading /packets/psstools/pssc-debug/packages/node/node/export.envrc
+| ID | subs | c | cpp | py | pyvm | native | sv | coarse-tagged |
+|---|---|---|---|---|---|---|---|---|
+| DT-ADDR | 8 | 7 | 7 | 7 | 6 | 7 | 7 | yes |
+| DT-ARR | 19 | 19 | 19 | 17 | 19 | 19 | 17 | yes |
+| DT-BOOL | 6 | 6 | 6 | 6 | 6 | 6 | 6 | yes |
+| DT-CAST | 9 | 9 | 9 | 9 | 9 | 9 | 9 | yes |
+| DT-CHND | 6 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| DT-CONST | 7 | 7 | 7 | 7 | 6 | 7 | 7 | yes |
+| DT-ENUM | 14 | 14 | 14 | 14 | 14 | 14 | 14 | yes |
+| DT-FP | 8 | 8 | 8 | 8 | 8 | 8 | 8 | yes |
+| DT-INT | 9 | 9 | 9 | 9 | 9 | 9 | 8 | yes |
+| DT-LIST | 15 | 15 | 15 | 15 | 15 | 15 | 15 | yes |
+| DT-MAP | 11 | 11 | 11 | 11 | 11 | 11 | 11 | yes |
+| DT-MUT | 3 | 3 | 3 | 3 | 3 | 3 | 3 | yes |
+| DT-PACK | 7 | 7 | 7 | 7 | 7 | 7 | 7 | yes |
+| DT-REF | 11 | 10 | 10 | 11 | 10 | 10 | 11 | yes |
+| DT-REG | 7 | 6 | 6 | 6 | 6 | 6 | 6 | yes |
+| DT-SET | 7 | 7 | 7 | 7 | 7 | 7 | 7 | yes |
+| DT-STR | 16 | 16 | 16 | 15 | 16 | 16 | 15 | yes |
+| DT-STRUCT | 16 | 14 | 14 | 16 | 13 | 16 | 14 | yes |
+| DT-TYPEDEF | 4 | 4 | 4 | 4 | 3 | 4 | 4 | yes |
+| EX-ARITH | 9 | 9 | 9 | 9 | 8 | 9 | 9 | yes |
+| EX-ASSIGN | 10 | 10 | 10 | 10 | 7 | 10 | 10 | yes |
+| EX-BIT | 4 | 4 | 4 | 4 | 2 | 4 | 4 | yes |
+| EX-COND | 6 | 6 | 6 | 6 | 5 | 6 | 6 | yes |
+| EX-EQ | 9 | 8 | 8 | 9 | 9 | 9 | 9 | yes |
+| EX-IDX | 7 | 7 | 6 | 7 | 7 | 6 | 7 | yes |
+| EX-IN | 11 | 10 | 10 | 11 | 10 | 11 | 11 | yes |
+| EX-LIT | 16 | 16 | 16 | 16 | 16 | 16 | 16 | yes |
+| EX-LOG | 5 | 5 | 5 | 5 | 5 | 5 | 5 | yes |
+| EX-METH | 4 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| EX-PREC | 5 | 5 | 5 | 5 | 5 | 5 | 5 | - |
+| EX-RED | 4 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| EX-REF | 11 | 10 | 10 | 11 | 9 | 9 | 11 | yes |
+| EX-REL | 5 | 3 | 3 | 5 | 5 | 5 | 5 | - |
+| EX-SEL | 7 | 7 | 7 | 7 | 1 | 7 | 7 | yes |
+| EX-SHIFT | 6 | 6 | 6 | 6 | 3 | 6 | 6 | yes |
+| EX-SUBSTR | 6 | 6 | 6 | 5 | 6 | 6 | 5 | yes |
+| EX-TQS | 5 | 4 | 4 | 4 | 4 | 4 | 4 | - |
+| EX-WIDTH | 16 | 16 | 16 | 16 | 12 | 16 | 16 | yes |
+| EXEC-KIND | 13 | 12 | 12 | 12 | 12 | 12 | 12 | yes |
+| EXEC-TT | 7 | 7 | 7 | 7 | 7 | 7 | 7 | - |
+| FN-CALL | 10 | 10 | 10 | 10 | 10 | 10 | 10 | yes |
+| FN-DECL | 8 | 8 | 8 | 8 | 8 | 8 | 8 | yes |
+| FN-EXPORT | 4 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| FN-IMPORT | 7 | 7 | 7 | 7 | 7 | 7 | 7 | yes |
+| FN-NATIVE | 6 | 6 | 6 | 6 | 5 | 6 | 6 | - |
+| FN-PARAM | 13 | 12 | 12 | 12 | 12 | 12 | 12 | yes |
+| FN-PURE | 5 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| FN-SOLVE | 6 | 5 | 5 | 5 | 5 | 5 | 5 | yes |
+| FN-TT | 5 | 5 | 5 | 5 | 5 | 5 | 5 | yes |
+| FN-VIRT | 7 | 7 | 7 | 7 | 4 | 7 | 7 | yes |
+| IP | 100 | 94 | 94 | 94 | 87 | 96 | 95 | - |
+| LIB-CHAN | 7 | 7 | 7 | 7 | 7 | 7 | 7 | yes |
+| LIB-ERR | 3 | 3 | 3 | 3 | 3 | 3 | 3 | yes |
+| LIB-EXEC | 4 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| LIB-FILE | 6 | 6 | 6 | 6 | 6 | 6 | 6 | yes |
+| LIB-FP | 4 | 4 | 4 | 4 | 4 | 4 | 4 | - |
+| LIB-MEM | 8 | 7 | 6 | 7 | 8 | 8 | 7 | yes |
+| LIB-MSG | 9 | 9 | 9 | 9 | 7 | 9 | 9 | yes |
+| LIB-RAND | 4 | 3 | 3 | 3 | 3 | 3 | 3 | yes |
+| LIB-REG | 12 | 11 | 11 | 11 | 10 | 11 | 11 | yes |
+| ST-ASSIGN | 8 | 7 | 7 | 7 | 7 | 7 | 7 | - |
+| ST-BLOCK | 6 | 6 | 6 | 6 | 6 | 6 | 6 | yes |
+| ST-BRK | 6 | 6 | 6 | 6 | 6 | 6 | 6 | yes |
+| ST-CIF | 7 | 7 | 7 | 7 | 7 | 7 | 7 | yes |
+| ST-FOREACH | 14 | 13 | 14 | 14 | 14 | 14 | 13 | yes |
+| ST-IF | 5 | 5 | 5 | 5 | 5 | 5 | 5 | yes |
+| ST-MATCH | 11 | 11 | 11 | 11 | 10 | 7 | 11 | yes |
+| ST-RAND | 12 | 12 | 12 | 12 | 12 | 12 | 12 | yes |
+| ST-REPEAT | 7 | 7 | 7 | 7 | 7 | 7 | 7 | yes |
+| ST-RET | 6 | 5 | 5 | 6 | 5 | 6 | 6 | yes |
+| ST-RWHILE | 4 | 4 | 4 | 4 | 4 | 4 | 4 | yes |
+| ST-SUPER | 8 | 8 | 8 | 8 | 4 | 8 | 8 | - |
+| ST-VAR | 9 | 9 | 9 | 9 | 9 | 9 | 9 | yes |
+| ST-VCALL | 5 | 5 | 5 | 5 | 5 | 5 | 5 | yes |
+| ST-WHILE | 6 | 6 | 6 | 6 | 6 | 6 | 6 | yes |
+| ST-YIELD | 5 | 5 | 5 | 5 | 5 | 5 | 5 | yes |

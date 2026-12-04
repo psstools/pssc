@@ -111,15 +111,16 @@ component pss_top {
 
 def test_an_inferred_candidate_is_a_shape_node_of_its_consumer():
     # M9a3a (corpus flow.buffer.infer.data), through shapes (G4d): read's
-    # input may be fed by an inferred write2 (write1 is traversed, so not
-    # inferred), a hidden node no activity traverses, at a site of read's;
-    # its constraints are off until bc runs it
+    # input may be fed by an inferred write1 or write2 (a traversed type
+    # may be inferred too, 4a2), hidden nodes no activity traverses, at
+    # sites of read's; their constraints are off until bc runs one
     from .test_activity_bc_runs import _lower
 
     model = _lower(_DATA, root="pss_top::t")
     (tree,) = [t.tree for t in model.activations.values() if len(t.tree.nodes) > 1]
     hid = [n for n in tree.nodes if n.inferred_for is not None]
-    assert [(n.path, n.type_qname) for n in hid] == [("#1.i$shape0", "pss_top::write2")]
+    assert [(n.path, n.type_qname) for n in hid] == [("#1.i$shape0", "pss_top::write1"),
+                                                     ("#1.i$shape1", "pss_top::write2")]
     assert all(n.inferred_for[:2] == (2, "i") and n.id in tree.shape_nodes for n in hid)
     assert [(p.ref, p.infer_nodes) for p in tree.nodes[2].picks] == [
         ("i", [(0, sorted(n.id for n in hid))])]

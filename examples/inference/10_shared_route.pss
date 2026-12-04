@@ -1,0 +1,52 @@
+import std_pkg::*;
+
+// Several consumers of one pool, each wanting the data at a different place
+// or value. A buffer object has one producer but may be read by any number
+// of consumers, so the engine reuses what earlier chains made when it fits
+// and builds a new chain when it does not.
+//
+//   cpu_write  ->  DDR
+//   dma_l2:    DDR -> L2
+//   dma_sram:  L2  -> SRAM3
+//
+// The test reads four checksums, in order:
+//   1. pattern 7 in L2:    a chain, cpu_write then dma_l2.
+//   2. pattern 7 in SRAM3: the L2 object from 1 is reused; only dma_sram runs.
+//   3. pattern 9 in SRAM3: nothing made so far has pattern 9; a whole new chain.
+//   4. pattern 7 in SRAM3: the SRAM3 object from 2 is read again; nothing runs.
+//
+//   pssc run examples/inference/10_shared_route.pss --root pss_top::main --seed 1
+
+component pss_top {
+  static const bit[2] DDR = 0, L2 = 1, SRAM3 = 2;
+  buffer data_b { rand bit[2] region; rand bit[8] pattern; }
+  pool data_b dp;
+  bind dp *;
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write     -> region %d  pattern %d", o.region, o.pattern); }
+  }
+  action dma_l2 {
+    input data_b i; output data_b o;
+    constraint i.region == DDR && o.region == L2 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_l2   region %d -> region %d", i.region, o.region); }
+  }
+  action dma_sram {
+    input data_b i; output data_b o;
+    constraint i.region == L2 && o.region == SRAM3 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_sram region %d -> region %d", i.region, o.region); }
+  }
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d pattern %d", i.region, i.pattern); }
+  }
+  action main {
+    activity {
+      do checksum with { i.region == L2;    i.pattern == 7; };
+      do checksum with { i.region == SRAM3; i.pattern == 7; };
+      do checksum with { i.region == SRAM3; i.pattern == 9; };
+      do checksum with { i.region == SRAM3; i.pattern == 7; };
+    }
+  }
+}

@@ -1,0 +1,56 @@
+import std_pkg::*;
+
+// A deep state chain: four power domains, each climbing level by level.
+//
+// One `transition` action moves ONE domain ONE level up or down, and the
+// hierarchy rule (d1 <= d0, d2 <= d1, d3 <= d1) holds on every state. The
+// test asks for all four domains at TGT. Getting there from the initial
+// state takes exactly 4*TGT transitions, in an order the hierarchy allows,
+// and the engine plans the whole chain in one solve. With TGT = 5 that is
+// a 20-step chain, found in well under a second.
+//
+// (This is the model that motivated the planner: the earlier search, which
+// probed chain lengths one at a time, failed on it at depth 4.)
+//
+//   pssc run examples/inference/03_power_ladder.pss --root pss_top::main --seed 1
+//
+// Sweep the depth with the bench harness (each value is 4*TGT steps):
+//   python scripts/bench_bc.py examples/inference/03_power_ladder.pss \
+//       --root pss_top --export main --sweep TGT=1,2,3,4,5 --seeds 1-3
+
+compile if (!compile has(TGT)) { const int TGT = 5; }
+
+component pss_top {
+  state pwr_s {
+    rand bit[3] d0; rand bit[3] d1; rand bit[3] d2; rand bit[3] d3;
+    constraint d0 <= 5 && d1 <= 5 && d2 <= 5 && d3 <= 5;
+    constraint d1 <= d0 && d2 <= d1 && d3 <= d1;   // domain hierarchy
+    constraint initial -> (d0 == 0 && d1 == 0 && d2 == 0 && d3 == 0);
+  }
+  pool pwr_s pp;
+  bind pp *;
+
+  action transition {
+    input  pwr_s i;
+    output pwr_s o;
+    rand bit[2] dom;   // which domain moves
+    rand bit    up;    // and which way
+    constraint (dom == 0 && up == 1) -> { o.d1 == i.d1; o.d2 == i.d2; o.d3 == i.d3; o.d0 == i.d0 + 1; }
+    constraint (dom == 0 && up == 0) -> { o.d1 == i.d1; o.d2 == i.d2; o.d3 == i.d3; o.d0 + 1 == i.d0; }
+    constraint (dom == 1 && up == 1) -> { o.d0 == i.d0; o.d2 == i.d2; o.d3 == i.d3; o.d1 == i.d1 + 1; }
+    constraint (dom == 1 && up == 0) -> { o.d0 == i.d0; o.d2 == i.d2; o.d3 == i.d3; o.d1 + 1 == i.d1; }
+    constraint (dom == 2 && up == 1) -> { o.d0 == i.d0; o.d1 == i.d1; o.d3 == i.d3; o.d2 == i.d2 + 1; }
+    constraint (dom == 2 && up == 0) -> { o.d0 == i.d0; o.d1 == i.d1; o.d3 == i.d3; o.d2 + 1 == i.d2; }
+    constraint (dom == 3 && up == 1) -> { o.d0 == i.d0; o.d1 == i.d1; o.d2 == i.d2; o.d3 == i.d3 + 1; }
+    constraint (dom == 3 && up == 0) -> { o.d0 == i.d0; o.d1 == i.d1; o.d2 == i.d2; o.d3 + 1 == i.d3; }
+    exec body { message(NONE, "  d%d up=%d -> %d %d %d %d", dom, up, o.d0, o.d1, o.d2, o.d3); }
+  }
+
+  action reach {
+    input pwr_s i;
+    constraint i.d0 == TGT && i.d1 == TGT && i.d2 == TGT && i.d3 == TGT;
+    exec body { message(NONE, "reached %d %d %d %d", i.d0, i.d1, i.d2, i.d3); }
+  }
+
+  action main { activity { do reach; } }
+}

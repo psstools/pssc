@@ -1,0 +1,86 @@
+import std_pkg::*;
+
+// Inference under `schedule` and a labeled `replicate`.
+//
+// Two tests share one power domain, which starts off (level 0). Each says
+// only which levels it can run at; neither says how to power up. They sit
+// in a `schedule`, and power_on can run only once (it needs level 0), so
+// the one inferred power_on must pick a level BOTH accept: 2 or 3.
+//
+//   power_on: pwr.lvl 0 -> 1..255               (inferred, once)
+//   test_a                                      (needs lvl in [1..3])
+//   test_b                                      (needs lvl in [2..5])
+//
+// Then a labeled `replicate` runs a checksum three times. Each wants data
+// in L2, and only the CPU creates data, in DDR, so each pulls its own
+// two-hop route:
+//
+//   cpu_write  ->  DDR                           (inferred)
+//   dma_l2:    DDR -> L2                         (inferred)
+//   checksum                                     (replicated: chk[i])
+//
+//   pssc run examples/inference/14_schedule_replicate.pss --root pss_top::main --seed 1
+
+component pss_top {
+  static const bit[2] DDR = 0, L2 = 1;
+
+  buffer data_b {
+    rand bit[2]  region;
+    rand bit[8]  pattern;
+  }
+  pool data_b dp;
+  bind dp *;
+
+  state pwr_s { rand bit[8] lvl; constraint initial -> lvl == 0; }
+  pool pwr_s pwr;
+  bind pwr *;
+
+  action power_on {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint i.lvl == 0 && o.lvl != 0;
+    exec body { message(NONE, "  power_on      -> level %d", o.lvl); }
+  }
+
+  action test_a {
+    input pwr_s p;
+    constraint p.lvl in [1..3];
+    exec body { message(NONE, "test_a level %d", p.lvl); }
+  }
+
+  action test_b {
+    input pwr_s p;
+    constraint p.lvl in [2..5];
+    exec body { message(NONE, "test_b level %d", p.lvl); }
+  }
+
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write     -> region %d  pattern %d", o.region, o.pattern); }
+  }
+
+  action dma_l2 {
+    input  data_b i;
+    output data_b o;
+    constraint i.region == DDR && o.region == L2 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_l2   region %d -> region %d", i.region, o.region); }
+  }
+
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d pattern %d", i.region, i.pattern); }
+  }
+
+  action main {
+    activity {
+      schedule {
+        do test_a;
+        do test_b;
+      }
+      replicate (j: 3) chk[]: {
+        do checksum with { i.region == L2; i.pattern == 5 + j; };
+      }
+    }
+  }
+}

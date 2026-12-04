@@ -1,0 +1,50 @@
+import std_pkg::*;
+
+// Buffer inference, the starting point.
+//
+// The test says only "check a 4 KB buffer with pattern 2". Nothing produces
+// that buffer in the activity, so the engine infers a producer. Two actions
+// could: cpu_fill handles small buffers, dma_fill large ones. The size
+// constraint rules cpu_fill out, so dma_fill is inferred, with its own
+// address and size solved to match the check.
+//
+//   pssc run examples/inference/01_dma_checker.pss --root pss_top::main --seed 1
+
+component pss_top {
+  buffer mem_b {
+    rand bit[32] addr;
+    rand bit[16] size;
+    rand bit[2]  pattern;
+    constraint addr % 64 == 0;
+  }
+  pool mem_b mp;
+  bind mp *;
+
+  action cpu_fill {
+    output mem_b o;
+    constraint o.size <= 256;
+    exec body { message(NONE, "cpu_fill  addr=0x%08x size=%d pattern=%d", o.addr, o.size, o.pattern); }
+  }
+
+  action dma_fill {
+    output mem_b o;
+    constraint o.size > 256;
+    exec body { message(NONE, "dma_fill  addr=0x%08x size=%d pattern=%d", o.addr, o.size, o.pattern); }
+  }
+
+  action check {
+    input mem_b i;
+    exec body { message(NONE, "check     addr=0x%08x size=%d pattern=%d", i.addr, i.size, i.pattern); }
+  }
+
+  action main {
+    activity {
+      // A big buffer: only dma_fill can produce it.
+      do check with { i.size == 4096; i.pattern == 2; };
+      // A small one: only cpu_fill can.
+      do check with { i.size == 64; i.pattern == 1; };
+      // Either: the solver picks.
+      do check with { i.size == 256; };
+    }
+  }
+}

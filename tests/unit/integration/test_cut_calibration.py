@@ -102,6 +102,15 @@ _PICK = """
   action T { P p; P p2; C c; activity { @ACT@ } }
 """
 
+#: _PICK where each P spends a token, one per traversed P (@MAX@), so no
+#: extra P can be inferred for c and only the traversed ones can serve it
+_PICK_TOK = _PICK.replace(
+    "  action P { output d_b o;",
+    "  state Tok { rand bit[8] n; constraint initial -> n == 0; }\n"
+    "  pool Tok tp; bind tp *;\n"
+    "  action P { output d_b o; input Tok ti; output Tok to;\n"
+    "             constraint ti.n < @MAX@; constraint to.n == ti.n + 1;")
+
 #: a state written along a chain: s must choose 3 for r (the step's
 #: writers each add 1); an inferred writer could also make it 5, so the
 #: test reads the trace, which then holds an extra line
@@ -158,10 +167,16 @@ def test_a_chain_of_state_writers_looks_ahead_to_its_end():
                         for d in done)
 
 
-@pytest.mark.parametrize("body", [_act(_STATE, "w; r;"), _act(_PICK, "p; c;"), _act(_PICK, "p; p2; c;")],
-                         ids=["state", "buffer", "buffers"])
-def test_without_lookahead_each_flow_test_fails_on_some_seed(body):
-    assert _runs(body, lookahead=False)[1] > 0
+def test_without_lookahead_each_flow_test_fails_on_some_seed():
+    assert _runs(_act(_STATE, "w; r;"), lookahead=False)[1] > 0
+
+
+@pytest.mark.parametrize("act,lines", [("p; c;", 2), ("p; p2; c;", 3)], ids=["buffer", "buffers"])
+def test_without_lookahead_a_pick_fails_or_needs_inference(act, lines):
+    """P may also be inferred for c (4a2): without lookahead the run either
+    fails or holds an extra P."""
+    done, failed = _runs(_act(_PICK, act), lookahead=False)
+    assert failed or any(len(d) != lines for d in done)
 
 
 def test_without_lookahead_the_chain_needs_inference():
@@ -171,15 +186,23 @@ def test_without_lookahead_the_chain_needs_inference():
 
 @pytest.mark.xfail(strict=True, reason=_GAP)
 @pytest.mark.parametrize("body", [_act(_STATE, "select { w; w2; } r;"),
-                                  _act(_PICK, "select { p; p2; } c;")],
+                                  _act(_PICK_TOK, "select { p; p2; } c;").replace("@MAX@", "1")],
                          ids=["state", "buffer"])
 def test_a_producer_in_a_branch_looks_ahead(body):
     assert _runs(body)[1] == 0
 
 
+def test_a_producer_in_a_branch_is_backed_by_an_inferred_one():
+    """Where c cannot be sure of the branch's P, an inferred P serves it."""
+    done, failed = _runs(_act(_PICK, "select { p; p2; } c;"))
+    assert failed == 0
+    assert all(int(d[-1][1]) < 3 for d in done)
+
+
 @pytest.mark.parametrize("body,who", [(_act(_STATE, "select { w; w2; } r;"),
                                        "sp@0's current object was output by 'w"),
-                                      (_act(_PICK, "select { p; p2; } c;"), "(pss_top::P) output it")],
+                                      (_act(_PICK_TOK, "select { p; p2; } c;").replace("@MAX@", "1"),
+                                       "(pss_top::P) output it")],
                          ids=["state", "buffer"])
 def test_the_error_names_the_producer_that_chose_without_lookahead(body, who):
     model = _lower(_HDR + body + "}\n")
@@ -188,4 +211,16 @@ def test_the_error_names_the_producer_that_chose_without_lookahead(body, who):
             run_model(model, seed=seed, solve_backend=NativeBlobBackend(),
                       out=lambda _: None)
     assert who in str(e.value) and "cut-points.md §3" in str(e.value)
+
+
+def test_a_producer_whose_state_is_spent_gives_way_to_one_that_can_run():
+    """With the token spent, an inferred P cannot run; a free Q serves c."""
+    body = _act(_PICK_TOK, "select { p; p2; } c;").replace("@MAX@", "1").replace(
+        "  action C {",
+        '  action Q { output d_b o; exec body { message(NONE, "Q %u", o.v); } }\n'
+        "  action C {")
+    done, failed = _runs(body)
+    assert failed == 0
+    assert all(int(d[-1][1]) < 3 for d in done)
+    assert any(ln[0] == "Q" for d in done for ln in d)
 

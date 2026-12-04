@@ -1,0 +1,75 @@
+import std_pkg::*;
+
+// A route that needs power: buffer inference and state inference together.
+//
+// As in 04, the consumer wants data in SRAM3 and only the CPU creates data,
+// in DDR. Here the last hop, L2 -> SRAM3, is a DMA engine that sits in a
+// power domain, and the domain starts off. dma_sram says so with a guard on
+// the power state; it does not say how to turn the domain on.
+//
+//   cpu_write  ->  DDR
+//   dma_l2:    DDR -> L2
+//   dma_sram:  L2  -> SRAM3          (needs pwr.sram_on == 1)
+//   sram_power_on: pwr.sram_on 0 -> 1
+//
+// The test asks for two checksums in SRAM3. The engine builds the route
+// for each, and in front of the FIRST dma_sram it also turns the domain on,
+// once: the second route finds the domain already on.
+//
+//   pssc run examples/inference/09_powered_route.pss --root pss_top::main --seed 1
+
+component pss_top {
+  static const bit[2] DDR = 0, L2 = 1, SRAM3 = 2;
+
+  buffer data_b {
+    rand bit[2]  region;
+    rand bit[8]  pattern;
+  }
+  pool data_b dp;
+  bind dp *;
+
+  state pwr_s { rand bit sram_on; constraint initial -> sram_on == 0; }
+  pool pwr_s pwr;
+  bind pwr *;
+
+  action sram_power_on {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint i.sram_on == 0 && o.sram_on == 1;
+    exec body { message(NONE, "  sram_power_on"); }
+  }
+
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write     -> region %d  pattern %d", o.region, o.pattern); }
+  }
+
+  action dma_l2 {
+    input  data_b i;
+    output data_b o;
+    constraint i.region == DDR && o.region == L2 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_l2   region %d -> region %d", i.region, o.region); }
+  }
+
+  action dma_sram {
+    input  pwr_s  p;                 // guard: the domain must be on
+    input  data_b i;
+    output data_b o;
+    constraint p.sram_on == 1;
+    constraint i.region == L2 && o.region == SRAM3 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_sram region %d -> region %d", i.region, o.region); }
+  }
+
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d pattern %d", i.region, i.pattern); }
+  }
+
+  action main {
+    activity {
+      do checksum with { i.region == SRAM3; i.pattern == 7; };
+      do checksum with { i.region == SRAM3; i.pattern == 9; };
+    }
+  }
+}

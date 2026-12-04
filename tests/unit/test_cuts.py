@@ -202,8 +202,9 @@ def test_a_state_read_constrained_past_its_writer_is_an_inexact_cut(tmp_path, ca
 def test_a_picked_buffer_constrained_past_its_producer_is_an_inexact_cut(tmp_path):
     rep, f = _report(tmp_path, _PICK % (" constraint i.v < 3;", "", _SEL_PICK))
     (x,) = rep.inexact
+    # P is traversed, and may also be inferred for c (4a2)
     assert (x.kind, x.consumer, x.ref, x.producers, x.inferred) == (
-        "buffer", "c", "i", ["p", "p2"], False)
+        "buffer", "c", "i", ["p", "p2"], True)
     # a parent's constraint on the input counts the same
     rep, f = _report(tmp_path, _PICK % ("", " constraint c.i.v < 3;", _SEL_PICK))
     (x,) = rep.inexact

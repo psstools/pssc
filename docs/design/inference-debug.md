@@ -106,9 +106,10 @@ Later, not in this round:
 `state_guard`:
 
     ... conflicting constraints: #0 (pss_top::need): a.lvl == 6 (f.pss:6);
-    given #0.a.lvl=0; the inferred writers reach: lvl reaches 0; en reaches 0;
+    given #0.a.lvl=0; the inferred writers (pss_top::enable, pss_top::up) reach:
+    lvl reaches 0; en reaches 0;
     pss_top::enable: no step from lvl=0, en=0: a.lvl > 3 (f.pss:4);
-    pss_top::up: no step from lvl=0, en=0: a.en (f.pss:5)
+    pss_top::up: no step from lvl=0, en=0: a.en (f.pss:5), and it needs a.lvl == 6
 
 The explanation is built only when the run fails: the extra solves (one
 per constraint in force, one per pin, per producer tried up to

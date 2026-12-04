@@ -1,0 +1,75 @@
+import std_pkg::*;
+
+// `with` and `bind` meeting inferred actions.
+//
+// The route is 04's: only the CPU creates data, in DDR, and two copies take
+// it to SRAM3. Here the activity names the LAST copy itself, and ties a
+// consumer to it with `bind`:
+//
+//   cpu_write  ->  DDR                (inferred)
+//   dma_l2:    DDR -> L2              (inferred)
+//   dma_sram:  L2  -> SRAM3           (named: s)
+//   checksum                          (named: c, bound to s.o)
+//
+// The `with` on s asks for a pattern on its OUTPUT. The copies carry the
+// pattern through, so the value is decided two hops back, by the inferred
+// cpu_write: the engine must solve that write knowing what s wants.
+//
+// The second pair binds two consumers to one buffer in L2 that no named
+// action makes: one route (cpu_write, dma_l2) is inferred for both, and the
+// `with` on verify reaches through the copy to the CPU write.
+//
+//   pssc run examples/inference/13_with_bind.pss --root pss_top::main --seed 1
+
+component pss_top {
+  static const bit[2] DDR = 0, L2 = 1, SRAM3 = 2;
+
+  buffer data_b {
+    rand bit[2]  region;
+    rand bit[8]  pattern;
+  }
+  pool data_b dp;
+  bind dp *;
+
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write     -> region %d  pattern %d", o.region, o.pattern); }
+  }
+
+  action dma_l2 {
+    input  data_b i;
+    output data_b o;
+    constraint i.region == DDR && o.region == L2 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_l2   region %d -> region %d", i.region, o.region); }
+  }
+
+  action dma_sram {
+    input  data_b i;
+    output data_b o;
+    constraint i.region == L2 && o.region == SRAM3 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_sram region %d -> region %d", i.region, o.region); }
+  }
+
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d pattern %d", i.region, i.pattern); }
+  }
+
+  action verify {
+    input data_b i;
+    exec body { message(NONE, "verify   region %d pattern %d", i.region, i.pattern); }
+  }
+
+  action main {
+    activity {
+      s: do dma_sram with { o.pattern == 7; };
+      c: do checksum;
+      bind s.o c.i;
+
+      k: do checksum;
+      v: do verify with { i.region == L2; i.pattern == 9; };
+      bind k.i v.i;
+    }
+  }
+}

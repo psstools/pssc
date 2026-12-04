@@ -1,0 +1,77 @@
+import std_pkg::*;
+
+// Reaching an error state to test recovery.
+//
+// recover_link is legal only when the link is in ERROR. Nothing in the test
+// puts it there. The engine infers inject_fault, which itself needs the
+// link UP, which needs training, which needs the link out of reset. So one
+// line in the activity, `do recover_link`, produces: link_reset, train,
+// link_up, inject_fault, recover_link. Every recovery action in the model
+// becomes reachable from any scenario with no hand-built negative sequence.
+//
+//   pssc run examples/inference/06_error_recovery.pss --root pss_top::main --seed 1
+
+component pss_top {
+  enum link_e { RESET, TRAINING, UP, ERROR };
+
+  state link_s {
+    rand link_e st;
+    rand bit[3] gen;             // negotiated link speed generation, 1..5
+    constraint initial -> (st == RESET && gen == 0);
+  }
+  pool link_s lp;
+  bind lp *;
+
+  action link_reset {          // RESET -> TRAINING
+    input  link_s i;
+    output link_s o;
+    constraint i.st == RESET && o.st == TRAINING && o.gen == 0;
+    exec body { message(NONE, "  link_reset   -> TRAINING"); }
+  }
+
+  action train {               // TRAINING -> UP, picks a speed
+    input  link_s i;
+    output link_s o;
+    constraint i.st == TRAINING && o.st == UP;
+    constraint o.gen >= 1 && o.gen <= 5;
+    exec body { message(NONE, "  train        -> UP gen%d", o.gen); }
+  }
+
+  action retrain {             // UP -> TRAINING (to change speed)
+    input  link_s i;
+    output link_s o;
+    constraint i.st == UP && o.st == TRAINING && o.gen == 0;
+    exec body { message(NONE, "  retrain      -> TRAINING"); }
+  }
+
+  action inject_fault {        // UP -> ERROR
+    input  link_s i;
+    output link_s o;
+    rand bit[2] kind;          // 0 CRC, 1 timeout, 2 replay overflow
+    constraint kind <= 2;
+    constraint i.st == UP && o.st == ERROR && o.gen == i.gen;
+    exec body { message(NONE, "  inject_fault kind %d -> ERROR", kind); }
+  }
+
+  action recover_link {        // ERROR -> UP, same speed
+    input  link_s i;
+    output link_s o;
+    constraint i.st == ERROR && o.st == UP && o.gen == i.gen;
+    exec body { message(NONE, "recover_link   -> UP gen%d", o.gen); }
+  }
+
+  action traffic {
+    input link_s l;
+    rand bit[8] bytes;
+    constraint l.st == UP;
+    exec body { message(NONE, "traffic %d bytes at gen%d", bytes, l.gen); }
+  }
+
+  action main {
+    activity {
+      do recover_link with { i.gen == 2; };   // the whole fault path is inferred in front of it
+      do traffic;              // link is UP again: nothing inferred
+      do recover_link with { i.gen == 5; };   // a second fault, at gen5: retrain to gen5 first
+    }
+  }
+}

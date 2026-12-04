@@ -1,0 +1,55 @@
+import std_pkg::*;
+
+// Inferred producers that lock a resource, inside a parallel.
+//
+// Two checksums run in parallel with `busy`, which holds one of two DMA
+// channels for its whole branch. Each checksum needs data that only a
+// dma_copy can put in its region, and every dma_copy locks a channel. Three
+// actions locking one of two channels cannot all run at once (LRM 11.3.4: a
+// lock excludes every concurrent action), so:
+//   - a copy inferred inside its branch takes a channel no other branch holds;
+//   - a copy whose branch has no channel left runs before the parallel
+//     (an inferred action may run anywhere before its consumer, LRM 3.1),
+//     where it may take any channel, the one `busy` will hold included.
+// With `pool [3]` every copy stays in its branch, each on its own channel;
+// with `pool [1]` both copies run before the parallel.
+//
+//   pssc run examples/inference/11_parallel_copies.pss --root pss_top::main --seed 1
+
+component pss_top {
+  static const bit[2] DDR = 0, L2 = 1, SRAM3 = 2;
+  resource chan_r { }
+  pool [2] chan_r chan;
+  bind chan *;
+  buffer data_b { rand bit[2] region; rand bit[8] pattern; }
+  pool data_b dp;
+  bind dp *;
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write     -> region %d  pattern %d", o.region, o.pattern); }
+  }
+  action dma_copy {
+    input data_b i; output data_b o;
+    lock chan_r c;                  // a channel does the copy
+    constraint i.region == DDR && o.region != DDR && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_copy on chan[%d]: region %d -> region %d  pattern %d", c.instance_id, i.region, o.region, o.pattern); }
+  }
+  action busy {
+    lock chan_r c;
+    exec body { message(NONE, "busy holds chan[%d] for the whole branch", c.instance_id); }
+  }
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d pattern %d", i.region, i.pattern); }
+  }
+  action main {
+    activity {
+      parallel {
+        do checksum with { i.region == L2;    i.pattern == 7; };
+        do checksum with { i.region == SRAM3; i.pattern == 9; };
+        do busy;
+      }
+    }
+  }
+}

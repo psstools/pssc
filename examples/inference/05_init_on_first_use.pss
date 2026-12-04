@@ -1,0 +1,57 @@
+import std_pkg::*;
+
+// Initialize on first use: once per channel, never twice.
+//
+// A DMA transfer on channel ch needs that channel initialized. The state
+// pool holds a ready bit per channel, all clear at start. chan_init sets
+// one bit, and is legal only for a channel that is NOT yet ready. Eight
+// transfers over four channels get exactly the inits they need: the first
+// use of each channel brings its init with it, a later use of the same
+// channel brings nothing, and no channel is initialized twice.
+//
+// Move a transfer to another channel and its init moves with it. Reorder
+// the transfers and the inits reorder. The test never mentions init.
+//
+//   pssc run examples/inference/05_init_on_first_use.pss --root pss_top::main --seed 1
+
+component pss_top {
+  state chan_s {
+    rand bit[4] ready;                 // one bit per channel
+    constraint initial -> ready == 0;
+  }
+  pool chan_s cp;
+  bind cp *;
+
+  action chan_init {
+    input  chan_s i;
+    output chan_s o;
+    rand bit[2] ch;
+    constraint ((i.ready >> ch) & 1) == 0;          // not yet ready
+    constraint o.ready == (i.ready | (1 << ch));    // now it is
+    exec body { message(NONE, "  chan_init ch%d        (ready mask now 0x%x)", ch, o.ready); }
+  }
+
+  action dma_xfer {
+    input chan_s s;
+    rand bit[2]  ch;
+    rand bit[12] size;
+    constraint ((s.ready >> ch) & 1) == 1;          // precondition
+    exec body { message(NONE, "dma_xfer  ch%d size %d", ch, size); }
+  }
+
+  action main {
+    activity {
+      // Eight transfers, four channels, each channel first used at a
+      // different point. Expect exactly four chan_init, one before the
+      // first transfer on each channel, and none anywhere else.
+      do dma_xfer with { ch == 0; };
+      do dma_xfer with { ch == 2; };
+      do dma_xfer with { ch == 0; };
+      do dma_xfer with { ch == 1; };
+      do dma_xfer with { ch == 2; };
+      do dma_xfer with { ch == 3; };
+      do dma_xfer with { ch == 1; };
+      do dma_xfer with { ch == 0; };
+    }
+  }
+}

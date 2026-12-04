@@ -155,7 +155,14 @@ def test_the_archived_notes_say_they_are_archived():
     "chandle_and_sv.md",
     "pssunit-lib-request-plan.md",
     "plusargs-plan.md",
-    "detached-comments-analyses-plan.md"}
+    "detached-comments-analyses-plan.md",
+    # 2026-12: inference stress plan and the PSS features / LLM notes
+    "inference-stress-plan.md",
+    "pss-features-assessment.md",
+    "pss-features-p4-p5-plan.md",
+    "pss-llm-cases.md",
+    "psslift-design.md",
+    "trfold-design.md"}
     assert set(unmarked) <= allowed, (
         "docs/design/%s has no archived-note banner. Add one, or move the file "
         "to docs/ if it is a current guide -- and add it to the allow-list here "

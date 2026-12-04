@@ -1,0 +1,67 @@
+import std_pkg::*;
+
+// Inference inside a pipelined compound, traversed again and again.
+//
+// `burst` is a compound action: it picks one random pattern and runs three
+// checksums in sequence, each wanting data in L2 at that pattern plus 0, 1
+// and 2. The compound's sub-actions take their values from its solve (the
+// "cone"), so the three patterns are set once, when burst is solved. Only
+// the CPU creates data, in DDR, so each checksum pulls its own two-hop
+// route, and that route must carry the pattern the cone chose for it:
+//
+//   cpu_write  ->  DDR                           (inferred)
+//   dma_l2:    DDR -> L2                         (inferred)
+//   checksum                                     (burst.c0, c1, c2)
+//
+// main repeats burst three times. Each traversal solves its own pattern:
+// the second must not take the first one's values, and the routes it
+// pulls must follow the new pattern.
+//
+//   pssc run examples/inference/15_pipelined_compound.pss --root pss_top::main --seed 1
+
+component pss_top {
+  static const bit[2] DDR = 0, L2 = 1;
+
+  buffer data_b {
+    rand bit[2]  region;
+    rand bit[8]  pattern;
+  }
+  pool data_b dp;
+  bind dp *;
+
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write     -> region %d  pattern %d", o.region, o.pattern); }
+  }
+
+  action dma_l2 {
+    input  data_b i;
+    output data_b o;
+    constraint i.region == DDR && o.region == L2 && o.pattern == i.pattern;
+    exec body { message(NONE, "  dma_l2   region %d -> region %d", i.region, o.region); }
+  }
+
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d pattern %d", i.region, i.pattern); }
+  }
+
+  action burst {
+    rand bit[8] p;
+    checksum c0, c1, c2;
+    constraint p < 200;
+    constraint c0.i.region == L2 && c0.i.pattern == p;
+    constraint c1.i.region == L2 && c1.i.pattern == p + 1;
+    constraint c2.i.region == L2 && c2.i.pattern == p + 2;
+    activity { c0; c1; c2; }
+  }
+
+  action main {
+    activity {
+      repeat (3) {
+        do burst;
+      }
+    }
+  }
+}

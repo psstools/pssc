@@ -1,0 +1,75 @@
+import std_pkg::*;
+
+// Bring-up as declared preconditions.
+//
+// uart_tx says what it needs: the pin mux routed to the UART and the clock
+// running. Each bring-up step says what IT needs: the mux can change only
+// after reset is released, reset only with the clock on, the clock only
+// with power on. The test writes none of that. Three UART transfers in a
+// row get the full ordered bring-up (power, clock, reset, pinmux) in front
+// of the FIRST one, and nothing in front of the other two, because the
+// state already satisfies them.
+//
+// Four state pools, each chain depending on the one before it. The engine
+// plans the whole thing in one pass.
+//
+//   pssc run examples/inference/02_soc_bringup.pss --root pss_top::main --seed 1
+
+component pss_top {
+  state pwr_s    { rand bit on;       constraint initial -> on == 0; }
+  state clk_s    { rand bit on;       constraint initial -> on == 0; }
+  state rst_s    { rand bit released; constraint initial -> released == 0; }
+  state pinmux_s { rand bit uart;     constraint initial -> uart == 0; }
+
+  pool pwr_s    pwr;    bind pwr *;
+  pool clk_s    clk;    bind clk *;
+  pool rst_s    rst;    bind rst *;
+  pool pinmux_s pinmux; bind pinmux *;
+
+  action power_on {
+    input  pwr_s i;
+    output pwr_s o;
+    constraint i.on == 0 && o.on == 1;
+    exec body { message(NONE, "  power_on"); }
+  }
+
+  action clock_on {
+    input  pwr_s p;          // guard: needs power
+    input  clk_s i;
+    output clk_s o;
+    constraint p.on == 1 && i.on == 0 && o.on == 1;
+    exec body { message(NONE, "  clock_on"); }
+  }
+
+  action reset_release {
+    input  clk_s c;          // guard: needs the clock
+    input  rst_s i;
+    output rst_s o;
+    constraint c.on == 1 && i.released == 0 && o.released == 1;
+    exec body { message(NONE, "  reset_release"); }
+  }
+
+  action pinmux_uart {
+    input  rst_s r;          // guard: needs reset released
+    input  pinmux_s i;
+    output pinmux_s o;
+    constraint r.released == 1 && i.uart == 0 && o.uart == 1;
+    exec body { message(NONE, "  pinmux_uart"); }
+  }
+
+  action uart_tx {
+    input pinmux_s m;
+    input clk_s    c;
+    rand bit[8] data;
+    constraint m.uart == 1 && c.on == 1;
+    exec body { message(NONE, "uart_tx 0x%02x", data); }
+  }
+
+  action main {
+    activity {
+      repeat (3) {
+        do uart_tx;
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+import std_pkg::*;
+
+// Raw inference throughput: a long chain chosen from a wide set.
+//
+// Eight transform actions T1..T8 each add their number to a buffer's value;
+// source S starts at 0. The consumer R wants v == 152. There is no chain
+// shorter than 20 actions (19 transforms of +8, plus the source), and there
+// are a great many longer chains that work. The engine lays out one hidden
+// node per producer type once and grows the chain a level at a time,
+// keeping for every depth the range of values each producer can reach and
+// what the target leaves each level to supply; only the producers where
+// the two meet get laid out, and the solver walks down the shortest chain.
+// Every seed gets those 20 actions in about a tenth of a second; a target
+// of 800 (100 transforms) takes under a second.
+//
+// For reference: a search over the candidate tree (8 writers, each with 8
+// writers, ...) is 8^20 nodes. That search failed at depth 3.
+//
+//   pssc run examples/inference/07_wide_pipeline.pss --root pss_top::main --seed 1
+//   pssc run examples/inference/07_wide_pipeline.pss --root pss_top::main --seed 2
+
+compile if (!compile has(TARGET)) { const int TARGET = 152; }
+
+component pss_top {
+  buffer val_b { rand bit[16] v; }
+  pool val_b vp;
+  bind vp *;
+
+  action S  { output val_b o; constraint o.v == 0;
+              exec body { message(NONE, "S  %d", o.v); } }
+
+  action T1 { input val_b i; output val_b o; constraint o.v == i.v + 1;
+              exec body { message(NONE, "T1 %d", o.v); } }
+  action T2 { input val_b i; output val_b o; constraint o.v == i.v + 2;
+              exec body { message(NONE, "T2 %d", o.v); } }
+  action T3 { input val_b i; output val_b o; constraint o.v == i.v + 3;
+              exec body { message(NONE, "T3 %d", o.v); } }
+  action T4 { input val_b i; output val_b o; constraint o.v == i.v + 4;
+              exec body { message(NONE, "T4 %d", o.v); } }
+  action T5 { input val_b i; output val_b o; constraint o.v == i.v + 5;
+              exec body { message(NONE, "T5 %d", o.v); } }
+  action T6 { input val_b i; output val_b o; constraint o.v == i.v + 6;
+              exec body { message(NONE, "T6 %d", o.v); } }
+  action T7 { input val_b i; output val_b o; constraint o.v == i.v + 7;
+              exec body { message(NONE, "T7 %d", o.v); } }
+  action T8 { input val_b i; output val_b o; constraint o.v == i.v + 8;
+              exec body { message(NONE, "T8 %d", o.v); } }
+
+  action R {
+    input val_b i;
+    constraint i.v == TARGET;
+    exec body { message(NONE, "R  %d", i.v); }
+  }
+
+  action main { activity { do R; } }
+}

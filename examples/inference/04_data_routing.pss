@@ -1,0 +1,68 @@
+import std_pkg::*;
+
+// Data placement and routing: "get my data to SRAM3".
+//
+// The consumer, checksum, wants a buffer in region SRAM3 with pattern 3.
+// Only the CPU can create data, and it writes DDR only. Three DMA engines
+// move buffers, each between the regions it is wired to:
+//
+//   cpu_write  ->  DDR
+//   dma0:  DDR  <->  L2
+//   dma1:  L2   <->  SRAM0, SRAM1      (a dead end for this test)
+//   dma2:  L2   <->  SRAM2, SRAM3
+//
+// The topology is written once, on dma_move. The test says where the data
+// must end up, and the engine finds the route: cpu_write, dma0 to L2, dma2
+// to SRAM3. Change the target region to SRAM1 and dma1 is chosen instead,
+// with no edit to the test.
+//
+//   pssc run examples/inference/04_data_routing.pss --root pss_top::main --seed 1
+
+component pss_top {
+  // regions
+  static const bit[3] DDR = 0, L2 = 1, SRAM0 = 2, SRAM1 = 3, SRAM2 = 4, SRAM3 = 5;
+
+  buffer data_b {
+    rand bit[3]  region;
+    rand bit[16] size;
+    rand bit[2]  pattern;
+    constraint region <= 5;
+  }
+  pool data_b dp;
+  bind dp *;
+
+  action cpu_write {
+    output data_b o;
+    constraint o.region == DDR;
+    exec body { message(NONE, "  cpu_write           -> region %d  (size %d pattern %d)", o.region, o.size, o.pattern); }
+  }
+
+  action dma_move {
+    input  data_b i;
+    output data_b o;
+    rand bit[2] engine;
+    constraint engine <= 2;
+    constraint o.size == i.size && o.pattern == i.pattern;   // a move keeps the data
+    constraint i.region != o.region;
+    // what each engine can reach, both directions
+    constraint (engine == 0) -> ((i.region == DDR && o.region == L2) || (i.region == L2 && o.region == DDR));
+    constraint (engine == 1) -> ((i.region == L2 && (o.region == SRAM0 || o.region == SRAM1)) ||
+                                 (o.region == L2 && (i.region == SRAM0 || i.region == SRAM1)));
+    constraint (engine == 2) -> ((i.region == L2 && (o.region == SRAM2 || o.region == SRAM3)) ||
+                                 (o.region == L2 && (i.region == SRAM2 || i.region == SRAM3)));
+    exec body { message(NONE, "  dma%d  region %d -> region %d", engine, i.region, o.region); }
+  }
+
+  action checksum {
+    input data_b i;
+    exec body { message(NONE, "checksum region %d size %d pattern %d", i.region, i.size, i.pattern); }
+  }
+
+  action main {
+    activity {
+      do checksum with { i.region == SRAM3; i.pattern == 3; i.size == 1024; };
+      do checksum with { i.region == SRAM1; i.pattern == 1; };
+      do checksum with { i.region == DDR; };
+    }
+  }
+}

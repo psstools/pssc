@@ -1,3 +1,14 @@
+# Examples
+
+* **`inference/`**: eight PSS models showing what action inference does for a
+  test writer (bring-up as preconditions, init on first use, data routing,
+  error recovery, deep and wide chains, resources in a `parallel`), each run
+  by the bc engine in a fraction of a second. Start with
+  `inference/README.md` and `inference/run_all.sh`.
+* `fw_wb_dma_uvm/`, `op_model/`: the WB DMA firmware model and the
+  operation-model (C, Python, SV) generation examples.
+* `ast_to_ir_demo.py`: the translation demo described below.
+
 # PSS to Zuspec IR Translation Examples
 
 This directory contains examples demonstrating the PSS to Zuspec IR translation functionality.
