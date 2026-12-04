@@ -5,7 +5,9 @@
 installs alongside `pssc`, and appears in `pssc targets` and in dv-flow exactly
 the way the built-ins do. You do not fork `pssc`, and you do not patch its
 source. A third group, **`pssc.preludes`**, puts PSS source (a package of
-annotation types, say) in scope on every target; see [Prelude](#prelude).
+annotation types, say) in scope on every target; see [Prelude](#prelude). A
+fourth, **`pssc.sources`**, lets a plug-in read a source file that is not PSS;
+see [Sources that are not PSS](#sources-that-are-not-pss-psscsources).
 
 Pick the smallest level that does what you need.
 
@@ -1002,6 +1004,46 @@ string pairs contributes nothing and is reported. `pssc targets` lists the
 ones that failed to load, and `pssc compile` prints a warning naming them,
 whether or not the compile succeeds; the other contributors still run.
 `PSSC_NO_PLUGINS=1` skips the group along with the others.
+
+### Sources that are not PSS: `pssc.sources`
+
+A tool that derives PSS from something else (a UVM bench's SystemVerilog, a
+register description) would otherwise write the PSS to a file and make every
+flow name that file instead of the one the user wrote. An entry point in the
+**`pssc.sources`** group lets the user pass the original to `pssc compile`:
+
+```toml
+# tests/plugins/pssc_fixture_plugin/pyproject.toml
+[project.entry-points."pssc.sources"]
+broken = "pssc_fixture_plugin.sources:broken"
+txt = "pssc_fixture_plugin.sources:claim"
+```
+
+The entry point names a callable `(path, opts) -> None | list[(name, text)]`,
+asked once for each source, with the path as given and `opts.sources` the
+whole list. `None` means "not mine"; a list claims the file, and its units are
+parsed in the file's place, at its position among the sources:
+
+```python
+# tests/plugins/pssc_fixture_plugin/pssc_fixture_plugin/sources.py
+def claim(path, opts):
+    if not path.endswith(".txt"):
+        return None
+    name = Path(path).read_text().strip()
+    return [(path, f"component {name} {{ }}\n")]
+```
+
+Contributors are asked in entry-point name order and the first claim wins; a
+file nobody claims is read as PSS, as before. The `name` of a unit is what a
+diagnostic pointing into it reports, so name it after the file it came from.
+`pssc.driver.translate` asks, so `pssc compile`, `pssc parse`, `pssc.testing`
+and `pssc.Check` all see the same sources.
+
+A contributor that fails to import, raises, or returns anything but `None` or
+a list of string pairs is skipped for that file and reported, and the next
+contributor is asked. `pssc targets` lists the ones that failed to load, and
+`pssc compile` prints a warning naming them, whether or not the compile
+succeeds. `PSSC_NO_PLUGINS=1` skips the group along with the others.
 
 ---
 

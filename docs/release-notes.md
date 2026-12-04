@@ -1,5 +1,13 @@
 # pssc release notes
 
+## Unreleased
+
+- **`pssc.sources` entry points.** An installed plug-in can read a source
+  file that is not PSS: a callable `(path, opts) -> None | list[(name,
+  text)]` claims the file, and its units are parsed in the file's place. A
+  failing contributor is reported, not fatal. See "Sources that are not PSS"
+  in custom-generator-styles.md.
+
 ## 0.3.0
 
 pssc now needs pssparser 3.6. 0.2.0 was never tagged or published, so

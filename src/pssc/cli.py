@@ -24,6 +24,7 @@ from .__version__ import version
 from . import diag
 from . import driver
 from . import preludes as _preludes
+from . import sources as _sources
 from . import targets as _targets
 from .ir import dump_ir
 
@@ -628,7 +629,8 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         # A warning, not an error, and printed whether or not the compile
         # succeeded: a missing contribution matters only to a model that uses
         # it, and that model's `unknown type` should have its cause beside it.
-        for line in _preludes.prelude_error_report():
+        for line in (_preludes.prelude_error_report()
+                     + _sources.source_error_report()):
             print(f"pssc: warning: {line}", file=sys.stderr)
     if args.dump_ir:
         Path(args.dump_ir).write_text(dump_ir(res.context))
@@ -703,7 +705,9 @@ def _cmd_targets(args: argparse.Namespace) -> int:
     # Contributors that failed to LOAD. Asked with no compile, so a failure
     # inside a contributor's call shows only on `pssc compile`.
     _preludes.discover()
-    report = report + _preludes.prelude_error_report()
+    _sources.discover()
+    report = (report + _preludes.prelude_error_report()
+              + _sources.source_error_report())
     if report:
         print("", file=sys.stderr)
         for line in report:

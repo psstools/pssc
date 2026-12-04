@@ -44,6 +44,12 @@ acme = "pssc_fixture_plugin.style:AcmeStyle"
 annotations = "pssc_fixture_plugin.prelude:contribute"
 broken = "pssc_fixture_plugin.broken:contribute"
 
+# Sources that are not PSS: `txt` claims a `.txt` file and parses a component
+# in its place. `broken` raises when called and must not stop `txt`.
+[project.entry-points."pssc.sources"]
+broken = "pssc_fixture_plugin.sources:broken"
+txt = "pssc_fixture_plugin.sources:claim"
+
 [tool.setuptools]
 packages = ["pssc_fixture_plugin"]
 

@@ -110,11 +110,13 @@ def installed_plugin(tmp_path_factory):
 def discovering(prefix: Path, monkeypatch):
     """Put a plugin installed at ``prefix`` on this process's path, rerun
     discovery, and put every registry back afterwards."""
-    from pssc import preludes, targets
+    from pssc import preludes, sources, targets
     from pssc.targets import call_legality as _cl
 
     saved_preludes = (list(preludes._CONTRIBUTORS), list(preludes._LOAD_ERRORS),
                       list(preludes._CALL_ERRORS), preludes._discovered)
+    saved_sources = (list(sources._CONTRIBUTORS), list(sources._LOAD_ERRORS),
+                     list(sources._CALL_ERRORS), sources._discovered)
     saved = dict(targets._REGISTRY)
     saved_errors = list(targets._PLUGIN_ERRORS)
     saved_latch = targets._discovered
@@ -132,9 +134,14 @@ def discovering(prefix: Path, monkeypatch):
     importlib.invalidate_caches()
     targets.discover(force=True)
     preludes.discover(force=True)
+    sources.discover(force=True)
     try:
         yield targets
     finally:
+        sources._CONTRIBUTORS[:] = saved_sources[0]
+        sources._LOAD_ERRORS[:] = saved_sources[1]
+        sources._CALL_ERRORS[:] = saved_sources[2]
+        sources._discovered = saved_sources[3]
         preludes._CONTRIBUTORS[:] = saved_preludes[0]
         preludes._LOAD_ERRORS[:] = saved_preludes[1]
         preludes._CALL_ERRORS[:] = saved_preludes[2]
@@ -535,3 +542,74 @@ def test_cli_no_plugins_env_takes_the_contribution_away(
     assert proc.returncode == 1
     assert "unknown type 'fixture_ann_pkg'" in proc.stderr
     assert "prelude contributor" not in proc.stderr
+
+
+# -- pssc.sources: a file that is not PSS, claimed by a plugin -----------------
+# The fixture's `txt` contributor parses a `.txt` file as the component it
+# names; `broken` raises on every `.txt` and is asked first.
+
+_USES_TXT = """\
+component pss_top {
+    dev_c dev;
+}
+"""
+
+
+@pytest.fixture
+def txt_model(tmp_path):
+    txt = tmp_path / "dev.txt"
+    txt.write_text("dev_c\n")
+    top = tmp_path / "top.pss"
+    top.write_text(_USES_TXT)
+    return [str(txt), str(top)]
+
+
+def test_a_claimed_source_is_parsed_as_its_units(discovered, txt_model):
+    from pssc import driver
+    ctx = driver.translate(txt_model)
+    assert not ctx.errors, ctx.errors
+
+
+def test_a_claimed_source_compiles_on_a_builtin_target(
+        discovered, txt_model, tmp_path):
+    from pssc import driver
+    res = driver.compile(txt_model, target="python",
+                         output_dir=str(tmp_path / "out"))
+    assert res.ok, res.errors
+
+
+def test_the_broken_source_contributor_is_reported_not_fatal(
+        discovered, txt_model):
+    from pssc import driver, sources
+    driver.translate(txt_model)
+    errs = {e.entry_point: e for e in sources.source_errors()}
+    assert list(errs) == ["broken"]
+    assert "vendor format" in str(errs["broken"])
+    assert [c.name for c in sources.contributors()] == ["broken", "txt"]
+    assert "1 source contributor failed" in sources.source_error_report()[0]
+
+
+def test_cli_compiles_a_claimed_source_and_warns_of_the_broken_one(
+        installed_plugin, txt_model, tmp_path):
+    proc = _run_cli(installed_plugin, "compile", "-t", "python", "-q",
+                    "-o", str(tmp_path / "out"), *txt_model)
+    assert proc.returncode == 0, proc.stderr
+    assert "pssc: warning: 1 source contributor failed" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+def test_cli_no_plugins_env_reads_the_txt_file_as_pss(
+        installed_plugin, txt_model, tmp_path):
+    """Unclaimed, the `.txt` file fails as it always has."""
+    import pssc.targets as _t
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(installed_plugin), str(_PSSC_SRC), env.get("PYTHONPATH", "")])
+    env[_t.NO_PLUGINS_ENV] = "1"
+    proc = subprocess.run(
+        [sys.executable, "-m", "pssc", "compile", "-t", "python", "-q",
+         "-o", str(tmp_path / "out"), *txt_model],
+        capture_output=True, text=True, env=env)
+    assert proc.returncode == 1
+    assert "dev.txt" in proc.stderr
+    assert "source contributor" not in proc.stderr

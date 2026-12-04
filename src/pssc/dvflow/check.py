@@ -147,6 +147,10 @@ def evaluate(sources: List[str], target_cfg=None,
         traceback.print_exc()
         error("%s: %s" % (type(e).__name__, e))
         return done(1)
+    finally:
+        from ..sources import source_error_report
+        for line in source_error_report():
+            markers.append(["info", "pssc.Check: " + line.strip()])
 
     for msg in errors:
         error(msg)

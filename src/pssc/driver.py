@@ -20,6 +20,7 @@ from . import diag as _diag
 from . import reg_rmw as _reg_rmw
 from . import targets as _targets
 from . import preludes as _preludes
+from . import sources as _sources
 
 PathLike = Union[str, os.PathLike]
 
@@ -186,7 +187,8 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
               comments: bool = True,
               keep_detached_comments: bool = False,
               floats: bool = False,
-              pre_body: bool = False) -> AstToIrContext:
+              pre_body: bool = False,
+              opts: Optional[argparse.Namespace] = None) -> AstToIrContext:
     """Parse + link + translate ``sources`` (file paths) to an ``AstToIrContext``.
 
     The returned context is enriched with ``ctx.ir_context`` — the canonical
@@ -209,8 +211,17 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
     ``floats`` accepts float32/float64 into the IR; off (the default), each
     use is a located error (`AstToIrTranslator` ``floats``). ``pre_body``
     accepts an action's ``exec pre_body`` the same way (bc runs it).
+
+    A source an installed ``pssc.sources`` contributor claims is parsed as
+    the units it returns, in its place (`pssc.sources`); a failing
+    contributor is reported by `pssc.sources.source_errors`. ``opts`` is what
+    a contributor is passed; without it, a namespace holding ``sources``.
     """
     paths = source_list(sources)
+    if opts is None:
+        opts = argparse.Namespace(sources=paths)
+    _sources.discover()
+    paths, claimed = _sources.expand_sources(paths, opts)
 
     parser = Parser(collect_comments=comments)
     # A syntax or resolution error in the user's PSS is a USER error, not a
@@ -223,10 +234,13 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
     # them. The parser's own API is unchanged: Parser/load_pss callers still see
     # ParseException.
     try:
-        parser.parse(paths, prelude=prelude)
+        parser.parse(paths, prelude=prelude, units=claimed)
         root = parser.link()
     except ParseException as e:
-        raise _parse_error(e, prelude) from None
+        # Claimed units have a name and no file, as prelude units do; their
+        # text is what lets a diagnostic show its source line.
+        raise _parse_error(e, list(prelude) + [
+            u for us in claimed.values() for u in us]) from None
     ctx = AstToIrTranslator(
         keep_detached_comments=keep_detached_comments,
         floats=floats, pre_body=pre_body).translate(
@@ -316,7 +330,7 @@ def compile(
                         comments=not getattr(opts, "no_comments", False),
                         keep_detached_comments=bool(keep),
                         floats=bool(getattr(tgt, "floats", False)),
-                        prelude=prelude)
+                        prelude=prelude, opts=opts)
     except CompileError as e:
         if raise_on_error:
             raise

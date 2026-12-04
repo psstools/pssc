@@ -242,7 +242,7 @@ class Parser(_PssParser):
     def __init__(self, *args, collect_comments: bool = True, **kwargs):
         super().__init__(*args, collect_comments=collect_comments, **kwargs)
 
-    def parse(self, files: List[str], prelude=()) -> bool:
+    def parse(self, files: List[str], prelude=(), units=None) -> bool:
         """Read and parse PSS ``files``, with ``prelude`` processed first.
 
         ``prelude`` is a sequence of ``(name, text)`` in-memory source units --
@@ -251,9 +251,17 @@ class Parser(_PssParser):
         appended because ``compile if`` reads constants only from
         previously-processed source units (PSS 3.1 §19.1.2), and arriving late
         is silent: the model simply takes its default branch.
+
+        ``units`` maps a path in ``files`` to the ``(name, text)`` units it is
+        parsed as, in its place, instead of reading it: a file a
+        `pssc.sources` contributor claimed.
         """
+        units = units or {}
         text_files = [(name, text) for name, text in prelude]
         for path in files:
+            if path in units:
+                text_files.extend((n, t) for n, t in units[path])
+                continue
             with open(path, 'r') as fh:
                 src = fh.read()
             text_files.append((path, src))
