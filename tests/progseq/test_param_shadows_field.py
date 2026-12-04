@@ -11,12 +11,11 @@ would be `this.a`.)
 from __future__ import annotations
 
 import argparse
-import importlib
-import sys
 
 import pytest
 
 from pssc import driver
+from pssc.testing import load_py_model, load_py_runtime
 
 _MODEL = """
 import std_pkg::*;
@@ -52,13 +51,7 @@ def test_the_body_never_names_the_field(tmp_path, target):
 
 def test_the_parameter_is_what_runs(tmp_path):
     out = _compile(tmp_path, "op-model-py")
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top", "pssc_rt"):
-            sys.modules.pop(name, None)
-        mod = importlib.import_module("pss_top")
-        rt = importlib.import_module("pssc_rt")
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    rt = load_py_runtime(model=mod)
     dut = mod.PssTop(rt.MemoryBus())
     assert (dut.f(3), dut.a) == (8, 100)

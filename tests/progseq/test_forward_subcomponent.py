@@ -11,12 +11,11 @@ op-model target to "the order of declarations changes nothing".
 from __future__ import annotations
 
 import argparse
-import importlib
-import sys
 
 import pytest
 
 from pssc import driver
+from pssc.testing import load_py_model, load_py_runtime
 
 _TOP = """
 component pss_top {
@@ -69,14 +68,8 @@ def test_declaration_order_changes_nothing(tmp_path, target, layout):
 
 def test_a_forward_declared_sub_component_runs(tmp_path):
     out = _gen(tmp_path, [_TOP_CALLS, _SUB], "op-model-py")
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top", "pssc_rt"):
-            sys.modules.pop(name, None)
-        mod = importlib.import_module("pss_top")
-        rt = importlib.import_module("pssc_rt")
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    rt = load_py_runtime(model=mod)
     bus = rt.MemoryBus()
     mod.PssTop(bus).g()
     assert [t for k, _, _, t in bus.log if k == "message"] == ["f", "f"]

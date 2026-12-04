@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib
 import sys
 
 import pytest
 
 from pssc import driver
 from pssc.driver import CompileError
-from pssc.testing import compile_op_model
+from pssc.testing import (compile_op_model, load_py_model, load_py_runtime,
+                          py_source_texts)
 
 _MODEL = """
 import std_pkg::*;
@@ -51,14 +51,8 @@ component pss_top {
 
 
 def _load(out_dir, module):
-    sys.path.insert(0, str(out_dir))
-    try:
-        for name in (module, "pssc_rt", "pssc_rt_async"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module(module),
-                importlib.import_module("pssc_rt"))
-    finally:
-        sys.path.remove(str(out_dir))
+    mod = load_py_model(out_dir)
+    return mod, load_py_runtime(model=mod)
 
 
 @pytest.fixture(scope="module")
@@ -195,7 +189,7 @@ component pss_top {
 
 def test_async_colours_what_awaits_and_leaves_the_rest_plain(tmp_path):
     out = _compile(tmp_path, _ASYNC, py_await="async")
-    text = (out / "pss_top.py").read_text()
+    text = "".join(py_source_texts(out).values())
     assert "\ndef inc(self, x):" in text
     # Reaches the platform directly, and through a call.
     assert "\nasync def peek(self, h):" in text
@@ -207,14 +201,11 @@ def test_async_colours_what_awaits_and_leaves_the_rest_plain(tmp_path):
 
 def test_the_async_form_runs(tmp_path):
     out = _compile(tmp_path, _ASYNC, py_await="async")
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top", "pssc_rt", "pssc_rt_async"):
-            sys.modules.pop(name, None)
-        mod = importlib.import_module("pss_top")
-        rt = importlib.import_module("pssc_rt_async")
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    rt = load_py_runtime(model=mod, which="async")
+    # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name, lazily;
+    # keep this output's own copy reachable under that name.
+    sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
     bus = rt.AsyncMemoryBus()
     dut = mod.PssTop(bus)
 

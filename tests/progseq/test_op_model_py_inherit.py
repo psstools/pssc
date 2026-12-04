@@ -12,12 +12,11 @@ Driven, not grepped: the generated module is imported and called.
 from __future__ import annotations
 
 import argparse
-import importlib
-import sys
 
 import pytest
 
 from pssc import driver
+from pssc.testing import load_py_model, load_py_runtime
 
 
 def _compile(tmp_path, pss, target="op-model-py", **kw):
@@ -30,14 +29,8 @@ def _compile(tmp_path, pss, target="op-model-py", **kw):
 
 
 def _load(out):
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top", "pssc_rt"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module("pss_top"),
-                importlib.import_module("pssc_rt"))
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    return mod, load_py_runtime(model=mod)
 
 
 #: Targets that render inheritance by FLATTENING it (`comp_inherit`): a

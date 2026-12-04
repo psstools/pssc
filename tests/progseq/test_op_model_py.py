@@ -22,7 +22,6 @@ Plan: P8.T1; `docs/design/op-model-py-async-plan.md`.
 """
 from __future__ import annotations
 
-import importlib
 import re
 import subprocess
 import sys
@@ -30,7 +29,8 @@ import textwrap
 
 import pytest
 
-from pssc.testing import compile_op_model, conformance
+from pssc.testing import (compile_op_model, conformance, load_py_model,
+                          load_py_runtime)
 
 from .op_model import op_model_sources as wb_dma_sources
 
@@ -44,15 +44,8 @@ WB_DMA_ROOT = "wb_dma_c"
 
 def _load(outcome, module: str):
     """Import a freshly generated module out of its output directory."""
-    sys.path.insert(0, str(outcome.out_dir))
-    try:
-        for name in (module, "pssc_rt"):
-            sys.modules.pop(name, None)
-        rt = importlib.import_module("pssc_rt")
-        mod = importlib.import_module(module)
-        return mod, rt
-    finally:
-        sys.path.remove(str(outcome.out_dir))
+    mod = load_py_model(outcome.out_dir)
+    return mod, load_py_runtime(model=mod)
 
 
 @pytest.fixture(scope="module")
@@ -610,14 +603,11 @@ def wb_dma_async(tmp_path_factory):
     with compile_op_model("op-model-py", sources=wb_dma_sources(),
                           root=WB_DMA_ROOT, output_dir=str(out),
                           py_await="async") as outcome:
-        sys.path.insert(0, str(outcome.out_dir))
-        try:
-            for name in ("wb_dma", "pssc_rt", "pssc_rt_async"):
-                sys.modules.pop(name, None)
-            rt = importlib.import_module("pssc_rt_async")
-            mod = importlib.import_module("wb_dma")
-        finally:
-            sys.path.remove(str(outcome.out_dir))
+        mod = load_py_model(outcome.out_dir)
+        rt = load_py_runtime(model=mod, which="async")
+        # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name,
+        # lazily; keep this output's own copy reachable under that name.
+        sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
         yield mod, rt, outcome
 
 
@@ -627,14 +617,9 @@ def bundled_async(tmp_path_factory):
     out = tmp_path_factory.mktemp("async")
     with compile_op_model("op-model-py", output_dir=str(out),
                           py_await="async") as outcome:
-        sys.path.insert(0, str(outcome.out_dir))
-        try:
-            for name in ("dma_engine", "pssc_rt", "pssc_rt_async"):
-                sys.modules.pop(name, None)
-            rt = importlib.import_module("pssc_rt_async")
-            mod = importlib.import_module("dma_engine")
-        finally:
-            sys.path.remove(str(outcome.out_dir))
+        mod = load_py_model(outcome.out_dir)
+        rt = load_py_runtime(model=mod, which="async")
+        sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
         yield mod, rt, outcome
 
 

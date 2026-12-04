@@ -12,16 +12,13 @@ traces must differ, so a test that cannot see an address error cannot pass.
 """
 from __future__ import annotations
 
-import importlib
-import sys
-
 import pytest
 
 pytest.importorskip("pssparser")
 pytest.importorskip("zuspec.be.bc")
 
 from pssc import driver
-from pssc.testing import bc_session, compile_op_model
+from pssc.testing import bc_session, compile_op_model, load_py_model, load_py_runtime
 
 op_model = pytest.importorskip("progseq.op_model")
 
@@ -70,14 +67,8 @@ def bc_model():
 def py_model():
     with compile_op_model("op-model-py", sources=op_model.op_model_sources(),
                           root=ROOT) as outcome:
-        sys.path.insert(0, str(outcome.out_dir))
-        try:
-            for name in ("wb_dma", "pssc_rt"):
-                sys.modules.pop(name, None)
-            rt = importlib.import_module("pssc_rt")
-            mod = importlib.import_module("wb_dma")
-        finally:
-            sys.path.remove(str(outcome.out_dir))
+        mod = load_py_model(outcome.out_dir)
+        rt = load_py_runtime(model=mod)
         yield mod, rt
 
 

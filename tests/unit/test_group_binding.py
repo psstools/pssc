@@ -271,23 +271,15 @@ def test_the_emitters_agree_with_the_gate(tmp_path, target, ext, implicit,
 def test_the_python_driver_reads_the_parent_bound_address(tmp_path):
     """Driven, not grepped: the sub-component's register is read at the
     handle its PARENT gave it."""
-    import importlib
-    import sys
+    from pssc.testing import load_py_model, load_py_runtime
 
     src = tmp_path / "m.pss"
     src.write_text(REGS + PARENT_BINDS)
     out = tmp_path / "out"
     driver.compile([str(src)], target="op-model-py", output_dir=str(out),
                    progseq_root="top_c")
-    mod_name = next(p.stem for p in out.glob("*.py") if p.stem != "pssc_rt")
-    sys.path.insert(0, str(out))
-    try:
-        for n in (mod_name, "pssc_rt"):
-            sys.modules.pop(n, None)
-        rt = importlib.import_module("pssc_rt")
-        mod = importlib.import_module(mod_name)
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    rt = load_py_runtime(model=mod)
     bus = rt.MemoryBus()
     bus.write32(0x3000, 0xCAFE)
     top_cls = next(getattr(mod, n) for n in dir(mod)

@@ -25,11 +25,12 @@ false. Usable in-process (:func:`run`) or per the command-line contract::
 """
 
 import argparse
-import importlib
 import os
 import sys
 import traceback
 from typing import List, Sequence
+
+from pssc.testing import load_py_model, load_py_runtime
 
 try:
     from . import diagnostics
@@ -94,34 +95,27 @@ def _run(sources, root, lines, gen_dir, diags):
         return "compile_error", "crash in generation:\n" + traceback.format_exc(limit=6)
 
     # --- run --------------------------------------------------------------
-    modname = next((f[:-3] for f in sorted(os.listdir(gen_dir))
-                    if f.endswith(".py") and not f.startswith("pssc_rt")), None)
-    if modname is None:
-        return "compile_error", "generation produced no module"
-    entry = root.rsplit("::", 1)[-1]
-    sys.path.insert(0, gen_dir)
     try:
-        for name in (modname, "pssc_rt"):
-            sys.modules.pop(name, None)
-        rt = importlib.import_module("pssc_rt")
-        mod = importlib.import_module(modname)
-        cls = next((v for v in vars(mod).values()
-                    if isinstance(v, type) and getattr(v, "__module__", "") == modname
-                    and callable(getattr(v, entry, None))), None)
-        if cls is None:
-            return "compile_error", f"no generated class has the entry {entry}()"
+        mod = load_py_model(gen_dir)
+    except RuntimeError:
+        return "compile_error", "generation produced no module"
+    rt = load_py_runtime(model=mod)
+    entry = root.rsplit("::", 1)[-1]
+    cls = next((v for v in vars(mod).values()
+                if isinstance(v, type) and getattr(v, "__module__", "") == mod.__name__
+                and callable(getattr(v, entry, None))), None)
+    if cls is None:
+        return "compile_error", f"no generated class has the entry {entry}()"
 
-        class _Bus(rt.MemoryBus):
-            def message(self, text):
-                lines.append(text)
+    class _Bus(rt.MemoryBus):
+        def message(self, text):
+            lines.append(text)
 
-        try:
-            dut = cls(_Bus())
-            getattr(dut, entry)()
-        except Exception:
-            return "runtime_error", traceback.format_exc(limit=6)
-    finally:
-        sys.path.remove(gen_dir)
+    try:
+        dut = cls(_Bus())
+        getattr(dut, entry)()
+    except Exception:
+        return "runtime_error", traceback.format_exc(limit=6)
     return "ok", ""
 
 

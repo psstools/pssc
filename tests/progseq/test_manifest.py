@@ -9,15 +9,13 @@ Plan: P8.T2.
 """
 from __future__ import annotations
 
-import importlib
 import json
 import re
-import sys
 
 import pytest
 
 from pssc.targets import manifest as m
-from pssc.testing import compile_op_model
+from pssc.testing import compile_op_model, load_py_model, load_py_runtime
 
 from .op_model import op_model_sources as wb_dma_sources
 
@@ -238,14 +236,8 @@ def test_every_offset_matches_a_live_python_accessor(tmp_path):
     with compile_op_model("op-model-py", output_dir=str(tmp_path),
                           progseq_manifest=str(tmp_path / "m.json")) as o:
         doc = json.loads((tmp_path / "m.json").read_text())
-        sys.path.insert(0, str(o.out_dir))
-        try:
-            for name in ("dma_engine", "pssc_rt"):
-                sys.modules.pop(name, None)
-            rt = importlib.import_module("pssc_rt")
-            mod = importlib.import_module("dma_engine")
-        finally:
-            sys.path.remove(str(o.out_dir))
+        mod = load_py_model(o.out_dir, manifest=doc)
+        rt = load_py_runtime(model=mod)
 
         base = 0x8000
         dut = mod.DmaEngine(rt.MemoryBus(), base)

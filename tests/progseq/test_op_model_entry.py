@@ -11,15 +11,13 @@ Driven, not grepped: the generated module is imported and the entry called.
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
-import sys
 
 import pytest
 
 from pssc import driver
 from pssc.targets.export_action import ExportActionError, entry_point
-from pssc.testing import compile_op_model
+from pssc.testing import compile_op_model, load_py_model, load_py_runtime
 
 from . import trace_harness as th
 
@@ -66,14 +64,8 @@ component pss_top {
 
 
 def _load(outcome, module):
-    sys.path.insert(0, str(outcome.out_dir))
-    try:
-        for name in (module, "pssc_rt"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module(module),
-                importlib.import_module("pssc_rt"))
-    finally:
-        sys.path.remove(str(outcome.out_dir))
+    mod = load_py_model(outcome.out_dir)
+    return mod, load_py_runtime(model=mod)
 
 
 @pytest.fixture(scope="module")

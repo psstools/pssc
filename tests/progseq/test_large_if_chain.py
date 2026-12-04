@@ -152,24 +152,21 @@ def test_a_later_clause_awaits_only_when_reached(tmp_path):
     not in front of the chain."""
     import argparse
     import asyncio
-    import importlib
 
     from pssc import driver
+    from pssc.testing import load_py_model, load_py_runtime, py_source_texts
 
     src = tmp_path / "m.pss"
     src.write_text(th._PRELUDE + _HOISTED)
     out = tmp_path / "out"
     driver.compile([str(src)], target="op-model-py", opts=argparse.Namespace(
         progseq_root="pss_top", output_dir=str(out), py_await="async"))
-    assert "elif" in (out / "pss_top.py").read_text()   # the third clause
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top", "pssc_rt", "pssc_rt_async"):
-            sys.modules.pop(name, None)
-        mod = importlib.import_module("pss_top")
-        rt = importlib.import_module("pssc_rt_async")
-    finally:
-        sys.path.remove(str(out))
+    assert "elif" in "".join(py_source_texts(out).values())   # the third clause
+    mod = load_py_model(out)
+    rt = load_py_runtime(model=mod, which="async")
+    # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name, lazily;
+    # keep this output's own copy reachable under that name.
+    sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
     bus = rt.AsyncMemoryBus()
     dut = mod.PssTop(bus, 0x1000)
     bus.mem[0x1010] = 0

@@ -12,13 +12,12 @@ bind a register block to.
 from __future__ import annotations
 
 import argparse
-import importlib
-import sys
 
 import pytest
 
 from pssc import driver
 from pssc.driver import CompileError
+from pssc.testing import load_py_model, load_py_runtime, py_source_texts
 
 from .conftest import assert_refused_at
 
@@ -33,14 +32,8 @@ def _compile(tmp_path, pss, target="op-model-py", **kw):
 
 
 def _load(out_dir):
-    sys.path.insert(0, str(out_dir))
-    try:
-        for name in ("pss_top", "pssc_rt"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module("pss_top"),
-                importlib.import_module("pssc_rt"))
-    finally:
-        sys.path.remove(str(out_dir))
+    mod = load_py_model(out_dir)
+    return mod, load_py_runtime(model=mod)
 
 
 def _run(tmp_path, body, decls="", extra=""):
@@ -202,7 +195,7 @@ def test_returning_a_local_needs_no_copy(tmp_path):
 component pss_top {
   target function void g() { p_s r = make(3); }
 }""")
-    text = (out / "pss_top.py").read_text()
+    text = "".join(py_source_texts(out).values())
     assert "    return s\n" in text
     assert "r = make(self, 3)" in text
 
@@ -224,7 +217,7 @@ component pss_top {
     bus = rt.MemoryBus()
     mod.PssTop(bus).A()
     assert [t for k, _, _, t in bus.log if k == "message"] == ["5"]
-    assert (out / "pss_top.py").read_text().count("class p_s(") == 1
+    assert "".join(py_source_texts(out).values()).count("class p_s(") == 1
 
 
 # --- inheritance ---------------------------------------------------------------

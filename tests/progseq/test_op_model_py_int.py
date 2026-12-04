@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib
 import itertools
 import sys
 
@@ -19,6 +18,7 @@ import pytest
 from pssc import driver
 from pssc.driver import CompileError
 from pssc.targets.py import pss_int
+from pssc.testing import load_py_model, load_py_runtime, py_source_texts
 
 from .conftest import assert_refused_at
 
@@ -33,14 +33,14 @@ def _compile(tmp_path, pss, target="op-model-py", **kw):
 
 
 def _load(out_dir, rt="pssc_rt"):
-    sys.path.insert(0, str(out_dir))
-    try:
-        for name in ("pss_top", "pssc_rt", "pssc_rt_async"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module("pss_top"),
-                importlib.import_module(rt))
-    finally:
-        sys.path.remove(str(out_dir))
+    which = "async" if rt == "pssc_rt_async" else "sync"
+    mod = load_py_model(out_dir)
+    runtime = load_py_runtime(model=mod, which=which)
+    if which == "async":
+        # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name,
+        # lazily; keep this output's own copy reachable under that name.
+        sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
+    return mod, runtime
 
 
 def _run(tmp_path, body, extra="", top_extra=""):
@@ -59,7 +59,7 @@ component pss_top {{
 
 
 def _text(tmp_path, pss, **kw):
-    return (_compile(tmp_path, pss, **kw) / "pss_top.py").read_text()
+    return "".join(py_source_texts(_compile(tmp_path, pss, **kw)).values())
 
 
 # --- division (8.5.1) --------------------------------------------------------
@@ -315,7 +315,7 @@ component pss_top {
   solve function void initialize(addr_handle_t base) { regs.set_handle(base); }
   target function bit[8] g() { bit[8] seen = regs.R.read_val(); return seen; }
 }""", py_await="async")
-    text = (out / "pss_top.py").read_text()
+    text = "".join(py_source_texts(out).values())
     assert "seen = _v0 & 0xff" in text
     assert "await self.regs_R_read_val() &" not in text
     mod, rt = _load(out, "pssc_rt_async")

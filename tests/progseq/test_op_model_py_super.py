@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib
 import sys
 
 import pytest
 
 from pssc import driver
+from pssc.testing import load_py_model, load_py_runtime, py_source_texts
 
 _MODEL = """
 import std_pkg::*;
@@ -87,14 +87,17 @@ def _compile(tmp_path, text, actions, await_style="sync"):
     return out
 
 
+_WHICH = {"pssc_rt": "sync", "pssc_rt_async": "async"}
+
+
 def _load(out, *names):
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top",) + names:
-            sys.modules.pop(name, None)
-        return [importlib.import_module(n) for n in ("pss_top",) + names]
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    runtimes = [load_py_runtime(model=mod, which=_WHICH[n]) for n in names]
+    if "pssc_rt_async" in names:
+        # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name,
+        # lazily; keep this output's own copy reachable under that name.
+        sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
+    return [mod] + runtimes
 
 
 def _messages(bus):
@@ -130,7 +133,7 @@ def test_async(tmp_path):
 
 def test_only_reached_bases_are_rendered(tmp_path):
     out = _compile(tmp_path, _MODEL, ["pss_top::Ashadow", "pss_top::A3"])
-    text = (out / "pss_top.py").read_text()
+    text = "".join(py_source_texts(out).values())
     assert "_pss_super_Ashadow" not in text
     assert "def _pss_super_A3_1(self)" in text
     assert "def _pss_super_A3_2(self)" in text

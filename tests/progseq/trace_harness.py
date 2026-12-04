@@ -25,16 +25,15 @@ matrix keeps its run time flat as it grows (`tests/progseq/matrix/`).
 from __future__ import annotations
 
 import argparse
-import importlib
 import os
 import re
 import shutil
 import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, NamedTuple, Sequence, Tuple
 
 from pssc import driver
+from pssc.testing import load_py_model, load_py_runtime
 
 from .conftest import available_c_compilers, available_cpp_compilers
 
@@ -138,14 +137,8 @@ def available(target):
 
 def _run_py(tmp_path, pss, args=(), mem=None):
     out = compile_model(tmp_path, pss, "py")
-    sys.path.insert(0, str(out))
-    try:
-        for name in ("pss_top", "pssc_rt"):
-            sys.modules.pop(name, None)
-        mod = importlib.import_module("pss_top")
-        rt = importlib.import_module("pssc_rt")
-    finally:
-        sys.path.remove(str(out))
+    mod = load_py_model(out)
+    rt = load_py_runtime(model=mod)
     bus = rt.MemoryBus()
     for a, v in (mem or {}).items():
         bus.mem[a] = v

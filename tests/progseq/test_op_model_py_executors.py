@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib
 import sys
 
 import pytest
 
 from pssc import driver
 from pssc.driver import CompileError
+from pssc.testing import load_py_model, load_py_runtime, py_source_texts
 
 
 def _compile(tmp_path, pss, target="op-model-py", **kw):
@@ -35,14 +35,14 @@ def _compile(tmp_path, pss, target="op-model-py", **kw):
 
 
 def _load(out_dir, rt="pssc_rt"):
-    sys.path.insert(0, str(out_dir))
-    try:
-        for name in ("pss_top", rt):
-            sys.modules.pop(name, None)
-        return (importlib.import_module("pss_top"),
-                importlib.import_module(rt))
-    finally:
-        sys.path.remove(str(out_dir))
+    which = "async" if rt == "pssc_rt_async" else "sync"
+    mod = load_py_model(out_dir)
+    runtime = load_py_runtime(model=mod, which=which)
+    if which == "async":
+        # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name,
+        # lazily; keep this output's own copy reachable under that name.
+        sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
+    return mod, runtime
 
 
 def _log(bus):
@@ -470,7 +470,7 @@ package p { import target function void poke(); }
 component pss_top {
   target function void g() { p::poke(); }
 }""")
-    assert "self._imports.poke()" in (out / "pss_top.py").read_text()
+    assert "self._imports.poke()" in "".join(py_source_texts(out).values())
 
 
 # --- the async form ------------------------------------------------------------

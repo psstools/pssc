@@ -14,15 +14,13 @@ Three claims:
 """
 from __future__ import annotations
 
-import importlib
 import itertools
-import sys
 
 import pytest
 
 from pssc.driver import CompileError
 from pssc.targets.py import pss_format as pf
-from pssc.testing import compile_op_model
+from pssc.testing import compile_op_model, load_py_model, load_py_runtime
 
 from .conftest import assert_refused_at
 
@@ -117,14 +115,8 @@ component pss_top {
 
 
 def _load(outcome, module):
-    sys.path.insert(0, str(outcome.out_dir))
-    try:
-        for name in (module, "pssc_rt"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module(module),
-                importlib.import_module("pssc_rt"))
-    finally:
-        sys.path.remove(str(outcome.out_dir))
+    mod = load_py_model(outcome.out_dir)
+    return mod, load_py_runtime(model=mod)
 
 
 def _compile(tmp_path, pss, root="pss_top"):

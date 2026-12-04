@@ -22,7 +22,7 @@ handles push and release mechanics.
 | Phase | Content | State |
 |-------|---------|-------|
 | 0 | Rulings R-PY1..R-PY8 (§2) | **assumed as recommended** (handed off 2026-12-04 without explicit rulings). Version 0.5.0 assumed |
-| 1 | Groundwork: golden version normalisation, manifest paths, the public loader, section keys | **in progress**: 1.1, 1.2 done; 1.3 loader added, test ports pending; 1.4, 1.5 not started |
+| 1 | Groundwork: golden version normalisation, manifest paths, the public loader, section keys | **in progress**: 1.1, 1.2, 1.3 done; 1.4, 1.5 not started |
 | 2 | PY2a: the runtime becomes a package source (`share/py/_rt/`), helpers single-sourced; legacy output byte-identical | not started |
 | 3 | PY1 + PY2b: package layout, `_rt` installed, `--py-layout`, module hook, stale-file removal | not started |
 | 4 | PY3: `reg_layout.group_layout` / `reachable_group_types` | not started |
@@ -158,8 +158,17 @@ Tests: all suites green. Goldens differ from HEAD only by 1.1's banner line.
   files present (so `load_py_runtime(model=m)` works even when the module
   does not import it), and restores `sys.modules["pssc_rt*"]` and
   `sys.path`. `testing/gen_py._load` uses it. Unit test:
-  `tests/unit/test_py_model_loader.py`. Still to port: the test files listed
-  in 1.3.
+  `tests/unit/test_py_model_loader.py`.
+- 1.3 ports: the compliance adapter, `trace_harness._run_py`, 15 progseq
+  `test_op_model_py*`/entry/forward/if-chain/manifest/param-shadow files and
+  3 unit files (`test_group_binding`, `test_pssunit_optrace`,
+  `test_pssunit_vm`) load through `load_py_model`/`load_py_runtime`; text greps
+  use `py_source_texts`. No port needed: the SV tests (`test_sv_*`,
+  `test_wb_dma_hooks`; `import ..._pkg::*` is SystemVerilog), `dvflow`
+  (names `pss_top` only as a root), `test_numbered_reg_members` (goes through
+  `trace_harness`). progseq: the same 11 baseline failures;
+  `tests/compliance -k op_model_py`: 89 pass, 1 fails without `z3` installed
+  (`proc.repeat.index.001`, environment, also before the port).
 
 ### Phase 2: PY2a, the runtime as a package source (no output change)
 

@@ -13,13 +13,13 @@ import argparse
 import shutil
 import subprocess
 import asyncio
-import importlib
 import sys
 
 import pytest
 
 from pssc import driver
 from pssc.driver import CompileError
+from pssc.testing import load_py_model, load_py_runtime, py_source_texts
 
 
 def _src(tmp_path, pss):
@@ -36,14 +36,14 @@ def _compile(tmp_path, pss, target="op-model-py", **kw):
 
 
 def _load(out_dir, rt="pssc_rt"):
-    sys.path.insert(0, str(out_dir))
-    try:
-        for name in ("pss_top", "pssc_rt", "pssc_rt_async"):
-            sys.modules.pop(name, None)
-        return (importlib.import_module("pss_top"),
-                importlib.import_module(rt))
-    finally:
-        sys.path.remove(str(out_dir))
+    which = "async" if rt == "pssc_rt_async" else "sync"
+    mod = load_py_model(out_dir)
+    runtime = load_py_runtime(model=mod, which=which)
+    if which == "async":
+        # AsyncMemoryBus.__init__ imports `pssc_rt` by its absolute name,
+        # lazily; keep this output's own copy reachable under that name.
+        sys.modules["pssc_rt"] = load_py_runtime(model=mod, which="sync")
+    return mod, runtime
 
 
 def _messages(bus):
@@ -99,7 +99,7 @@ def test_parents_go_down_first_and_up_last(tmp_path):
 
 
 def test_a_subtree_with_no_init_blocks_gets_no_pass(tmp_path):
-    text = (_compile(tmp_path, _ORDER) / "pss_top.py").read_text()
+    text = "".join(py_source_texts(_compile(tmp_path, _ORDER)).values())
     quiet = text[text.index("class Quiet"):]
     quiet = quiet[:quiet.index("\nclass ")]
     assert "_pss_init" not in quiet
@@ -107,9 +107,9 @@ def test_a_subtree_with_no_init_blocks_gets_no_pass(tmp_path):
 
 
 def test_a_model_without_init_blocks_is_unchanged(tmp_path):
-    text = (_compile(tmp_path, """
+    out = _compile(tmp_path, """
 component pss_top { int a = 1; target function void g() { } }""")
-            / "pss_top.py").read_text()
+    text = "".join(py_source_texts(out).values())
     assert "_pss_init" not in text
 
 
@@ -218,7 +218,7 @@ component pss_top {
   exec init_down { v = 3; }
   target function int g() { return v + 1; }
 }""", py_await="async")
-    text = (out / "pss_top.py").read_text()
+    text = "".join(py_source_texts(out).values())
     assert "    def _pss_init(self):" in text
     mod, rt = _load(out, "pssc_rt_async")
     dut = mod.PssTop(rt.AsyncMemoryBus())
