@@ -247,15 +247,30 @@ def generated_sections(target: str, *, sources: Optional[Sequence[str]] = None,
 
 
 def _file_texts(target: str, **kw: Any) -> Dict[str, str]:
-    """Fallback attribution for a target with no section map: whole files."""
+    """Fallback attribution for a target with no section map: whole files,
+    keyed by path relative to the output folder (`"pkg/_rt/__init__.py"`), so
+    two files of one name in different folders stay apart."""
     with compile_op_model(target, **kw) as out:
-        return {p.name: p.read_text() for p in out.outputs if p.is_file()}
+        texts = {}
+        for p in out.outputs:
+            if p.is_file():
+                try:
+                    key = p.resolve().relative_to(out.out_dir.resolve()).as_posix()
+                except ValueError:
+                    key = p.name
+                texts[key] = p.read_text()
+        return texts
 
 
 def diff_from_baseline(target: str, baseline: str, **kw: Any) -> Dict[str, str]:
     """``{key: "added"|"removed"|"changed"}`` for every way ``target``'s output
     differs from ``baseline``'s, keyed by section (or by file, when the targets
     publish no sections)."""
+    return _compare(target, baseline, **kw)[0]
+
+
+def _compare(target: str, baseline: str, **kw: Any):
+    """The difference map, and every key either target produced."""
     mine = generated_sections(target, **kw)
     theirs = generated_sections(baseline, **kw)
     if bool(mine) != bool(theirs):
@@ -276,12 +291,36 @@ def diff_from_baseline(target: str, baseline: str, **kw: Any) -> Dict[str, str]:
             out[key] = "removed"
         elif mine[key] != theirs[key]:
             out[key] = "changed"
-    return out
+    return out, set(mine) | set(theirs)
 
 
 def _section_name(key: str) -> str:
-    """`"wb_dma.h:impl"` -> `"impl"`. A key with no colon is its own name."""
-    return key.split(":", 1)[1] if ":" in key else key
+    """`"wb_dma.h:impl"` -> `"impl"`. A key with no colon is a whole file, and
+    its bare name is its basename (`"pkg/regs.py"` -> `"regs.py"`)."""
+    return key.split(":", 1)[1] if ":" in key else key.rsplit("/", 1)[-1]
+
+
+def _names(key: str, declared: str) -> bool:
+    """Does ``declared`` (a full key, or a bare section or file name) name
+    ``key``? A bare section name names that section in every file, as it
+    always has."""
+    return key == declared or (":" not in declared
+                               and _section_name(key) == declared)
+
+
+def _refuse_ambiguous(declared: Sequence[str], keys) -> None:
+    """In output with folders (a Python package), a bare name that matches
+    more than one key could mean any of them (`imports` is in every module):
+    refuse it, naming the full keys to use instead. Flat output (C, SV) keeps
+    the old meaning, where `"impl"` names the section in every file."""
+    for d in declared:
+        if ":" in d or d in keys:
+            continue
+        hits = sorted(k for k in keys if _names(k, d))
+        if len(hits) > 1 and any("/" in k.split(":", 1)[0] for k in hits):
+            raise ValueError(
+                f"expect_changed name '{d}' is ambiguous: it matches "
+                f"{', '.join(hits)}. Use the full key instead")
 
 
 def assert_differs_from_baseline(target: str, baseline: str, *,
@@ -291,7 +330,10 @@ def assert_differs_from_baseline(target: str, baseline: str, *,
 
     ``expect_changed`` names SECTIONS (`"impl"`, `"acme_compliance"`,
     `"extra_files"`), not files: an extension declares what it set out to
-    change, and everything else is asserted to be untouched.
+    change, and everything else is asserted to be untouched. A target with no
+    section map is compared file by file, keyed by path in the output folder.
+    In output with folders a bare name must match one key; a full key
+    (`"pkg/regs.py"`, `"pkg/api.py:imports"`, `"wb_dma.h:impl"`) always works.
 
     Fails in BOTH directions, which is the point:
 
@@ -306,11 +348,13 @@ def assert_differs_from_baseline(target: str, baseline: str, *,
 
     Returns the difference map, so a caller can assert further.
     """
-    diffs = diff_from_baseline(target, baseline, **kw)
+    diffs, keys = _compare(target, baseline, **kw)
     declared = set(expect_changed)
+    _refuse_ambiguous(sorted(declared), keys)
     changed = {_section_name(k) for k in diffs}
 
-    undeclared = sorted(k for k in diffs if _section_name(k) not in declared)
+    undeclared = sorted(k for k in diffs
+                        if not any(_names(k, d) for d in declared))
     assert not undeclared, (
         f"'{target}' differs from '{baseline}' in {len(undeclared)} place(s) "
         f"it did not declare:\n"
@@ -319,7 +363,7 @@ def assert_differs_from_baseline(target: str, baseline: str, *,
         f"is a mistake, or add the section to expect_changed.\n"
         + _diff_text(target, baseline, undeclared[0], **kw))
 
-    missing = sorted(declared - changed)
+    missing = sorted(d for d in declared if not any(_names(k, d) for k in diffs))
     assert not missing, (
         f"'{target}' declares it changes {missing}, and those sections are "
         f"IDENTICAL to '{baseline}'. Either the override stopped taking effect "

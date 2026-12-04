@@ -22,7 +22,7 @@ handles push and release mechanics.
 | Phase | Content | State |
 |-------|---------|-------|
 | 0 | Rulings R-PY1..R-PY8 (§2) | **assumed as recommended** (handed off 2026-12-04 without explicit rulings). Version 0.5.0 assumed |
-| 1 | Groundwork: golden version normalisation, manifest paths, the public loader, section keys | **in progress**: 1.1, 1.2, 1.3 done; 1.4, 1.5 not started |
+| 1 | Groundwork: golden version normalisation, manifest paths, the public loader, section keys | **done**: 1.1–1.5. progseq 3706 pass, only the 11 baseline failures; unit: only the baseline failures (below) |
 | 2 | PY2a: the runtime becomes a package source (`share/py/_rt/`), helpers single-sourced; legacy output byte-identical | not started |
 | 3 | PY1 + PY2b: package layout, `_rt` installed, `--py-layout`, module hook, stale-file removal | not started |
 | 4 | PY3: `reg_layout.group_layout` / `reachable_group_types` | not started |
@@ -169,6 +169,18 @@ Tests: all suites green. Goldens differ from HEAD only by 1.1's banner line.
   `trace_harness`). progseq: the same 11 baseline failures;
   `tests/compliance -k op_model_py`: 89 pass, 1 fails without `z3` installed
   (`proc.repeat.index.001`, environment, also before the port).
+- 1.4: `_file_texts` keys whole files by path in the output folder. A bare
+  `expect_changed` name keeps its old meaning in flat output: `"impl"` names
+  that section in every file. C relies on this (`banner`, `includes`, `impl`
+  are in both `.h` and `.c`). Once a matching key is inside a folder (package
+  output), a bare name that matches more than one key raises `ValueError`
+  naming the full keys. Unit test: `tests/unit/test_section_keys.py`.
+- 1.5: `tests/progseq/data/py_two_groups.pss`, run by
+  `tests/progseq/test_py_two_groups.py` (today's single-module output).
+- 1.6: also baseline in `tests/unit`, not this work's:
+  `test_style_discovery.py` x5 fail when run after the first half of the unit
+  files and pass alone (order-dependent; same at `1c46eff`).
+  `test_doc_references` needed this plan on its allow-list of live notes.
 
 ### Phase 2: PY2a, the runtime as a package source (no output change)
 

@@ -1,0 +1,43 @@
+// A small model for the Python target: two register groups of one register
+// each, a constructor that takes one handle per group, and two exported
+// functions, one of which calls a helper. Generic names only; the layout
+// tests for the package and register-object output read this.
+import std_pkg::*;
+import addr_reg_pkg::*;
+
+pure component ctrl_regs_c : reg_group_c {
+    reg_c<bit[32], READWRITE, 32> CTRL;
+    function bit[64] get_offset_of_instance(string name) {
+        match (name) { ["CTRL"]: return 0x0; default: return -1; }
+    }
+}
+
+pure component stat_regs_c : reg_group_c {
+    reg_c<bit[32], READWRITE, 32> STAT;
+    function bit[64] get_offset_of_instance(string name) {
+        match (name) { ["STAT"]: return 0x4; default: return -1; }
+    }
+}
+
+component pss_top {
+    ctrl_regs_c ctrl;
+    stat_regs_c stat;
+
+    solve function void initialize(addr_handle_t ctrl_h, addr_handle_t stat_h) {
+        ctrl.set_handle(ctrl_h);
+        stat.set_handle(stat_h);
+    }
+
+    function void put_stat(bit[32] v) {
+        stat.STAT.write_val(v);
+    }
+
+    target function void start(bit[32] v) {
+        ctrl.CTRL.write_val(v);
+        put_stat(v + 1);
+    }
+
+    target function bit[32] status() {
+        return stat.STAT.read_val();
+    }
+}
