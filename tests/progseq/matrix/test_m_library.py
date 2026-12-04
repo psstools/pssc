@@ -8,8 +8,6 @@ from __future__ import annotations
 from ._matrix import ALL, Case, define_tests, ERROR, FATAL, on, ONE, Refused
 from ._matrix import pyvm_xfail, BC_REG_ARRAY
 
-M1 = ("M1: %p of a chandle is refused, 'this model has no ... chandle "
-      "values', though it has one")
 W52 = "W52: nullhandle is not lowered: an undefined name"
 E36 = ("E36: a mem_access_desc_s argument with no executor: c an unlocated "
        "arity error, cpp/sv 'unsupported expr ExprList' on {}")
@@ -252,8 +250,9 @@ component pss_top {
     # from a function `run` calls (21.13.9.5, IP-53): the 64-bit write
     # becomes two 32-bit ones, low word first; a register access the
     # executor does not override reaches the platform. Only op-model-py
-    # delegates to an executor; C and C++ do not lower init blocks yet, and
-    # SV refuses `set_executor`.
+    # delegates to an executor; C refuses `set_executor` (it has no
+    # executors; pyvm, gated by C, with it), C++ does not lower init blocks
+    # yet, and SV refuses `set_executor`.
     "an executor's write64 in terms of write32": Case("""
 import executor_pkg::*;
 component tap_c : executor_c<> {
@@ -281,7 +280,7 @@ component pss_top {
   }
 }""", ["write 32 0x1008 0x55667788", "write 32 0x100c 0x11223344",
        "write 32 0x1004 0x1"],
-        refused={"c": Refused([r"`exec init_down` is not lowered"]),
+        refused={"c": Refused([r"'set_executor' .* the C op-model has no executors"]),
                  "cpp": Refused([r"`exec init_down` is not lowered"]),
                  "sv": Refused([r"set_executor"])},
         covers=("LIB-MEM", "LIB-EXEC", "FN-VIRT", "IP-53", "EXEC-KIND.13",
@@ -296,11 +295,15 @@ component pss_top {""" + ONE + """
     if (executor() != null) { a.STS.write_val(1); } else { a.STS.write_val(2); }
   }
 }""", ["write 32 0x1004 0x2"],
+        xfail={"pyvm": "pyvm/native: bc infers a default executor for a model "
+                       "with none, so executor() is null only in solve-time code "
+                       "(owner ruling 2026-11-26; be-bc host-abi.md), not as "
+                       "21.7.2.5 has it"},
         covers=("LIB-EXEC.1", "LIB-EXEC.2")),
 
     # ... and the executor `set_executor` assigned once there is one. Only
-    # op-model-py tracks executors; C and C++ do not lower init blocks yet,
-    # and SV refuses `set_executor`.
+    # op-model-py tracks executors; C (and pyvm, gated by C) and SV refuse
+    # `set_executor`, and C++ does not lower init blocks yet.
     "executor() with set_executor": Case("""
 import executor_pkg::*;
 component tap_c : executor_c<> { }
@@ -311,7 +314,7 @@ component pss_top {""" + ONE + """
     if (executor() != null) { a.STS.write_val(1); } else { a.STS.write_val(2); }
   }
 }""", ["write 32 0x1004 0x1"],
-        refused={"c": Refused([r"`exec init_down` is not lowered"]),
+        refused={"c": Refused([r"'set_executor' .* the C op-model has no executors"]),
                  "cpp": Refused([r"`exec init_down` is not lowered"]),
                  "sv": Refused([r"set_executor"])},
         covers=("LIB-EXEC.1", "LIB-EXEC.2", "LIB-EXEC.3")),
@@ -344,13 +347,12 @@ component pss_top {""" + ONE + """
         covers=("DT-CHND.6", "DT-CHND.1", "EX-EQ.8")),
 
     # `%p` prints a chandle in hexadecimal with a leading 0x (21.1.1); a
-    # default chandle is 0 (7.7). Every target refuses it, saying the model
-    # has no chandle values.
+    # default chandle is 0 (7.7).
     "message: %p of a chandle": Case("""
 component pss_top {""" + ONE + """
   chandle c;
   target function void run() { message(LOW, "p=%p", c); }
-}""", ["p=0x0"], xfail=on(ALL, M1),
+}""", ["p=0x0"],
         covers=("DT-CHND.5",)),
 
     # `nullhandle` is address 0 (21.13.3.2), whatever the mapping.
@@ -474,10 +476,6 @@ component pss_top {
         xfail=on(("c", "cpp", "sv"), E36), covers=("LIB-MEM.6",)),
 }
 
-pyvm_xfail(CASES, 'pyvm: addr_value of a chained handle offset is wrong (0x1014, want 0x100c)',
-           'addr_value of a chain of handles')
-pyvm_xfail(CASES, 'pyvm: memory primitives of some width give a wrong trace (undiagnosed)',
-           'memory primitives of every width')
 pyvm_xfail(CASES, 'pyvm: bc does not know `print` (solve function) in a constructor',
            'print in a constructor')
 pyvm_xfail(CASES, BC_REG_ARRAY,

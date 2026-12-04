@@ -5,7 +5,7 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import Case, define_tests, on, ONE, Refused
-from ._matrix import pyvm_xfail, BC_CALL_TARGET
+from ._matrix import pyvm_xfail
 
 E19 = ("E19: only depth-1 channels are implemented, and a deeper one is "
        "refused with an internal error (ValueError), not a located refusal")
@@ -175,8 +175,5 @@ component pss_top {""" + ONE + """
 pyvm_xfail(CASES, None,
            'a channel of depth 3',
            'try_get into a struct field and an array element')
-pyvm_xfail(CASES, BC_CALL_TARGET,
-           'an array of channels',
-           'channels of a struct, an enum and a bool')
 
 test_construct = define_tests(CASES)

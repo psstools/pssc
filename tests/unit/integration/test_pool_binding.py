@@ -299,22 +299,93 @@ component pss_top {
     assert got == ["q@", "p@", "p@", "q@"]
 
 
-def test_an_open_range_in_a_bind_is_a_located_error():
-    fd, fname = tempfile.mkstemp(suffix=".pss")
-    try:
-        os.write(fd, b"""
+def test_an_open_range_runs_to_the_top_element():
+    """LRM Ex 114 (3.0; Ex 131 in 3.1): `mem.*` all elements, `mem[0..2].*`
+    a closed range, `mem[1..].*` up to the top element, `mem[2,3].*` a list."""
+    ctx, t = _table("""
+buffer b1 { rand bit[4] v; }
+buffer b2 { rand bit[4] v; }
+buffer b3 { rand bit[4] v; }
+buffer b4 { rand bit[4] v; }
+component mem_c {
+    action A { output b1 o1; output b2 o2; output b3 o3; output b4 o4; }
+}
+component pss_top {
+    mem_c mem[4];
+    pool b1 mbuf_p;
+    pool b2 mbufA_p;
+    pool b3 mbufB_p;
+    pool b4 mbufC_p;
+    bind mbuf_p  mem.*;
+    bind mbufA_p mem[0..2].*;
+    bind mbufB_p mem[1..].*;
+    bind mbufC_p mem[2,3].*;
+    action T { activity { do mem_c::A; } }
+}""")
+    got = {f: [_pool(ctx, t, "mem[%d]" % k, "mem_c::A", f) for k in range(4)]
+           for f in ("o1", "o2", "o3", "o4")}
+    assert got == {
+        "o1": ["mbuf_p@"] * 4,
+        "o2": ["mbufA_p@"] * 3 + [None],
+        "o3": [None, "mbufB_p@", "mbufB_p@", "mbufB_p@"],
+        "o4": [None, None, "mbufC_p@", "mbufC_p@"],
+    }
+
+
+def test_an_open_range_of_explicit_binds():
+    """`bind p {arr[2..].A.i}` binds A.i in arr[2] and arr[3] only."""
+    ctx, t = _table("""
 buffer d_b { rand bit[4] v; }
-component sub_c { action A { output d_b o; } }
+component sub_c { action A { input d_b i; } }
 component pss_top {
     sub_c arr[4];
     pool d_b p;
-    bind p {arr[2..].*};
+    bind p {arr[2..].A.i};
     action T { activity { do sub_c::A; } }
 }""")
+    got = [_pool(ctx, t, "arr[%d]" % k, "sub_c::A", "i") for k in range(4)]
+    assert got == [None, None, "p@", "p@"]
+
+
+_EX116 = """
+state power_state_s { rand bit[4] v; }
+component graphics_c {
+    pool power_state_s power_state_var;
+    bind power_state_var *;
+}
+component pss_top {
+    graphics_c gfx[2];
+    action observe_same_power_state_a { input power_state_s gfx_state[2]; }
+    bind gfx[0].power_state_var observe_same_power_state_a.gfx_state[0];
+    bind gfx[1].power_state_var observe_same_power_state_a.gfx_state[1];
+}
+"""
+
+
+def test_each_element_of_a_reference_array_binds_its_own_pool():
+    """LRM Ex 116 (POOL.9): ``bind gfx[k].power_state_var a.gfx_state[k]``
+    gives element k the pool of ``gfx[k]``; the whole array has none."""
+    ctx, table = _table(_EX116)
+    a = "pss_top::observe_same_power_state_a"
+    f = next(f for f in ctx.type_map[a].fields if f.name == "gfx_state")
+    root = next(i for i, (_, p, _) in table.insts.items() if p == "")
+    names = ["%s@%s" % (p.name, table.insts[p.inst][1])
+             for p in (table.pool_of(root, a, f, elem=k) for k in (0, 1))]
+    assert names == ["power_state_var@gfx[0]", "power_state_var@gfx[1]"]
+    assert table.pool_of(root, a, f) is None
+    assert table.elem_bound(root, a, f)
+
+
+def test_an_open_range_over_a_reference_array_is_refused():
+    src = _EX116.replace("gfx_state[1];", "gfx_state[1..];")
+    fd, fname = tempfile.mkstemp(suffix=".pss")
+    try:
+        os.write(fd, src.encode())
         os.close(fd)
         parser = pssc.Parser()
         parser.parse([fname])
         ctx = AstToIrTranslator().translate(parser.link(), files=parser.file_map)
     finally:
         os.unlink(fname)
-    assert any(":7:" in e and "constant and closed" in e for e in ctx.errors), ctx.errors
+    assert any("bind of a range of reference fields" in e and ":11:" in e
+               for e in ctx.errors), ctx.errors

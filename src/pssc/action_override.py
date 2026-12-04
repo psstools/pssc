@@ -15,9 +15,9 @@ base first) are applied to the action itself, in place. Downstream sees
 plain types.
 
 A struct attribute field (`type S with S2;`, `instance a1.s with S2;`) is
-retyped the same way in the action's field list; the struct types are
-shared, never copied, so an override that would reach a struct field inside
-another struct is refused ("not supported yet").
+retyped the same way in the action's field list. An override that reaches
+a struct field inside another struct W gives W a copy, `<W>__ovr<N>`, with
+the field retyped, as for actions.
 
 `override { instance a1.x with B; }` in T replaces the type of the named
 field `x` of T's field `a1` only (a `do` traversal has no instance path).
@@ -151,26 +151,6 @@ class _Specializer:
                 f"{where}'{with_q}' does not inherit from '{q}', the type of "
                 f"'{target}': an override's type must be a subtype of the type "
                 f"it replaces (LRM 20.5)")
-            return
-        # A struct's own fields are laid out by declared type: an override
-        # cannot reach into one.
-        for sq in (q, with_q):
-            for f in self._struct_fields(self.struct(sq)):
-                if self.struct(getattr(f, "type_qname", None)) is not None:
-                    self.ctx.add_error(
-                        f"{where}an override of '{target}', a struct with "
-                        f"struct attribute fields, is not supported yet")
-                    return
-        if target == q:
-            for dt in {id(d): d for d in self.ctx.type_map.values()}.values():
-                if self.struct(getattr(dt, "name", None)) is not dt:
-                    continue
-                if any(self.struct(getattr(f, "type_qname", None))
-                       is self.struct(q) for f in self._struct_fields(dt)):
-                    self.ctx.add_error(
-                        f"{where}an override of '{target}', the type of a field "
-                        f"of struct '{dt.name}', is not supported yet")
-                    return
 
     def _struct_fields(self, dt):
         out, seen = [], set()
@@ -181,9 +161,44 @@ class _Specializer:
             dt = self.struct(_super_qname(dt))
         return out
 
+    def build_struct(self, q: str, env: Env) -> str:
+        """The name of struct *q* as used under *env*: *q* itself, or a copy
+        `<q>__ovr<N>` whose struct attribute fields (its bases' too) are
+        retyped (LRM 20.5: an override reaches down the containment tree)."""
+        key = (q, frozenset(env.items()))
+        done = self.memo.get(key)
+        if done is not None:
+            return done
+        self.memo[key] = q
+        dt = self.struct(q)
+        sup = getattr(dt, "super", None)
+        sq = getattr(sup, "ref_name", None)
+        new_sup = sup
+        if self.struct(sq) is not None:
+            nq = self.build_struct(sq, env)
+            if nq != sq:
+                new_sup = ir.DataTypeRef(ref_name=nq)
+        new_fields = [self._struct_field(f, env)
+                      if getattr(f, "kind", None) == ir.FieldKind.Field
+                      and self.struct(getattr(f, "type_qname", None)) is not None
+                      else f for f in dt.fields]
+        if new_sup is sup and all(a is b for a, b in zip(new_fields, dt.fields)):
+            return q
+        self.seq += 1
+        nq = f"{q}__ovr{self.seq}"
+        out = copy.copy(dt)
+        out.super, out.fields = new_sup, new_fields
+        out.name = f"{dt.name}__ovr{self.seq}"
+        self.ctx.type_map[nq] = out
+        if q in self.ctx.parent_comp_names:
+            self.ctx.parent_comp_names[nq] = self.ctx.parent_comp_names[q]
+        self.memo[key] = nq
+        return nq
+
     def _struct_field(self, f, eff):
         """Struct attribute field *f* under *eff*: retyped in place of the
-        action's field list (the struct types themselves are shared)."""
+        field list, to the with-type, or to a copy of it whose own struct
+        fields an override reaches (`build_struct`)."""
         tq, name = f.type_qname, getattr(f, "name", None)
         by_type = eff.get(tq)
         by_inst = eff.get(f"inst:{name}") if name is not None else None
@@ -191,6 +206,7 @@ class _Specializer:
             wq = by_inst[0]
         else:
             wq = by_type[0] if by_type is not None else tq
+        wq = self.build_struct(wq, self.down(eff, name))
         if wq == tq:
             return f
         wdt = self.struct(wq)
@@ -211,11 +227,17 @@ class _Specializer:
         names = target.split(".")
         for i, name in enumerate(names):
             f = self.field_of(q, name) if q in self.actions else None
-            if f is None and i == len(names) - 1 and q in self.actions:
-                sf = self.struct_field_of(q, name)
-                if sf is not None:
+            if f is None:
+                sf = (self.struct_field_of(q, name) if q in self.actions
+                      else next((x for x in self._struct_fields(self.struct(q))
+                                 if x.name == name and self.struct(
+                                     getattr(x, "type_qname", None))), None))
+                if sf is not None and i == len(names) - 1:
                     self._check_struct(where, with_q, sf.type_qname, target)
                     return
+                if sf is not None:
+                    q = sf.type_qname
+                    continue
             if f is None:
                 self.ctx.add_error(
                     f"{where}'{name}' in 'instance {target}' is not an action "
@@ -537,7 +559,8 @@ class _CompOverrides:
                     wq = by_inst[0]
                 else:
                     wq = by_type[0] if by_type is not None else tq
-                fields.append(f if wq == tq else self._retyped(f, wq))
+                fields.append(f if wq == tq
+                              else self._retyped(f, wq, self.ctx.type_map))
                 subs.append((wq, _Specializer.down(eff, name),
                              f"{via}.{name}" if via else name))
             types = [getattr(f, "type_qname", None) for f in fields]
@@ -554,15 +577,23 @@ class _CompOverrides:
                 self.visit(sq, senv, spath)
 
     @staticmethod
-    def _retyped(f, wq):
+    def _retyped(f, wq, types):
+        # A component field's datatype is the component type itself, which
+        # the op-model generators read: swap it too, or they build the base.
         nf = copy.copy(f)
         nf.type_qname = wq
         dt = f.datatype
         if isinstance(dt, ir.DataTypeRef):
             nf.datatype = ir.DataTypeRef(ref_name=wq)
+        elif isinstance(dt, ir.DataTypeComponent) and wq in types:
+            nf.datatype = types[wq]
         elif isinstance(getattr(dt, "element_type", None), ir.DataTypeRef):
             nf.datatype = copy.copy(dt)
             nf.datatype.element_type = ir.DataTypeRef(ref_name=wq)
+        elif isinstance(getattr(dt, "element_type", None),
+                        ir.DataTypeComponent) and wq in types:
+            nf.datatype = copy.copy(dt)
+            nf.datatype.element_type = types[wq]
         return nf
 
     def apply(self):
@@ -599,7 +630,11 @@ class _VirtualDispatch:
       per action, weighted by its number of instances, so each instance is
       equally likely; the branch's traversal names its action, which runs
       only in the instances that do not override it again (ir-core
-      ``CompLayouts.candidates(action=)``). A handle or a labeled ``do``
+      ``CompLayouts.candidates(action=)``). A traversal of a handle ``h``
+      with several becomes the same ``select``, each branch traversing a
+      hidden handle ``h__<action>`` of that type (4m1), so each traversal
+      lands anew. A reference to ``h`` outside its traversals (``h.n`` in a
+      constraint), a handle array, a labeled ``do`` or a ``comp ==`` steer
       with several is refused ("not supported yet").
 
     A traversal is resolved by its context, the component of the action
@@ -620,6 +655,11 @@ class _VirtualDispatch:
         for q in seen.values():
             self.actions[q] = ctx.type_map[q]
         self.reported: set = set()
+        # Hidden per-candidate handles a walk asked for: {name: (handle, E)}.
+        self.hidden: Dict[str, Tuple[str, str]] = {}
+        # id(handle field) -> (declared type, candidates) of a handle whose
+        # traversals dispatch.
+        self.dispatching: Dict[int, Tuple[str, Dict[str, int]]] = {}
 
     def any_override(self) -> bool:
         return any(getattr(dt, "is_override", False) for dt in self.actions.values())
@@ -658,9 +698,18 @@ class _VirtualDispatch:
         if groups is None:
             return f
         if len(groups) > 1:
+            if isinstance(f.datatype, (ir.DataTypeRef, ir.DataTypeClass)):
+                # Its traversals dispatch to hidden handles (_walk); the
+                # handle itself is never traversed, but must still name an
+                # action that runs somewhere.
+                nf = _CompOverrides._retyped(f, min(groups),
+                                             self.ctx.type_map)
+                self.dispatching[id(nf)] = (f.type_qname, groups)
+                return nf
             self._refuse(where, f"handle '{f.name}'", f.type_qname, groups)
             return f
-        return _CompOverrides._retyped(f, next(iter(groups)))
+        return _CompOverrides._retyped(f, next(iter(groups)),
+                                       self.ctx.type_map)
 
     def _walk(self, node, comp, where):
         """*node* with its traversals dispatched from *comp*: the same object
@@ -698,7 +747,8 @@ class _VirtualDispatch:
             node.type_qname = next(iter(groups))
             return node
         at = getattr(node, "metadata_where", "") or where
-        if isinstance(node, ir.ActivityTraversal):
+        if isinstance(node, ir.ActivityTraversal) and (
+                node.index is not None or node.comp_expr is not None):
             self._refuse(at, f"a traversal of handle '{node.handle}'",
                          node.type_qname, groups)
             return node
@@ -710,6 +760,9 @@ class _VirtualDispatch:
         for e, n in sorted(groups.items()):
             t = copy.copy(node)
             t.type_qname = e
+            if isinstance(node, ir.ActivityTraversal):
+                t.handle = f"{node.handle}__{e.replace('::', '__')}"
+                self.hidden[t.handle] = (node.handle, e)
             branches.append(ir.SelectBranch(
                 weight=ir.ExprConstant(value=n), body=[t]))
         sel = ir.ActivitySelect(branches=branches)
@@ -722,10 +775,64 @@ class _VirtualDispatch:
             return
         for q, dt in self.actions.items():
             comp = self.ctx.parent_comp_names.get(q)
+            dt.fields = [self._retyped_field(f, comp, "") for f in dt.fields]
+        # Then the activities: a derived action's walk needs its bases'
+        # handles retyped.
+        for q, dt in self.actions.items():
+            comp = self.ctx.parent_comp_names.get(q)
             where = ""
-            dt.fields = [self._retyped_field(f, comp, where) for f in dt.fields]
             if dt.activity_ir is not None:
+                self.hidden = {}
                 dt.activity_ir = self._walk(dt.activity_ir, comp, where)
+                self._add_hidden(dt)
+            self._check_refs(dt)
+
+    def _chain_fields(self, dt):
+        """*dt*'s fields and its bases' (a derived action inherits them)."""
+        out, seen = [], set()
+        while dt is not None and id(dt) not in seen:
+            seen.add(id(dt))
+            out.extend(dt.fields)
+            sup = getattr(dt, "super", None)
+            if isinstance(sup, ir.DataTypeRef):
+                sup = self.ctx.type_map.get(sup.ref_name)
+            dt = sup
+        return out
+
+    def _add_hidden(self, dt):
+        have = {f.name: f for f in self._chain_fields(dt)}
+        for name, (h, e) in sorted(self.hidden.items()):
+            if name in have or h not in have:
+                continue
+            nf = _CompOverrides._retyped(have[h], e, self.ctx.type_map)
+            nf.name = name
+            dt.fields.append(nf)
+
+    def _check_refs(self, dt):
+        """Refuse a reference to a dispatching handle outside its traversals:
+        its fields would need a type chosen at run time."""
+        multi = {f.name: self.dispatching[id(f)]
+                 for f in self._chain_fields(dt) if id(f) in self.dispatching}
+        if not multi:
+            return
+        seen, stack = set(), [getattr(dt, n.name) for n in dc.fields(dt)
+                                if n.name not in ("fields", "super")]
+        while stack:
+            v = stack.pop()
+            if id(v) in seen or v is None or isinstance(v, (str, int, float, bool)):
+                continue
+            seen.add(id(v))
+            if (isinstance(v, ir.ExprAttribute) and v.attr in multi
+                    and isinstance(v.value, ir.TypeExprRefSelf)):
+                self._refuse("", f"handle '{v.attr}', referenced outside its "
+                             f"traversals,", *multi[v.attr])
+                continue
+            if isinstance(v, (list, tuple)):
+                stack.extend(v)
+            elif isinstance(v, dict):
+                stack.extend(v.values())
+            elif dc.is_dataclass(v) and not isinstance(v, ir.DataType):
+                stack.extend(getattr(v, n.name) for n in dc.fields(v))
 
 
 def apply(ctx) -> None:

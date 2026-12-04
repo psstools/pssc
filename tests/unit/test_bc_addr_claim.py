@@ -723,6 +723,25 @@ def test_a_handle_from_a_transparent_claim_is_its_address(tmp_path, monkeypatch)
     assert r.status is Status.PASS, r.detail
 
 
+def test_sub_true_subtracts_the_offset(tmp_path, monkeypatch):
+    # 21.13.4.1-2: `sub = true` moves the handle down, as a literal and
+    # as a run-time value
+    text = HANDLE.replace('      write32(h, 0x1234);', '''\
+      bool down = (c.addr != 0);
+      addr_handle_t d = make_handle_from_claim(c, 8, true);
+      comp.rt.check_true(addr_value(d) == c.addr - 8, "claim sub");
+      comp.rt.check_true(addr_value(make_handle_from_claim(c, 8, down)) == c.addr - 8, "claim run-time sub");
+      comp.rt.check_true(addr_value(make_handle_from_claim(c, 8, !down)) == c.addr + 8, "claim run-time add");
+      comp.rt.check_true(addr_value(make_handle_from_handle(h, 4, true)) == c.addr + 4, "handle sub");
+      comp.rt.check_true(addr_value(make_handle_from_handle(h, 4, false)) == c.addr + 12, "handle add");
+      comp.rt.check_true(addr_value(make_handle_from_handle(h, 4, down)) == c.addr + 4, "handle run-time sub");
+      write32(h, 0x1234);''')
+    (tmp_path / "t.pss").write_text(text)
+    monkeypatch.chdir(tmp_path)
+    [r] = run(collect(["t.pss"]), seed=1, regressions=None)
+    assert r.status is Status.PASS, r.detail
+
+
 def test_a_handle_from_a_contiguous_claim_runs_as_a_test(tmp_path, monkeypatch):
     text = (HANDLE.replace("transparent_addr_space_c<>", "contiguous_addr_space_c<>")
             .replace("transparent_addr_region_s<> r;", "addr_region_s<> r;")

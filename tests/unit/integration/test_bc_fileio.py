@@ -105,6 +105,21 @@ def test_the_c_engine_refuses_file_read_as_the_heap(tmp_path, monkeypatch):
         _arity_calls("c", src, {})
 
 
+_FORMAT = ('int v = -5; string t = format("v=%d x=%x %s", v, 255, "ok"); '
+           'string u = std_pkg::format("[%s] %d", t, t.size()); print("%s|%s", t, u);')
+
+
+def test_format_returns_the_text_print_would_give():
+    # LIB-MSG.2 (21.1.2): format() is print() into a string, a heap string
+    lines, _ = _arity_calls("py", _post_solve(_FORMAT), {})
+    assert lines == ["v=-5 x=ff ok|[v=-5 x=ff ok] 12"]
+
+
+def test_the_c_engine_refuses_format_as_the_heap():
+    with pytest.raises(Exception, match="heap"):
+        _arity_calls("c", _post_solve('string t = format("v=%d", 5);'), {})
+
+
 _RAND = ('bit[32] a = urandom(); bit[32] b = urandom(); bit[32] r = urandom_range(1, 4); '
          'bit[32] s = std_pkg::urandom_range(9, 7); bit[32] w = urandom_range(0, 0xFFFFFFFF); '
          'print("%x %x %x %x %x", a, b, r, s, w);')

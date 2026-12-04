@@ -877,14 +877,78 @@ def test_ungated_recursion_says_there_is_no_gate():
 
 
 @_NEEDS_1A
-def test_legal_recursion_is_reported_as_unsupported_not_as_a_cycle():
+def test_legal_recursion_is_unrolled():
     """The third bucket: a non-random gate, which §13.1.2 d *permits*.
 
-    `if (d > 0)` reads only a parameter, so this is correct PSS -- Example140's
-    shape -- that this compiler cannot yet unroll. It must not be called circular:
-    of the three ways to reach the cycle check this is the only one where the
-    input is right, and telling that author their code refers to itself sends them
-    to rewrite working code.
+    `if (d > 0)` reads only a parameter, so each level's gate is a constant once
+    its argument is substituted: r(5) is `x != 5 && ... && x != 1`, and with
+    `x < 6` only 0 is left.
+    """
+    results = solve_many("""
+        component pss_top {
+            action A {
+                rand bit[8] x;
+                constraint x < 6;
+                constraint r(int d) { if (d > 0) { x != d; r(d - 1); } }
+                constraint c { r(5); }
+            }
+        }
+    """, seeds=range(8))
+    solves_in(results, "x", lo=0, hi=0)
+
+
+@_NEEDS_1A
+def test_unrolled_recursion_takes_the_else_arm_at_the_bottom():
+    """The arm the gate does not take is dropped at each level, so the last
+    level's `else` is what holds -- 40 levels down, past the nesting bound for
+    distinct constraints.
+    """
+    results = solve_many("""
+        component pss_top {
+            action A {
+                rand bit[8] x;
+                constraint r(int d) { if (d == 0) { x == 7; } else { r(d - 1); } }
+                constraint c { r(40); }
+            }
+        }
+    """, seeds=range(4))
+    solves_in(results, "x", lo=7, hi=7)
+
+
+@_NEEDS_1A
+def test_unrolled_recursion_under_an_implication():
+    results = solve_many("""
+        component pss_top {
+            action A {
+                rand bit[8] x;
+                constraint x < 6;
+                constraint r(int d) { (d > 0) -> { x != d; r(d - 1); } }
+                constraint c { r(5); }
+            }
+        }
+    """, seeds=range(8))
+    solves_in(results, "x", lo=0, hi=0)
+
+
+@_NEEDS_1A
+def test_unrolled_recursion_indexes_an_array_per_level():
+    results = solve_many("""
+        component pss_top {
+            action A {
+                rand bit[8] a[4];
+                constraint r(int i) { if (i < 4) { a[i] == i * 2; r(i + 1); } }
+                constraint c { r(0); }
+            }
+        }
+    """, seeds=range(4))
+    for fields in results:
+        assert [fields[f"a.{i}"] for i in range(4)] == [0, 2, 4, 6], fields
+
+
+@_NEEDS_1A
+def test_recursion_that_does_not_end_is_refused_at_the_bound():
+    """`r(d)` passes its own argument on, so the gate never turns false. Legal
+    in form, but unrolling it never ends: refused, and not called circular.
     """
     text = expect_error("""
         component pss_top {
@@ -894,10 +958,25 @@ def test_legal_recursion_is_reported_as_unsupported_not_as_a_cycle():
                 constraint c { r(10); }
             }
         }
-    """, r"non-random gate, which PSS 3\.1 §13\.1\.2 d permits but this compiler "
-        r"does not yet unroll")
+    """, r"generic constraint 'r' recursion does not end within 64 levels")
     assert "refers to itself" not in text, \
         f"legal recursion must not be described as a cycle: {text}"
+
+
+@_NEEDS_1A
+def test_a_random_argument_cannot_gate_recursion():
+    """The declaration's gate reads only `d`, but `r(y)` makes it random."""
+    expect_error("""
+        component pss_top {
+            action A {
+                rand bit[8] x;
+                rand bit[8] y;
+                constraint r(int d) { if (d > 0) { x < d; r(d - 1); } }
+                constraint c { r(y); }
+            }
+        }
+    """, r"generic constraint 'r' recurses under a gate that is not constant "
+        r"for the arguments given")
 
 
 @_NEEDS_1A

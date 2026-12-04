@@ -177,6 +177,7 @@ def lower(sources, root, diags):
         diags.extend(diagnostics.from_loc(e))
         return "compile_error", str(e), None
     except (LoweringError, UnsupportedConstructError) as e:
+        diags.extend(diagnostics.from_loc(e))
         return "unsupported", str(e), None
     except Exception:
         return "compile_error", "crash in lowering:\n" + traceback.format_exc(limit=6), None

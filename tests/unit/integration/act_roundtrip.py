@@ -14,7 +14,8 @@ import enum
 from zuspec.be.bc.format.writer import Section
 from zuspec.be.bc.model import ZbcModel
 
-_SKIP = {"loc", "doc", "doc_trailing", "constraint", "infer", "cause"}
+_SKIP = {"loc", "doc", "doc_trailing", "constraint", "infer", "cause",
+         "cov_pools"}  # 5b3: lowering only
 
 
 def plain(x):

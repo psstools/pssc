@@ -12,10 +12,7 @@ from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, Refused
 
-E42 = ("E42: a template string initializing a `static const` is refused "
-       "without a location")
-
-FLOAT_EXPR = (r"line \d+: this expression is floating point \(float32/float64\), "
+FLOAT_EXPR = (r"(?:line \d+|:\d+:\d+): this expression is floating point \(float32/float64\), "
               r"which is not supported")
 TQS = (r"a triple-quoted string with mustache expressions or control-flow "
        r"directives \(LRM 4.7.1\) is not supported yet")
@@ -95,7 +92,7 @@ component pss_top {""" + ONE + """
     "a reduction operator": Case("""
 component pss_top {""" + ONE + """
   target function void run() { bit[8] x = 3; a.STS.write_val(&x); }
-}""", Refused([r"line \d+: the bit-reduction operator '&' is not supported"]),
+}""", Refused([r"(?:line \d+|:\d+:\d+): the bit-reduction operator '&' is not supported"]),
         covers=("EX-RED", "EX-RED.1")),
 
     "a reference parameter": Case("""
@@ -107,18 +104,11 @@ component pss_top {""" + ONE + """
 }""", Refused([r"pss_top::g: parameter 'r': a reference \(`ref T`\)"]),
         covers=("DT-REF", "DT-REF.8", "FN-PARAM.10")),
 
-    "a typedef in a component": Case("""
-component pss_top {""" + ONE + """
-  typedef bit[8] byte_t;
-  target function void run() { byte_t x = 3; a.STS.write_val(x); }
-}""", Refused([r"line \d+: a typedef in component 'pss_top' is not supported"]),
-        covers=("DT-TYPEDEF", "DT-TYPEDEF.4")),
-
     "a target-template function": Case('''
 component pss_top {''' + ONE + '''
   target C function void tt(int x) = """ foo({{x}}); """;
   target function void run() { tt(1); a.STS.write_val(1); }
-}''', Refused([r"line \d+: a target-template function in component "
+}''', Refused([r"(?:line \d+|:\d+:\d+): a target-template function in component "
                r"'pss_top' is not supported"]), covers=("FN-TT", "FN-TT.1",
                                                         "FN-TT.2")),
 
@@ -351,7 +341,7 @@ component pss_top {""" + ONE + """
     "foreach over a value-list literal": Case("""
 component pss_top {""" + ONE + """
   target function void run() { foreach (e : {1, 2}) { a.STS.write_val(e); } }
-}""", Refused([r"line \d+: a 'ProceduralStmtForeach' statement could not "
+}""", Refused([r"(?:line \d+|:\d+:\d+): a 'ProceduralStmtForeach' statement could not "
                r"be translated"]),
         covers=("EX-LIT", "ST-FOREACH", "IP-94", "ST-FOREACH.10")),
 
@@ -404,7 +394,7 @@ component pss_top {""" + ONE + """
     if (&x == 1) { a.STS.write_val(9); }
     if ((|x == 1) && !(^x == 1)) { a.STS.write_val(8); }
   }
-}""", Refused([each(r"line \d+: the bit-reduction operator '[|^&]' is not "
+}""", Refused([each(r"(?:line \d+|:\d+:\d+): the bit-reduction operator '[|^&]' is not "
                     r"supported", 7)]),
         covers=("EX-RED.2", "EX-RED.3", "EX-RED.4", "EX-WIDTH.9")),
 
@@ -436,7 +426,7 @@ component pss_top {''' + ONE + '''
   static const int K = 3;
   static const string S = """c={{K}}""";
   target function void run() { message(LOW, "%s", S); a.STS.write_val(1); }
-}''', Refused([r"line \d+: " + TQS]), xfail=on(ALL, E42),
+}''', Refused([r"(?:line \d+|:\d+:\d+): " + TQS]),
         covers=("EX-TQS.5",)),
 
     # An instance target-template function, declared first (20.6, 20.6.1 b).
@@ -448,7 +438,7 @@ component pss_top {
   target C function void tp(int x) = """ foo({{x}}, {{this.k}}); """;
   solve function void initialize(addr_handle_t base) { a.set_handle(base); }
   target function void run() { tp(1); a.STS.write_val(1); }
-}''', Refused([r"line \d+: a target-template function in component "
+}''', Refused([r"(?:line \d+|:\d+:\d+): a target-template function in component "
                r"'pss_top' is not supported"]),
         covers=("FN-TT.3", "FN-TT.4")),
 
@@ -764,7 +754,7 @@ import class ext_ic : base_ic { int ext_function(int x); }
 component pss_top {""" + ONE + """
   ext_ic b;
   target function void run() { b.base_function(); a.STS.write_val(b.ext_function(1)); }
-}""", Refused([r"line \d+: .*import class"]),
+}""", Refused([r"(?:line \d+|:\d+:\d+): .*import class"]),
         covers=("FN-IMPORT.7",)),
 
     # pre_body (20.1.2) and run_start/run_end (20.1.5.1); ast2ir refuses an
@@ -778,10 +768,10 @@ component pss_top {""" + ONE + """
     exec body { }
   }
   target function void run() { a.STS.write_val(1); }
-}""", Refused([r"line \d+: 'exec pre_body' in action 'pss_top::X' is not "
+}""", Refused([r"(?:line \d+|:\d+:\d+): 'exec pre_body' in action 'pss_top::X' is not "
                r"supported yet",
-               r"line \d+: 'exec run_start' in action 'pss_top::X'",
-               r"line \d+: 'exec run_end' in action 'pss_top::X'"]),
+               r"(?:line \d+|:\d+:\d+): 'exec run_start' in action 'pss_top::X'",
+               r"(?:line \d+|:\d+:\d+): 'exec run_end' in action 'pss_top::X'"]),
         covers=("EXEC-KIND.3", "EXEC-KIND.5")),
 
     "run_start and run_end in a component": Case("""
@@ -796,6 +786,8 @@ component pss_top {""" + ONE + """
     # Target-template exec blocks (20.5): two declaration blocks under one
     # tag (20.5.4: concatenated within an instance), a header with a
     # directive, an exec file with a mustache in its name, an action body.
+    # The action's plain `exec body C = """..."""` is lowered (ast2ir
+    # `_body_exec_template`), so only the four component blocks are refused.
     "target-template exec blocks": Case('''
 struct t1_tag { }
 component pss_top {''' + ONE + '''
@@ -806,10 +798,8 @@ component pss_top {''' + ONE + '''
   exec file """out_{{v}}.c""" = """hello""";
   action X { exec body C = """foo();"""; }
   target function void run() { a.STS.write_val(1); }
-}''', Refused([each(r"line \d+: a target-template exec block in component "
-                    r"'pss_top' is not supported yet", 4),
-               r"line \d+: a target-template exec block in action "
-               r"'pss_top::X'"]),
+}''', Refused([each(r"(?:line \d+|:\d+:\d+): a target-template exec block in component "
+                    r"'pss_top' is not supported yet", 4)]),
         covers=("EXEC-TT.1", "EXEC-TT.2", "EXEC-TT.3", "EXEC-TT.4",
                 "EXEC-TT.5", "EXEC-TT.6", "EXEC-KIND.6")),
 

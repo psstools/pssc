@@ -109,6 +109,14 @@ def lower_format(name: str, fmt: str, vals, types, render, spell,
             out.append(_str_spec(flags, fwidth, prec))
             args.append(f'(({x}) ? "true" : "false")' if t.kind == "bool"
                         else spell.enum_field(x, t.items))
+        elif conv == "p":
+            # a chandle in hexadecimal with a leading 0x (21.1.1); the
+            # seam's integer formatter pads, so a padded `%p` is refused
+            if flags or fwidth is not None or prec is not None:
+                raise Refusal(f"{name}({fmt!r}): '{fmt[start:end]}' has no "
+                              f"C rendering yet (only an unpadded %p)", *vals)
+            out.append("0x%s")
+            args.append(spell.int_field(x, 64, "x", 0, None, None))
         elif conv in "efgEG":
             # printf reads a float field as PSS does; a float32 is promoted.
             out.append("%" + flags + (str(fwidth) if fwidth is not None else "")

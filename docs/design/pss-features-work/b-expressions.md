@@ -41,8 +41,8 @@ How to read the evidence here:
 | ID | Feature | LRM | bc | op-model | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | EX-CEXP.1 | Literals, `static const`s and template value parameters as constant expressions (widths, sizes) | 8.2 | yes | yes | `tests/progseq/matrix/test_m_ints.py::integer widths from constant expressions` (all six); `tests/progseq/matrix/test_m_ints.py::integer widths from template value parameters` (all six) |  |
-| EX-SEL.5 | Bit/part select of a named constant (`C[7:4]`) | 8.2, 8.6 | no | yes | `tests/progseq/matrix/test_m_ints.py::selects of a static constant`; `tests/progseq/matrix/test_m_ints.py::selects of a package static constant` | bc: strict pyvm xfail ("bc procedural code has no arrays") |
-| EX-CEXP.2 | A call of a `pure` function with constant arguments as a constant expression (`bit[k::sq(2)]`) | 8.2, 20.2.6 | no | no | `tests/progseq/matrix/test_m_ints.py::an integer width from a pure function call` | Strict xfail on all six (I18): the call does not fold |
+| EX-SEL.5 | Bit/part select of a named constant (`C[7:4]`) | 8.2, 8.6 | yes | yes | `tests/progseq/matrix/test_m_ints.py::selects of a static constant` (all six); `tests/progseq/matrix/test_m_ints.py::selects of a package static constant` (all six) | bc: lowered to shift and mask, read-modify-write for a target (P3 3a) |
+| EX-CEXP.2 | A call of a `pure` function with constant arguments as a constant expression (`bit[k::sq(2)]`) | 8.2, 20.2.6 | yes | yes | `tests/progseq/matrix/test_m_ints.py::an integer width from a pure function call`, `tests/unit/ir/test_ir_types.py::test_field_type`, `tests/unit/ir/test_ir_types.py::test_a_constant_from_a_pure_call` | Folded by ast2ir (`_eval_const_ir` with `_pure_call`) for a width, an array size, a `static const` and an enum value: the body runs over constants (locals, assignment, `if`, `while`, `return`, other pure calls). Package- and global-scope functions only; a component's pure function, a `foreach`/`repeat` body or a non-pure call does not fold (the width is refused, located). A call as an `array<T, N>` size argument fails earlier, in pssparser (PSS042) |
 | EX-CEXP.3 | Constant-expression checks: constant `/ 0`, constant negative shift amount | 8.2, 8.5.1, 8.5.7 | refused | refused | `tests/progseq/matrix/test_m_neg.py::a division by a constant zero`; `tests/progseq/matrix/test_m_neg.py::a shift by a constant negative amount`; `tests/progseq/test_op_model_py_int.py::test_a_constant_division_by_zero_is_a_build_error` | Front end, located |
 
 ## 8.3 Assignment operators
@@ -57,8 +57,8 @@ How to read the evidence here:
 | EX-ASSIGN.6 | Compound assignment is `a = a op b` at the LHS width (`bit[8] a=0xFF; a += 1` is 0) | 8.3 | yes | yes | `tests/progseq/matrix/test_m_ints.py::compound assignment wraps at the target's width` (all six); corpus `proc.rt.trunc.assign.001` |  |
 | EX-ASSIGN.7 | Assignment is not an expression (`a = b = c`, `if (a = b)`, `x = (y += 1)`) | 8.3 | refused | refused | `tests/progseq/matrix/test_m_neg.py::a chained assignment`; `tests/progseq/matrix/test_m_neg.py::an assignment as a condition`; `tests/progseq/matrix/test_m_neg.py::a compound assignment as an operand` |  |
 | EX-ASSIGN.8 | Aggregate assignment copies element by element (struct, array) | 8.3 | yes | yes | `tests/progseq/matrix/test_m_struct.py::a struct copy is a value` (all six); `tests/progseq/matrix/test_m_array.py::array copies and rows of a two-dimensional array` (all six); corpus `types.struct.copy.001` | Lists/maps/sets: bc `tests/unit/integration/test_bc_lists.py::test_collections_as_struct_fields`; op-model refuses them (ruling R4) |
-| EX-ASSIGN.11 | Struct assignment from a derived struct type (base elements only) | 8.3 | no | Py: yes; C, C++, SV: no | `tests/progseq/matrix/test_m_struct.py::a derived struct assigned to a base` | Strict xfails: W31 on C, C++, SV; pyvm "bc rejects a derived struct assigned to a base" |
-| EX-ASSIGN.9 | Lvalue forms: field path, array element, bit/part select | 20.7.3.1, 8.6 | partial | yes | `tests/progseq/matrix/test_m_ints.py::a part and a bit select assigned` (c, cpp, py, sv); `tests/unit/integration/test_bc_data_arrays.py::test_a_run_time_index_reads_and_writes` | bc: element and field yes; a bit/part select target is not lowered (strict pyvm xfail, see EX-SEL.4) |
+| EX-ASSIGN.11 | Struct assignment from a derived struct type (base elements only) | 8.3 | yes | Py: yes; C, C++, SV: no | `tests/progseq/matrix/test_m_struct.py::a derived struct assigned to a base` (py, pyvm, native); `tests/unit/integration/test_bc_struct_values.py::test_a_derived_struct_attribute_is_its_base` | Strict xfails: W31 on C, C++, SV |
+| EX-ASSIGN.9 | Lvalue forms: field path, array element, bit/part select | 20.7.3.1, 8.6 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a part and a bit select assigned` (all six); `tests/unit/integration/test_bc_data_arrays.py::test_a_run_time_index_reads_and_writes` | bc: element, field and bit/part select targets (P3 3a) |
 | EX-ASSIGN.10 | Reference assignment (`ref T` aliases; `null`) | 8.3 | yes | refused | `tests/unit/integration/test_bc_comp_ref.py::test_component_refs_run`; corpus `types.ref.fields.001` (bc PASS); `tests/progseq/matrix/test_m_refusals.py::reference locals, a reference result and a reference in ?:` | op-model refuses `ref T` (corpus op-model verdict FAIL with that refusal) |
 
 ## 8.4.2 Aggregate literals in expressions
@@ -71,7 +71,7 @@ How to read the evidence here:
 | EX-AGG.4 | Non-constant elements in a literal (Ex 35: loop index, function call) | 8.4.2 | yes | yes | `tests/progseq/matrix/test_m_functions.py::calls in aggregate literals and mutual recursion` (all six) |  |
 | EX-AGG.5 | Aggregate literal as a function argument | 8.4.2 | untested | Py: yes; C, C++, SV: refused | `tests/progseq/matrix/test_m_array.py::an array literal as an argument and as a result` | Matrix pyvm follows op-model-c's refusal ("an array parameter"), so bc is not exercised |
 | EX-AGG.6 | Literal positions: not on the left of `in` or `==` | 8.4.2, 8.5.3, 8.5.9 | refused | refused | `tests/progseq/matrix/test_m_neg.py::an aggregate literal on the left of in` | Front end; literal as an assignment target has no test |
-| EX-AGG.7 | Struct literal as an arm of `?:` | 8.4.2, 8.5.8 | no | no | `tests/progseq/matrix/test_m_struct.py::struct literals as the arms of a conditional` | Strict xfail on all six (E21): refused with a location by every target, but the case expects it to run |
+| EX-AGG.7 | Struct literal as an arm of `?:` | 8.4.2, 8.5.8 | yes | no | `tests/unit/integration/test_bc_struct_values.py::test_struct_literals_are_the_arms_of_a_conditional`; `tests/progseq/matrix/test_m_struct.py::struct literals as the arms of a conditional` | bc runs it (3d), also as a member of an enclosing literal. Matrix: strict xfail on all six (E21): the op-model targets refuse it with a location, and the matrix runs pyvm/native behind op-model-c's gate |
 
 ## 8.4.3 Type inference rules (contextual typing)
 
@@ -80,7 +80,7 @@ How to read the evidence here:
 | EX-CTX.1 | Unqualified enum item typed by the LHS of `=`, a parameter, a default, a `?:` | 8.4.3, Ex 37 | yes | yes | `tests/progseq/matrix/test_m_bool_enum_cast.py::unqualified enum items, as arguments and defaults` (all six) |  |
 | EX-EQ.9 | Unqualified enum item on the RIGHT of `==` (`e == RED`); on the left is an error | 8.4.3 | yes | yes | `tests/progseq/matrix/test_m_names.py::enum items named as the core library's` (all six); `tests/progseq/matrix/test_m_neg.py::an unqualified enum item on the left of ==` (refused) | Ruling R22 |
 | EX-CTX.2 | Cast as context: `(E)ITEM` resolves, `(int)ITEM` is an error (Ex 37) | 8.4.3, 7.12 | yes | yes | `tests/progseq/matrix/test_m_bool_enum_cast.py::an unqualified item under an enum cast`; `tests/progseq/matrix/test_m_bool_enum_cast.py::an unqualified item under an integer cast is refused` | Front end (PSS130), located |
-| EX-CTX.3 | Struct literal typed by the left of `==` in a constraint (Ex 36) | 8.4.3 | no | n/a | none | Probe: `s == {.a = 2}` fails lowering, unlocated ("unsupported constraint expression ExprAttribute"); `op.s == {.a = 3}` on a sub-action is accepted and SILENTLY DROPPED (op.s.a unconstrained). See EX-CON.11 |
+| EX-CTX.3 | Struct literal typed by the left of `==` in a constraint (Ex 36) | 8.4.3 | yes | n/a | `tests/unit/integration/test_bc_struct_compare.py::test_equal_to_a_struct_literal`; `::test_struct_literal_through_a_traversed_handle` | The literal takes the other side's type and is compared leaf by leaf (ir-core `constraints.py:_literal_compare`); unnamed fields stay free. Works in the action's own problem and through a traversed handle (`c.s == {.a = 3}`, solved in the action tree's cone) |
 
 ## 8.4.4 Short-circuit evaluation
 
@@ -95,7 +95,7 @@ How to read the evidence here:
 
 | ID | Feature | LRM | bc | op-model | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| EX-ARITH.1 | `+ - *` wrap at the expression width | 8.5.1, 8.7.1 | yes | yes | corpus `proc.expr.arith.001`, `proc.rt.width.propagate.001` (bc, op-model-py/-sv PASS); `tests/progseq/matrix/test_m_ints.py::an int accumulating past 2**31` (all six); `tests/progseq/matrix/test_m_grid.py::grid +` (c, cpp, py, sv) | The generated 8.7 grid is a strict pyvm xfail (it uses bit selects) |
+| EX-ARITH.1 | `+ - *` wrap at the expression width | 8.5.1, 8.7.1 | yes | yes | corpus `proc.expr.arith.001`, `proc.rt.width.propagate.001` (bc, op-model-py/-sv PASS); `tests/progseq/matrix/test_m_ints.py::an int accumulating past 2**31` (all six); `tests/progseq/matrix/test_m_grid.py::grid +` (all six) | The generated 8.7 grid runs on bc since P3 3a, except `int[8] ** bit[16]` (g80: bf8, want f8; strict pyvm xfail) |
 | EX-ARITH.2 | `/` truncates toward zero | 8.5.1 | yes | yes | corpus `proc.rt.div.mod.001`; `tests/progseq/matrix/test_m_ints.py::signed division and modulus in a loop` (all six); `tests/progseq/matrix/test_m_ints.py::the most negative value divided by -1` (all six) |  |
 | EX-ARITH.3 | `%` takes the sign of the dividend | 8.5.1 | yes | yes | corpus `proc.rt.div.mod.001`; `tests/progseq/matrix/test_m_ints.py::signed division and modulus in a loop` |  |
 | EX-ARITH.4 | Division / modulus by zero is illegal: constant (compile time) and run time | 8.5.1 | partial | partial | `tests/progseq/matrix/test_m_neg.py::a division by a constant zero` (refused, all six) | Run-time zero is untested everywhere; probe: bc stops with "division by zero" (no location) |
@@ -157,7 +157,7 @@ How to read the evidence here:
 | EX-SHIFT.1 | `<<` zero fill; result at LHS type, LHS context-propagated | 8.5.7, T22 | yes | yes | corpus `proc.expr.bitwise.001`, `types.bitpack.001` (expr.shift.context; bc, op-model PASS); `tests/progseq/matrix/test_m_grid.py::grid <<` (c, cpp, py, sv) |  |
 | EX-SHIFT.2 | `>>` arithmetic for a negative signed LHS, logical otherwise | 8.5.7 | yes | yes | corpus `proc.rt.shift.signed.001`; `tests/progseq/matrix/test_m_ints.py::a signed >>= shifts arithmetically` (all six); `tests/progseq/test_op_model_py_int.py::test_right_shift_fills_with_ones_only_when_signed_and_negative` |  |
 | EX-SHIFT.3 | A negative shift amount is illegal | 8.5.7 | partial | partial | `tests/progseq/matrix/test_m_neg.py::a shift by a constant negative amount` (refused, all six) | Run-time negative amount: untested |
-| EX-SHIFT.4 | Shift by the width or more vacates every bit | 8.5.7 | partial | yes | `tests/progseq/matrix/test_m_ints.py::a shift by the width or more` (all six); `tests/progseq/matrix/test_m_ints.py::a 64-bit shift by 64` (c, cpp, py, sv) | bc: a 64-bit shift by 64 gives 1, not 0 (strict pyvm xfail: count taken mod 64); narrower widths are right |
+| EX-SHIFT.4 | Shift by the width or more vacates every bit | 8.5.7 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a shift by the width or more` (all six); `tests/progseq/matrix/test_m_ints.py::a 64-bit shift by 64` (all six); `tests/unit/integration/test_bc_shift_width.py` (bc pyvm and C: counts 64, 65, 200; signed `>>` and `>>=`) |  |
 | EX-SHIFT.5 | Shifted literal takes the target width (`bit[64] y = 1 << 40`; `0xFFFFFFFF << 4` in 64 bits) | T21, 8.7.2 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a shift of a literal, by a loop index, in 32 and 64 bits` (all six) |  |
 
 ## 8.5.8 Conditional operator
@@ -165,11 +165,11 @@ How to read the evidence here:
 | ID | Feature | LRM | bc | op-model | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | EX-COND.1 | `c ? a : b` with a bool predicate, numeric arms | 8.5.8 | yes | yes | corpus `proc.expr.cond.001` (bc, op-model PASS); `tests/progseq/matrix/test_m_ints.py::a conditional expression` (all six); `tests/progseq/matrix/test_m_ints.py::a nested conditional whose arm reads a register` (all six) |  |
-| EX-COND.3 | Struct (and other aggregate) arms | 8.5.8 | no | yes | `tests/progseq/matrix/test_m_struct.py::a conditional of struct values` (c, cpp, py, sv) | bc: strict pyvm xfail; probe gives a located lowering error ("ExprIfExp is not a struct value bc can move") but no test checks the refusal |
+| EX-COND.3 | Struct (and other aggregate) arms | 8.5.8 | yes | yes | `tests/progseq/matrix/test_m_struct.py::a conditional of struct values` (all six); `tests/unit/integration/test_bc_struct_values.py::test_a_conditional_of_structs_copies_the_chosen_arm` | bc (3d): be-bc `_struct_cond` branches and copies the chosen arm into a temporary |
 | EX-COND.4 | Numeric arms: width larger, signed iff both, propagated | T22 | yes | yes | `tests/progseq/matrix/test_m_ints.py::nested ?: with arms of different widths in a wider target` (all six); `tests/progseq/matrix/test_m_grid.py::grid ?:` (c, cpp, py, sv) |  |
 | EX-COND.5 | Expected type flows into the arms (unqualified enum items) | 8.4.3 | yes | yes | `tests/progseq/matrix/test_m_bool_enum_cast.py::unqualified enum items, as arguments and defaults` | Struct-literal arms: EX-AGG.7 |
 | EX-COND.6 | Lowest precedence, nests right-to-left | T11 | yes | yes | `tests/progseq/matrix/test_m_ints.py::precedence and associativity` |  |
-| EX-COND.7 | Reference arms (`c ? r1 : r2`) | 8.5.8 | untested | refused | `tests/progseq/matrix/test_m_refusals.py::reference locals, a reference result and a reference in ?:` |  |
+| EX-COND.7 | Reference arms (`c ? r1 : r2`) | 8.5.8 | refused | refused | `tests/progseq/matrix/test_m_refusals.py::reference locals, a reference result and a reference in ?:` | Blocked on reference locals (DT-REF.1): the front end refuses a `ref T` local with its location, so no arm reaches a target |
 
 ## 8.5.9 Set membership operator
 
@@ -186,8 +186,8 @@ How to read the evidence here:
 | EX-IN.8a | Enum `in` with unqualified items on the right | 7.5, 8.5.9 | yes | yes | `tests/progseq/matrix/test_m_bool_enum_cast.py::unqualified enum items, as arguments and defaults` (all six) |  |
 | EX-IN.8b | String `in ["a", "b"]` | 7.6, 8.5.9 | untested | Py, SV: yes; C, C++: refused | `tests/progseq/matrix/test_m_strings.py::an empty string by default, and in over strings` | bc: probe works; matrix pyvm follows op-model-c's string refusal |
 | EX-IN.9 | Float LHS with integer items | T22 | yes | yes | `tests/progseq/matrix/test_m_float.py::integer operands mixed with floating point` (all six) |  |
-| EX-IN.10 | `in` a component array (ref LHS) | 8.5.9.1 | no | Py, SV: yes; C, C++: no | `tests/progseq/matrix/test_m_components.py::size() of and in over a component array` (py, sv) | Strict xfails: C, C++ W66 (compares components by value, does not compile); pyvm "bc resolves no call through a component/channel array element" |
-| EX-IN.12 | **3.1 NEW** `unique arr[a..b]` (slice in a unique constraint) | 13.1.10, 8.5.9 | no | n/a | none | Probe: `constraint { unique arr[0..2]; }` is accepted and NOT enforced (seed 1 gave arr = [2 2 1 0]). Plain `unique arr` / `unique {a, b}` work: `tests/unit/integration/test_bc_data_arrays.py::test_unique_array_makes_its_elements_distinct`, `tests/unit/integration/test_bc_unique.py::test_fields_of_the_type`. Belongs with area e; listed here because 8.5.9 introduces the slice |
+| EX-IN.10 | `in` a component array (ref LHS) | 8.5.9.1 | yes | Py, SV: yes; C, C++: no | `tests/progseq/matrix/test_m_components.py::size() of and in over a component array` (pyvm, native, py, sv; constant and run-time index) | Strict xfails: C, C++ W66 (compares components by value, does not compile) |
+| EX-IN.12 | **3.1 NEW** `unique arr[a..b]` (slice in a unique constraint) | 13.1.10, 8.5.9 | yes | n/a | `tests/unit/integration/test_bc_unique.py::test_unique_over_a_constant_slice_holds_for_its_elements_only` | Constant bounds: the slice's elements are distinct, the rest free; random bounds are refused (CS.26). Plain `unique arr` / `unique {a, b}` work: `tests/unit/integration/test_bc_data_arrays.py::test_unique_array_makes_its_elements_distinct`, `tests/unit/integration/test_bc_unique.py::test_fields_of_the_type`. Belongs with area e; listed here because 8.5.9 introduces the slice |
 
 ## 8.6 Primary expressions
 
@@ -208,12 +208,12 @@ How to read the evidence here:
 
 | ID | Feature | LRM | bc | op-model | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| EX-SEL.1 | Bit select `x[i]`, constant or run-time index (procedural) | 8.6.1 | no | yes | `tests/progseq/matrix/test_m_ints.py::a bit select with a run-time index` (c, cpp, py, sv) | bc: strict pyvm xfail; probe gives a located lowering error ("an array element is not supported by bc here") that no test checks. Constraint form: EX-CON.6 |
-| EX-SEL.2 | Part select `x[h:l]` read, unsigned, h-l+1 bits (procedural) | 8.6.1, T21 | no | yes | `tests/progseq/matrix/test_m_ints.py::a part select read` (c, cpp, py, sv); `tests/progseq/matrix/test_m_ints.py::a bit select and the high half of 64 bits` (c, cpp, py, sv) | bc: as EX-SEL.1 |
+| EX-SEL.1 | Bit select `x[i]`, constant or run-time index (procedural) | 8.6.1 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a bit select with a run-time index` (all six) | bc: lowered to shift and mask, read-modify-write for a target (P3 3a) |
+| EX-SEL.2 | Part select `x[h:l]` read, unsigned, h-l+1 bits (procedural) | 8.6.1, T21 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a part select read` (all six); `tests/progseq/matrix/test_m_ints.py::a bit select and the high half of 64 bits` (all six) | bc: lowered to shift and mask, read-modify-write for a target (P3 3a) |
 | EX-SEL.3 | Out-of-bounds or reversed constant select is an error | 8.6.1 | refused | refused | `tests/progseq/matrix/test_m_ints.py::a bit select past the width`; `tests/progseq/matrix/test_m_ints.py::a part select past the width`; `tests/progseq/matrix/test_m_ints.py::a part select with reversed bounds`; `tests/progseq/matrix/test_m_ints.py::a bit select past the width, assigned` | Front end (all six) |
-| EX-SEL.4 | Select as an assignment target (`v[7:4] = 0`, compound) | 8.6.1 | no | yes | `tests/progseq/matrix/test_m_ints.py::a part and a bit select assigned` (c, cpp, py, sv); `tests/progseq/matrix/test_m_ints.py::a part select as a compound-assignment target`; `tests/progseq/matrix/test_m_ints.py::a value built bit by bit` | bc: strict pyvm xfail |
-| EX-SEL.6 | Select of a path (`a[i].f[7:0]`, register field) | B.18 | no | yes | `tests/progseq/matrix/test_m_ints.py::a part select of a field of an array element, compound-assigned` (c, cpp, py, sv); `tests/progseq/matrix/test_m_registers.py::a part select of a register field assigned` (c, cpp, py, sv) | bc: strict pyvm xfail |
-| EX-SEL.7 | A select is unsigned in a wider context (`int y = x[7:0]` zero-extends) | T21 | no | yes | `tests/progseq/matrix/test_m_ints.py::selects are unsigned in a wider context` (c, cpp, py, sv) | bc: strict pyvm xfail |
+| EX-SEL.4 | Select as an assignment target (`v[7:4] = 0`, compound) | 8.6.1 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a part and a bit select assigned` (all six); `tests/progseq/matrix/test_m_ints.py::a part select as a compound-assignment target`; `tests/progseq/matrix/test_m_ints.py::a value built bit by bit` | bc: lowered to shift and mask, read-modify-write for a target (P3 3a) |
+| EX-SEL.6 | Select of a path (`a[i].f[7:0]`, register field) | B.18 | yes | yes | `tests/progseq/matrix/test_m_ints.py::a part select of a field of an array element, compound-assigned` (all six); `tests/progseq/matrix/test_m_registers.py::a part select of a register field assigned` (all six) | bc: lowered to shift and mask, read-modify-write for a target (P3 3a) |
+| EX-SEL.7 | A select is unsigned in a wider context (`int y = x[7:0]` zero-extends) | T21 | yes | yes | `tests/progseq/matrix/test_m_ints.py::selects are unsigned in a wider context` (all six) | bc: lowered to shift and mask, read-modify-write for a target (P3 3a) |
 
 ### 8.6.2 Collection indexing
 
@@ -223,7 +223,7 @@ How to read the evidence here:
 | EX-IDX.2 | Map index; missing-key read is an error; write inserts | 8.6.2 | yes | refused | `tests/unit/integration/test_bc_lists.py::test_maps_and_sets`; `tests/progseq/matrix/test_m_refusals.py::a map` | Missing-key read: untested on bc. |
 | EX-IDX.3 | Indexed lvalue (`a[i] = v`, `a[i].f = v`, `a[i][j] = v`) | 8.6.2 | yes | yes | `tests/unit/integration/test_bc_data_arrays.py::test_a_run_time_index_in_two_dimensions_and_struct_fields`; `tests/progseq/matrix/test_m_array.py::local arrays: enum elements, two dimensions, copied structs` (all six) |  |
 | EX-IDX.4 | Any integral index type | 8.6.2 | yes | C, Py, SV: yes; C++: no | `tests/progseq/matrix/test_m_array.py::array indices of every integer type` (c, py, sv, pyvm, native) | C++: strict xfail W65 (-Werror=type-limits on a narrow index's bounds check) |
-| EX-IDX.6 | Index of a component or channel array | Ex 25 | partial | yes | `tests/progseq/matrix/test_m_components.py::operations of a sub-component array` (all six); `tests/progseq/matrix/test_m_channels.py::an array of channels` (c, cpp, py, sv) | bc: channel arrays are a strict pyvm xfail ("no call through a component/channel array element") |
+| EX-IDX.6 | Index of a component or channel array | Ex 25 | yes | yes | `tests/progseq/matrix/test_m_components.py::operations of a sub-component array` (all six); `tests/progseq/matrix/test_m_channels.py::an array of channels` (all six) |  |
 | EX-IDX.7 | Index of a `static const` array | 7.9 | yes | yes | `tests/progseq/matrix/test_m_array.py::a static const array` (all six) |  |
 
 ### 8.6.3 Sub-string operator
@@ -241,7 +241,7 @@ How to read the evidence here:
 | ID | Feature | LRM | bc | op-model | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | EX-WIDTH.1 | Types of primaries (Table 21): decimal `int[>=32]`, hex/bin `bit[>=32]`, sized as given, select unsigned | 8.7.1 T21 | yes | yes | `tests/progseq/matrix/test_m_ints.py::literal forms` (all six); `tests/unit/integration/test_bc_literal_types.py::test_literal_type_in_procedural_code`; corpus `types.literal.type.001` (bc PASS; op-model n/a: rand) |  |
-| EX-WIDTH.2 | Binary arithmetic/bitwise: larger width, signed iff both, propagated into operands (the generated 8.7 grid) | 8.7.1 T22 | yes | yes | `tests/progseq/matrix/test_m_grid.py::grid +` and the other 13 `grid` cases (c, cpp, py, sv; reference model `tests/progseq/matrix/ref8_7.py`, held by `tests/progseq/matrix/test_ref8_7.py`); corpus `proc.rt.width.propagate.001` (Ex 42; bc, op-model PASS) | The grid is a strict pyvm xfail (it uses bit selects), so bc's evidence is the corpus and the per-operator matrix cases above |
+| EX-WIDTH.2 | Binary arithmetic/bitwise: larger width, signed iff both, propagated into operands (the generated 8.7 grid) | 8.7.1 T22 | yes | yes | `tests/progseq/matrix/test_m_grid.py::grid +` and the other 13 `grid` cases (all six; reference model `tests/progseq/matrix/ref8_7.py`, held by `tests/progseq/matrix/test_ref8_7.py`); corpus `proc.rt.width.propagate.001` (Ex 42; bc, op-model PASS) | One grid row is a strict pyvm xfail: `int[8] ** bit[16]` (g80) gives bf8, want f8 |
 | EX-WIDTH.3 | Assignment-like context widens the source before evaluating (`bit[16] z = x+y` is 0x10e0); source sign self-determined | 8.7.2 | yes | yes | `tests/progseq/matrix/test_m_ints.py::the target width in assignment-like contexts` (all six); `tests/progseq/matrix/test_m_ints.py::extension follows the source's sign` (all six); corpus `proc.rt.width.propagate.001`, `proc.rt.extend.assign.001` |  |
 | EX-WIDTH.4 | Narrower target: evaluate, then truncate | 8.7.2 | yes | yes | `tests/progseq/matrix/test_m_ints.py::the target width in assignment-like contexts`; corpus `proc.rt.trunc.assign.001` |  |
 | EX-WIDTH.5 | Every Table 23 context: initializer, argument, `return`, cast, value-list element | 8.7.2 T23 | yes | yes | `tests/progseq/matrix/test_m_ints.py::the target width in assignment-like contexts` (all six); corpus `types.return.convert.001`, `proc.local.decl.001`; `tests/progseq/test_op_model_py_int.py::test_an_argument_converts_to_its_parameter_type` | Map-literal, template-value and coverpoint contexts not separately tested |
@@ -261,15 +261,15 @@ Constraint-context rows. op-model is `n/a` for all of them.
 |---|---|---|---|---|---|---|
 | EX-CON.1 | `+ - *` and `>>` in a constraint | 8.5.1, 8.5.7 | yes | n/a | `tests/unit/integration/test_bc_constraint_casts.py::test_widening_cast_widens_the_operand`; `tests/unit/integration/test_bc_comp_attr_constraints.py::test_the_value_read_is_the_chosen_instances`; corpus `types.cast.constraint.001`, `flow.state.prev.001` (bc PASS) |  |
 | EX-CON.2 | `/` `%` `<<` and unary `-` in a constraint | 8.5.1, 8.5.7 | untested | n/a | none | Probes solve correctly (`x / 10 == 3; x % 10 == 7` gives 37) |
-| EX-CON.3 | `**` in a constraint | 8.5.1 | no | n/a | none | Probe: lowering fails unlocated ("unsupported binary op Exp") |
+| EX-CON.3 | `**` in a constraint | 8.5.1 | partial | n/a | `tests/unit/integration/test_bc_con_exp_slice.py::test_power_with_a_constant_exponent`; `tests/unit/test_located_features.py::test_model_runs[EX-CON.3]`; `::test_refusal_is_located[EX-CON.3-var]` | A constant exponent 0-64 expands to products; a rand exponent (`2 ** b`) is refused at the constraint's line. |
 | EX-CON.4 | Relational, equality, logical and implication | 8.5.2-8.5.4 | yes | n/a | `tests/unit/integration/test_bc_literal_types.py::test_literal_type_in_a_constraint`; `tests/unit/integration/test_bc_boolean_antecedents.py::test_the_values_are_exactly_the_satisfying_ones`; corpus `types.literal.type.001` (bc PASS) |  |
 | EX-CON.5 | Bitwise `& \| ^ ~` in a constraint | 8.5.5 | partial | n/a | `tests/unit/integration/test_bc_part_select_constraints.py::test_bit_selects` (`(w & (w - 1)) == 0`) | `\|`, `^`, `~` untested (probes correct, including `~a == 0xF0` being unsat at 32 bits per 8.7) |
 | EX-CON.6 | Bit and part selects of a rand integer / array element in a constraint | 8.6.1 | yes | n/a | `tests/unit/integration/test_bc_part_select_constraints.py::test_scalar_selects`; `::test_bit_selects`; `::test_array_element_selects`; `::test_list_element_selects`; `::test_cone_selects`; `::test_refusals_are_located` (non-constant part-select bounds refused) | |
-| EX-CON.7 | **3.1 NEW** `v in arr[a..b]` in a constraint (Ex 41) | 8.5.9 | no | n/a | none | Probe: lowering fails unlocated ("unsupported membership container ExprIfExp") |
+| EX-CON.7 | **3.1 NEW** `v in arr[a..b]` in a constraint (Ex 41) | 8.5.9 | yes | n/a | `tests/unit/integration/test_bc_con_exp_slice.py::test_membership_in_a_constant_slice`; `::test_membership_in_an_open_slice`; `tests/unit/test_located_features.py::test_model_runs[EX-CON.7]`; `::test_refusal_is_located[EX-CON.7-list]`; `tests/unit/integration/test_bc_slice_bounds.py::test_membership_in_a_slice_with_random_bounds`; `::test_membership_in_an_empty_slice_is_false` | Constant bounds expand to the slice's elements. A random bound gives `(lo <= k && k <= hi && v == arr[k])` or-ed over the array (`constraints.py:_slice_guarded`); an empty constant slice is false. A slice of a list is refused, located. |
 | EX-CON.8 | `in` a range list (expression bounds) and a list in a constraint | 8.5.9 | yes | n/a | `tests/unit/integration/test_bc_literal_types.py::test_literal_type_in_a_constraint`; `tests/unit/integration/test_bc_lists.py::test_constraint_reads_list_contents`; `tests/unit/integration/test_bc_lists.py::test_constraint_in_empty_list_is_unsat`; corpus `act.with.order.001`, `flow.state.prev.001` (bc PASS) | `in` a set in `randomize with` is refused: `tests/unit/integration/test_bc_lists.py::test_randomize_with_reads_a_set_is_refused`. |
-| EX-CON.9 | Reduction operators in a constraint | 8.5.6 | no | n/a | none | Refused by ast2ir as in procedural code, but in a constraint the message carries no line (probe) |
+| EX-CON.9 | Reduction operators in a constraint | 8.5.6 | refused | n/a | `tests/unit/test_located_features.py::test_refusal_is_located[EX-CON.9]` | Refused by ast2ir at the constraint's line, as in procedural code. |
 | EX-CON.10 | `?:` value in a constraint | 8.5.8 | yes | n/a | `tests/unit/integration/test_bc_conditional_value.py::test_a_conditional_value_takes_the_branch_its_condition_selects`; `::test_a_constraint_on_the_value_narrows_the_condition` |  |
-| EX-CON.11 | Struct `==` in a constraint: struct vs struct, and vs a struct literal (Ex 33, 36) | 8.5.3, 8.4.2 | partial | n/a | `tests/unit/integration/test_bc_struct_compare.py::test_equal_within_one_action`; `::test_equal_across_the_action_tree`; `::test_different_struct_types_are_refused` | Struct vs literal is NOT supported: unlocated lowering error, or (`op.s == {.a = 3}` on a traversed handle) silently dropped (probe) |
+| EX-CON.11 | Struct `==` in a constraint: struct vs struct, and vs a struct literal (Ex 33, 36) | 8.5.3, 8.4.2 | yes | n/a | `tests/unit/integration/test_bc_struct_compare.py::test_equal_within_one_action`; `::test_equal_across_the_action_tree`; `::test_different_struct_types_are_refused`; `::test_equal_to_a_struct_literal`; `::test_not_equal_to_a_struct_literal`; `::test_struct_literal_through_a_traversed_handle` | Struct vs struct and struct vs literal (either side, `==` and `!=`, nested literals). A literal naming no field is a parse error |
 | EX-CON.12 | Casts in a constraint (assignment-like, 8.7.2) | 7.12, 8.7.2 | yes | n/a | `tests/unit/integration/test_bc_constraint_casts.py::test_narrowing_cast_keeps_the_low_bits`; `::test_cast_to_signed_reinterprets`; `::test_cast_from_and_to_bool`; `::test_cast_of_an_enum_reads_its_value`; corpus `types.cast.constraint.001` |  |
 | EX-CON.13 | Hierarchical refs in a constraint: `comp.f`, `super.f`, a sibling's field | 8.6 | yes | n/a | `tests/unit/integration/test_bc_comp_attr_constraints.py::test_the_value_read_is_the_chosen_instances`; `tests/unit/integration/test_bc_super_field.py::test_super_field_in_constraint_and_exec`; corpus `constraint.super_field.001`, `act.with.order.001` |  |
 | EX-CON.14 | Array element index in a constraint | 8.6.2 | yes | n/a | `tests/unit/integration/test_bc_data_arrays.py::test_rand_array_elements_are_solved` |  |
@@ -286,24 +286,17 @@ Constraint-context rows. op-model is `n/a` for all of them.
 
 ### Gaps
 
-- **bc procedural bit/part selects are not lowered** (EX-SEL.1/2/4/6/7,
-  EX-SEL.5, and therefore the whole generated 8.7 grid on pyvm). The error is
-  located, but only strict matrix xfails pin it; there is no refusal test.
-- **3.1 NEW slice syntax in constraints is broken on bc**: `v in arr[a..b]`
-  fails lowering unlocated (EX-CON.7); `unique arr[a..b]` is accepted and not
-  enforced (EX-IN.12, silent). Procedural `in arr[a..b]` works.
-- **Struct literal in a constraint** (Ex 33/36): unlocated error, or silently
-  dropped through a traversal handle (EX-CTX.3, EX-CON.11).
-- `**` in a constraint: unlocated lowering error (EX-CON.3). Reduction
+- **3.1 NEW slice syntax in constraints**: `v in arr[a..b]` (EX-CON.7) and
+  `unique arr[a..b]` (EX-IN.12) work with constant bounds; random bounds are
+  refused, located (P4). Procedural `in arr[a..b]` works.
+- **Struct literal in a constraint** (Ex 33/36) works, in the action's own
+  problem and through a traversal handle (EX-CTX.3, EX-CON.11).
+- `**` in a constraint: constant exponents only; a rand exponent is refused,
+  located (EX-CON.3). Reduction
   operators: unimplemented everywhere; refused with a line in procedural code,
   without one in a constraint (EX-RED.1, EX-CON.9).
-- `pure` function call as a constant expression does not fold (EX-CEXP.2,
-  I18, all targets).
-- bc: 64-bit shift by 64 gives 1 (EX-SHIFT.4); `?:` of structs not lowered
-  (EX-COND.3); derived-to-base struct assignment rejected (EX-ASSIGN.11);
-  values wider than 64 bits refused without a test (EX-WIDTH.16); component /
-  channel array element calls and `in` over a component array (EX-IN.10,
-  EX-IDX.6).
+- bc: derived-to-base struct assignment rejected (EX-ASSIGN.11);
+  values wider than 64 bits refused without a test (EX-WIDTH.16).
 - op-model: C/C++ W62 build failure on a folded mixed-width comparison
   (EX-REL.1/3, EX-EQ.1); C/C++ W66 `in` over a component array; C++ W65
   narrow index types; Py/SV W37 out-of-range sub-string not an error; derived

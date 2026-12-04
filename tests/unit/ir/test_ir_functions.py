@@ -127,13 +127,14 @@ def test_calls(tmp_path, stmt, want):
     assert shape(function(ctx, "f").body[-1]) == want
 
 
-def test_a_static_function_by_its_type_is_refused_with_its_line(tmp_path):
-    """`u_c::sg(2)` translated to None: the local was declared with no
-    initializer, silently."""
+def test_a_static_function_by_its_type_is_filed_under_its_name(tmp_path):
+    """`u_c::sg(2)` names the component's static function with no instance
+    (20.2.1 c): it translates, and the function is filed as `u_c::sg`."""
     ctx = translate(tmp_path, """component u_c {
   static function int sg(int a) { return a; }
 }
 component pss_top {
   function void f() { int x = u_c::sg(2); }
 }""")
-    assert any(":6:" in e.split(" ", 1)[0] for e in ctx.errors), ctx.errors
+    assert not ctx.errors, ctx.errors
+    assert "u_c::sg" in ctx.functions, sorted(ctx.functions)

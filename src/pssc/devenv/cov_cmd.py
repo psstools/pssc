@@ -190,6 +190,10 @@ def _covergroup(cg, items, kids) -> Dict[str, Any]:
                     for x in kids(cg, ScopeTypeT.CROSS)}}
     if opts(cg):
         g["options"] = opts(cg)
+    if cg.getAttribute("pssunit.label"):
+        g.setdefault("options", {})["name"] = cg.getAttribute("pssunit.label")
+    if cg.getAttribute("pssunit.type"):
+        g["type"] = cg.getAttribute("pssunit.type")
     return g
 
 
@@ -321,11 +325,38 @@ def _ratio(hit: int, total: int) -> Dict[str, int]:
     return {"hit": hit, "total": total}
 
 
+def type_totals(cgs: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The per-type rollup (COV-COL.1) of ``cgs`` (a ``bin_samples``
+    report): for each covergroup type that has instances (entries naming it
+    as their ``type``: a per-instance path ``entry.a1.cg``, a typed
+    instance ``A::cx``), its own collection, if any (the ``do A``
+    traversals of LRM Example 185), merged with all of theirs, plus
+    ``instances``: their names. The collections themselves stay apart."""
+    from zuspec.be.bc.cov.covergroup import merge
+    by: Dict[str, List[str]] = {}
+    for n, g in cgs.items():
+        if g.get("type") and g["type"] != n:
+            by.setdefault(g["type"], []).append(n)
+    out = {}
+    for t, insts in sorted(by.items()):
+        acc: Dict[str, Any] = {}
+        for n in ([t] if t in cgs else []) + sorted(insts):
+            if acc:
+                merge(acc, {t: cgs[n]})
+            else:
+                acc[t] = dict(json.loads(json.dumps(cgs[n])))
+                acc[t].pop("type", None)
+        out[t] = dict(acc[t], instances=sorted(insts))
+    return out
+
+
 def totals(report: Dict[str, Any]) -> Dict[str, Any]:
     """Points hit / points: in all (``summary``), per scope (statements and
     arms, with the scope's file) and per register (accesses, field bins);
     ``envelope``: the operations' argument and result bins (P5.7);
-    ``covergroups``: the covergroups' counted bins (F4.5)."""
+    ``covergroups``: the covergroups' counted bins (F4.5); ``types``:
+    each covergroup type with instances, graded over all of its samples
+    (:func:`type_totals`; not in ``summary``, which would count them twice)."""
     scopes: Dict[str, Dict[str, Any]] = {}
     for kind, table in (("statements", "statements"), ("arms", "arms")):
         for p in report.get(table, {}).values():
@@ -367,8 +398,22 @@ def totals(report: Dict[str, Any]) -> Dict[str, Any]:
             "points": {pn: dict(p, pct=round(p["pct"], 2))
                        for pn, p in g["points"].items()}}
            for n, g in sorted(graded.items())]
+    # 5e1 (LRM 19.6): ``option.name`` labels an instance; its path stays
+    # the key, which is unique when two instances share a name
+    for c in cgs:
+        label = ((report["covergroups"][c["name"]].get("options") or {})
+                 .get("name"))
+        if label:
+            c["label"] = label
+    tt = type_totals(report.get("covergroups") or {})
+    types = [{"name": n, "samples": tt[n]["samples"],
+              "instances": tt[n]["instances"], "pct": round(g["pct"], 2),
+              "goal": g["goal"], "met": g["met"], "weight": g["weight"],
+              "points": {pn: dict(p, pct=round(p["pct"], 2))
+                         for pn, p in g["points"].items()}}
+             for n, g in sorted(grade(tt).items())]
     return {"summary": summ, "scopes": sorted(ss, key=lambda s: s["scope"]),
-            "registers": regs, "covergroups": cgs}
+            "registers": regs, "covergroups": cgs, "types": types}
 
 
 def _pct(r: Dict[str, int]) -> str:
@@ -392,10 +437,20 @@ def _report_text(t: Dict[str, Any], out) -> None:
             print(f"{r['path']:<{w}}  {r['reads']:>6}  {r['writes']:>6}  "
                   f"{_pct(r['bins'])}", file=out)
     if t.get("covergroups"):
-        w = max(len("covergroup"), *(len(g["name"]) for g in t["covergroups"]))
+        names = [f"{g['label']} ({g['name']})" if g.get("label") else g["name"]
+                 for g in t["covergroups"]]
+        w = max(len("covergroup"), *(len(n) for n in names))
         print(f"{'covergroup':<{w}}  {'score':>7}  {'goal':>5}", file=out)
-        for g in t["covergroups"]:
-            print(f"{g['name']:<{w}}  {g['pct']:>6.1f}%  {g['goal']:>4}%"
+        for n, g in zip(names, t["covergroups"]):
+            print(f"{n:<{w}}  {g['pct']:>6.1f}%  {g['goal']:>4}%"
+                  f"{'' if g['met'] else '  below goal'}", file=out)
+    if t.get("types"):
+        w = max(len("covergroup type"), *(len(g["name"]) for g in t["types"]))
+        print(f"{'covergroup type':<{w}}  {'score':>7}  {'goal':>5}  "
+              f"{'samples':>7}  instances", file=out)
+        for g in t["types"]:
+            print(f"{g['name']:<{w}}  {g['pct']:>6.1f}%  {g['goal']:>4}%  "
+                  f"{g['samples']:>7}  {len(g['instances'])}"
                   f"{'' if g['met'] else '  below goal'}", file=out)
     print("total: " + ", ".join(
         f"{k} {v['hit']}/{v['total']}" for k, v in t["summary"].items()),

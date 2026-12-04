@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, ONE, Refused
 
-FLOAT_EXPR = (r"line \d+: this expression is floating point \(float32/float64\), "
+FLOAT_EXPR = (r"(?:line \d+|:\d+:\d+): this expression is floating point \(float32/float64\), "
               r"which is not supported")
 #: Targets that do not render floats yet, and how each case is refused there.
 NOT_YET = ()
@@ -40,7 +40,7 @@ component pss_top {""" + ONE + """
     a.STS.write_val((bit[32])f);
   }
 }""", ["write 32 0x1004 0x1"],
-        refused=refused_on(r"line \d+: local 'f' is floating point",
+        refused=refused_on(r"(?:line \d+|:\d+:\d+): local 'f' is floating point",
                            r"not supported"),
         covers=("DT-FP", "DT-FP.1", "EX-LIT.8", "ST-VAR.5")),
 
@@ -49,7 +49,7 @@ component pss_top {""" + ONE + """
   function int g(int x, float32 y) { return x + (int)y; }
   target function void run() { a.STS.write_val(g(1, 2.0)); }
 }""", ["write 32 0x1004 0x3"],
-        refused=refused_on(r"line \d+: parameter 'y' of 'g' is floating point"),
+        refused=refused_on(r"(?:line \d+|:\d+:\d+): parameter 'y' of 'g' is floating point"),
         covers=("DT-FP", "FN-PARAM", "DT-FP.1")),
 
     # Float literals converted to integers (8.7.1, 8.7.2): -2.7 truncates to
@@ -74,7 +74,7 @@ component pss_top {""" + ONE + """
     if (f == 0.1) { a.STS.write_val(1); } else { a.STS.write_val(2); }
   }
 }""", ["write 32 0x1004 0x2"],
-        refused=refused_on(r"line \d+: local 'f' is floating point",
+        refused=refused_on(r"(?:line \d+|:\d+:\d+): local 'f' is floating point",
                            each(FLOAT_EXPR, 2)),
         covers=("DT-FP.4",)),
 
@@ -140,7 +140,7 @@ component pss_top {""" + ONE + """
     a.STS.write_val(s.a + (int)(s.f * 4.0));
   }
 }""", ["write 32 0x1004 0x4"],
-        refused=refused_on(r"line \d+: field 'f' is floating point"),
+        refused=refused_on(r"(?:line \d+|:\d+:\d+): field 'f' is floating point"),
         covers=("DT-FP.2",)),
 
     # %f %e %g print a float as C's printf does (21.1.1); a float32 prints
@@ -189,6 +189,16 @@ component pss_top {""" + ONE + """
 }""", ["[+2.50e+00] [-2.5]"],
         refused={"sv": Refused([r"flags '\+' on %e have no SystemVerilog rendering"])},
         covers=("DT-FP",)),
+
+    # `sum()` of a float array is a float64 (7.9.2.2 Table 8).
+    "sum of a float array": Case("""
+component pss_top {""" + ONE + """
+  target function void run() {
+    array<float64, 3> f = {1.5, 2.25, -0.5};
+    array<float32, 2> g = {0.5, 0.25};
+    message(LOW, "%.3f %.3f", f.sum(), g.sum());
+  }
+}""", ["3.250 0.750"], covers=("DT-ARR.10",)),
 }
 
 test_construct = define_tests(CASES)

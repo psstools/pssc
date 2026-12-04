@@ -683,7 +683,7 @@ class _BodyEmitter(BodyWalker):
                 raise Refusal(
                     f"{name}({fmt!r}): '{fmt[start:end]}' has no "
                     f"SystemVerilog rendering yet (only unpadded %d %u %x %o "
-                    f"%b %n %s)", fmt_e)
+                    f"%b %n %s %p)", fmt_e)
             spec, arg = self._fmt_arg(conv, v)
             out.append(spec)
             sv_args.append(arg)
@@ -724,6 +724,9 @@ class _BodyEmitter(BodyWalker):
         x = self.expr(v)
         if conv == "s":
             return "%s", x
+        if conv == "p":
+            # a chandle in hexadecimal with a leading 0x (21.1.1)
+            return "0x%0h", x
         if conv == "n":
             if kind == "bool":
                 # `string'`: the two literals are packed vectors of

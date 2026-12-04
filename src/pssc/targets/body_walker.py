@@ -599,7 +599,7 @@ class CallDispatch:
 
     def expr_call(self, call) -> str:
         from .call_legality import Outcome, classify
-        from .validate_calls import ops_for_call
+        from .validate_calls import ops_for_call, receiver_solve
 
         name = self.callee_name(call)
         if name is None:
@@ -625,6 +625,12 @@ class CallDispatch:
             names["model_ops"] = ops_for_call(
                 getattr(self, "comp", None), func, names["model_ops"],
                 getattr(self, "ctor_names", None))
+            rs = receiver_solve(getattr(self, "comp", None), func,
+                                getattr(self, "ctor_names", None))
+            if rs is not None and "solve_ops" in names:
+                # As the gate does: by the receiver's declaration.
+                names["solve_ops"] = (names["solve_ops"] | {name} if rs
+                                      else names["solve_ops"] - {name})
         res = classify(name, context=self.call_context,
                        target=self.legality_target, **names)
         if res.outcome is not Outcome.SUPPORTED:

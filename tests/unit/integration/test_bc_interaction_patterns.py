@@ -220,3 +220,29 @@ component pss_top {
   } }
 }
 """) == ["1d true E2 3"]
+
+
+def test_rand_domain_typed_fields_solve_inside_their_domains():
+    """DT-INT.5, DT-ENUM.9 (7.3.1, 7.5.1): a rand field's domain constrains
+    it; a component field's domain gives only its default, its first value."""
+    src = """
+import std_pkg::*;
+enum col_e { RED, GREEN, BLUE, BLACK }
+component pss_top {
+  bit[5] in [1, 2, 4] d;
+  action A {
+    rand bit[5] in [3, 7] f;
+    rand int in [-10..-5] g;
+    rand col_e in [BLUE..] c;
+    exec body { message(NONE, "%d %d %d %d", comp.d, f, g, c); }
+  }
+  action T { activity { repeat (16) { do A; } } }
+}
+"""
+    seen = set()
+    for seed in range(3):
+        for ln in trace(src, seed=seed):
+            d, f, g, c = (int(v) for v in ln.split())
+            assert d == 1 and f in (3, 7) and -10 <= g <= -5 and c in (2, 3), ln
+            seen.add(f)
+    assert seen == {3, 7}

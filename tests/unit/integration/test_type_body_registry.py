@@ -176,11 +176,12 @@ CASES = {
                           Err(r"a target-template function in component 'pss_top'")),
     "ExtendType":        ("component pss_top { action A { } } extend component "
                           "pss_top { extend action A { rand int y; } }", "EXTEND",
-                          Err(r"an 'extend' in component 'pss_top'")),
-    "ExtendEnum":        ("enum e_e { X } component pss_top { extend enum e_e { Y } }",
-                          "pss_top", Err(r"an 'extend enum' in component 'pss_top'")),
+                          lambda ctx: _fields(_action(ctx)) == ["y"]),
+    "ExtendEnum":        ("component pss_top { enum e_e { X } extend enum e_e { Y } }",
+                          "pss_top", lambda ctx: ctx.type_map["e_e"].items == {"X": 0, "Y": 1}),
     "TypedefDeclaration": ("component pss_top { typedef bit[4] nib_t; }", "pss_top",
-                           Err(r"a typedef in component 'pss_top'")),
+                           lambda ctx: getattr(ctx.get_type("pss_top::nib_t"),
+                                               "bits", None) == 4),
 }
 
 #: Refused because ast2ir cannot translate the element in THIS kind of body,

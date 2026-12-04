@@ -5,7 +5,7 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import Case, define_tests, ERROR, on, ONE
-from ._matrix import C_MATCH_ERR, native_xfail, pyvm_xfail
+from ._matrix import C_MATCH_ERR, native_xfail
 
 
 
@@ -183,9 +183,6 @@ component pss_top {""" + ONE + """
   target function void run() { go(0, 0); go(0, 5); go(3, 1); go(3, 2); }
 }""", ["00", "0y", "x1", "xy"], covers=("ST-MATCH.11", "ST-MATCH.3")),
 }
-
-pyvm_xfail(CASES, "pyvm: match choices are not compared at the subject's common type (def, want four/five)",
-           'match choices meet the subject at a common type')
 
 native_xfail(CASES, C_MATCH_ERR,
              'a match nothing matches, with no default',

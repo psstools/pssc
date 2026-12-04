@@ -106,14 +106,17 @@ component pss_top {
 
 
 @pytest.mark.parametrize("stmt,what", [
-    ("b1 with { if (n > 1) { x == 2; } };", "inside an inline 'with' constraint"),
-    ("b1; constraint { if (n > 1) { b1.x == 2; } }", "inside an activity constraint"),
+    # 4d: `if` and `foreach` are kept now (as `guard -> e` and a foreach
+    # call), and a `soft` under an `if` (4e); a `dist` there is not yet
+    ("b1 with { foreach (a[i]) { if (n > 1) { dist a[i] in [1, 2]; } } };",
+     "inside an inline 'with' constraint"),
+    ("b1; constraint { if (n > 1) { dist b1.x in [1, 2]; } }", "inside an activity constraint"),
 ])
 def test_s4_a_structured_constraint_where_an_expression_list_is_kept(stmt, what):
     ctx = _translate("""\
 component pss_top {
-    action B { rand bit[4] x; }
+    action B { rand bit[4] x; rand bit[4] a[2]; }
     action A { rand bit[4] n; B b1; activity { %s } }
 }
 """ % stmt)
-    assert any(e.startswith("line 3: 'if' ") and what in e for e in ctx.errors), ctx.errors
+    assert any(e.startswith("line 3: 'dist' under 'if' ") and what in e for e in ctx.errors), ctx.errors

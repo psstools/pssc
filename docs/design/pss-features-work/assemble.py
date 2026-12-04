@@ -197,27 +197,7 @@ NEW31 = [
 ]
 
 # (row ids, what goes wrong) -- curated from the area files' Notes and Gaps.
-SILENT = [
-    (["CS.25", "EX-IN.12"], "`unique arr[a..b]` (3.1) is accepted and not enforced: duplicates inside the slice."),
-    (["DT-ADDR.2s", "DT-ADDR.3s"], "`sub=true` (3.1 negative offsets) is ignored on bc: the handle is the address plus the offset."),
-    (["FN-IMPORT.4"], "An import function's `output`/`inout` parameter is passed by value on bc; the host's write is lost."),
-    (["DT-LIST.14"], "A list parameter is passed by value on bc (a test pins it); LRM 20.3.2 passes collections by handle."),
-    (["DT-STR.1"], "On bc an uninitialized `string` attribute can read the model's first string literal instead of `\"\"`."),
-    (["ACT-REP.7", "ACT-X.14"], "`replicate` directly in a `select` becomes one branch that runs every copy."),
-    (["ACT-CF.16"], "Activity `match` with several matching choices always takes the first."),
-    (["ACT-TRAV.12"], "`a; a;` on one handle runs it twice; the traverse-once rule is enforced only with a `with`."),
-    (["ACT-NAME.3"], "A parent constraint through a named sub-activity (`b1.my_seq.a.x == 7`) is ignored."),
-    (["EX-CTX.3", "EX-CON.11"], "A struct literal compared through a traversed handle (`op.s == {.a = 3}`) is dropped from the constraint."),
-    (["INH.9"], "`comp.foo()` in a base component's action runs the base function on a derived instance (Ex 241)."),
-    (["FN-VIRT.5"], "An inherited body calls a shadowing static function instead of its own."),
-    (["OVR.5"], "op-model-py ignores a component type override."),
-    (["COV-BIN.4"], "Coverage bin `[v..]` is read as the single value `v`."),
-    (["COV-BIN.6"], "Sized array bins drop duplicate values."),
-    (["COV-X.5"], "Cross bins `with` are evaluated on the sampled values, not on the coverpoint bins (Ex 210)."),
-    (["COV-CP.6"], "A coverpoint's declared data type is ignored."),
-    (["COV-SMP.2", "COV-SMP.3"], "Covergroups in buffers, streams, states and resources are never sampled."),
-    (["TPL.12"], "Template declaration rules (defaults last, legal value-parameter types) are not checked."),
-]
+SILENT = []
 
 
 def cells(line):
@@ -283,7 +263,7 @@ def main(out_path=OUT):
 
     out = [FRONT.format(commit=commit, summary="\n".join(summary),
                         totals="\n".join(tot), new31="\n".join(new31),
-                        silent="\n".join(silent))]
+                        silent="\n".join(silent) or "None.")]
     for f, title, lrm, note in AREAS:
         out.append(f'<a id="{anchor(f)}"></a>\n\n## {title} (LRM {lrm})\n\n{note}\n')
         body = open(os.path.join(HERE, f)).read()

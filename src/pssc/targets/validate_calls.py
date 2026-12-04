@@ -99,6 +99,28 @@ def solve_ops(root, ctor_names=None) -> FrozenSet[str]:
                      if func_kind(fn, ctor_names) is FuncKind.EXPORT_SOLVE)
 
 
+def receiver_solve(comp, func, ctor_names=None) -> Optional[bool]:
+    """Whether `self.<sub>.f()` reaches a `solve` function, by the type of
+    ``<sub>``; None when the receiver is not a sub-component that declares
+    `f`. Solve-ness belongs to the declaration, not the name: one derived
+    type may implement `f` as a solve function and another as a target
+    function (LRM 22.2.3, Example 297)."""
+    if comp is None or _dt_name(func) != "ExprAttribute":
+        return None
+    recv = getattr(func, "value", None)
+    if (_dt_name(recv) != "ExprAttribute"
+            or _dt_name(getattr(recv, "value", None)) != "TypeExprRefSelf"):
+        return None
+    sub = next((s for s in sub_components(comp) if s.name == recv.attr), None)
+    if sub is None:
+        return None
+    fn = next((f for f in (getattr(sub.dtype, "functions", None) or [])
+               if f.name == func.attr), None)
+    if fn is None:
+        return None
+    return func_kind(fn, ctor_names) is FuncKind.EXPORT_SOLVE
+
+
 def ops_for_call(comp, func, ops: FrozenSet[str],
                  ctor_names=None, super_base=None) -> FrozenSet[str]:
     """The operation names a call of this FORM may be classified against.
@@ -422,6 +444,12 @@ def validate_calls(root, ctx, target: str, *, report_only: bool = False,
                 res = classify(name, context=context, target=target,
                                pkg_funcs={name: pf.contexts_of(callee)})
             else:
+                solve_here = solve_names
+                if not in_pkg:
+                    rs = receiver_solve(comp, func, ctor_names)
+                    if rs is not None:
+                        solve_here = (solve_names | {name} if rs
+                                      else solve_names - {name})
                 res = classify(name, context=context, target=target,
                                model_ops=(frozenset() if in_pkg else
                                           ops_for_call(comp, func, ops,
@@ -430,7 +458,7 @@ def validate_calls(root, ctx, target: str, *, report_only: bool = False,
                                imports=imports,
                                import_contexts=import_contexts,
                                subcomps=frozenset() if in_pkg else ctors,
-                               solve_ops=solve_names)
+                               solve_ops=solve_here)
             if res.outcome is Outcome.SUPPORTED:
                 continue
             say(f"cannot lower call: {res.message}")

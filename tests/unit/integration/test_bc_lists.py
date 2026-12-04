@@ -154,6 +154,36 @@ def test_string_list_conversions(tmp_path, monkeypatch, capsys):
         assert want in out, (want, out)
 
 
+_ARRAY_CONVERT = """\
+import std_pkg::*;
+component pss_top {
+  action A {
+    exec post_solve {
+      array<string, 3> s = {"a", "b", "c"};
+      array<string, 1> o = {"x"};
+      array<bit[16], 3> c = {0x41, 0x142, 0x43};
+      array<int, 3> d = {1, 2, 1};
+      list<int> l = d.to_list();
+      set<int> st = d.to_set();
+      list<string> ls = s.to_list();
+      message(LOW, "join %s|%s|%s|%s", s.join(","), o.join(","), s.join(""),
+              c.str_from_chars());
+      message(LOW, "conv %d %d %d %d %s", l.size(), st.size(), l[2], 2 in st, ls[1]);
+    }
+  }
+}
+"""
+
+
+def test_array_conversions(tmp_path, monkeypatch, capsys):
+    """Array join, str_from_chars (low 8 bits of each element), to_list and
+    to_set (7.9.2.2; DT-ARR.11-13, DT-STR.10)."""
+    rc, out = _run(tmp_path, monkeypatch, capsys, _ARRAY_CONVERT)
+    assert rc == 0, out
+    for want in ("join a,b,c|x|abc|ABC", "conv 3 2 1 1 b"):
+        assert want in out, (want, out)
+
+
 _FUNCTIONS = """\
 import std_pkg::*;
 function list<int> dbl(list<int> a) {
@@ -211,11 +241,69 @@ component pss_top {
 
 
 def test_collections_as_function_parameters_and_results(tmp_path, monkeypatch, capsys):
-    """F6.10c: by value in (the caller's list is unchanged), a copy out;
-    recursion, an early return from a loop, a call as a method's receiver."""
+    """F6.10c: a collection parameter is a handle to the caller's (20.3.2;
+    ``dbl`` grows ``x`` to 4, 1o), a result is a copy out; recursion, an
+    early return from a loop, a call as a method's receiver."""
     rc, out = _run(tmp_path, monkeypatch, capsys, _FUNCTIONS)
     assert rc == 0, out
-    for want in ("b 3 6 3 tot 24", "c 2 1", "u 4 1 4", "e 2", "r 16"):
+    for want in ("b 3 6 4 tot 24", "c 2 1", "u 4 1 4", "e 2", "r 16"):
+        assert want in out, (want, out)
+
+
+_BY_HANDLE = """\
+import std_pkg::*;
+struct S { list<int> l; }
+function void add(list<int> a, int v) { a.push_back(v); }
+function void addr(list<int> a, int k) { if (k == 0) { return; } a.push_back(k); addr(a, k - 1); }
+function void reset(list<int> a) { a = {7}; }
+function void rr(list<int> a, int k) { if (k == 0) { a = {k}; return; } rr(a, k - 1); }
+function int sum(const list<int> a) { int s = 0; foreach (e : a) { s += e; } return s; }
+function void bump(list<int> a) { a[0] = a[0] + 10; }
+function void mput(map<string, int> m) { m["z"] = 26; }
+function void sadd(set<int> s) { s.insert(5); }
+function void seta(array<int, 3> a) { a[1] = 5; }
+function list<int> mk() { list<int> r = {1}; return r; }
+function array<int, 3> mka() { array<int, 3> r; r[2] = 4; return r; }
+component pss_top {
+  list<int> cf;
+  action A {
+    exec post_solve {
+      list<int> e; list<int> x = {1, 2}; S s; list<list<int>> ll = {{1}, {2}};
+      map<string, int> m; set<int> st; S t; list<list<int>> kk = {{1}, {2}};
+      array<int, 3> y;
+      add(e, 4); add(x, 3);
+      message(LOW, "add %d %d %d", e.size(), x.size(), x[2]);
+      addr(e, 3); message(LOW, "rec %d %d", e.size(), e[3]);
+      reset(x); message(LOW, "reset %d %d", x.size(), x[0]);
+      bump(x); message(LOW, "bump %d", x[0]);
+      add(s.l, 9); message(LOW, "fld %d", s.l.size());
+      add(ll[1], 8); message(LOW, "elem %d %d", ll[1].size(), ll[1][1]);
+      reset(ll[0]); message(LOW, "elemreset %d %d", ll[0].size(), ll[0][0]);
+      mput(m); sadd(st); message(LOW, "ms %d %d", m["z"], st.size());
+      add(comp.cf, 1); add(comp.cf, 2); message(LOW, "comp %d", comp.cf.size());
+      add(mk(), 2); reset(mk()); addr(mk(), 2);
+      message(LOW, "sum %d %d", sum(x), sum({1, 2, 3}));
+      addr(t.l, 2); addr(kk[0], 2); rr(kk[1], 2); rr(t.l, 1);
+      message(LOW, "crec %d %d %d %d", t.l.size(), kk[0].size(), kk[0][2], kk[1][0]);
+      seta(y); message(LOW, "arr %d", y[1]);
+      y = mka(); message(LOW, "ares %d %d", y[1], y[2]);
+    }
+  }
+}
+"""
+
+
+def test_a_collection_parameter_is_the_callers(tmp_path, monkeypatch, capsys):
+    """1o (DT-LIST.14, FN-PARAM.2a; 20.3.2): the callee changes the caller's
+    list, map, set or array: a local, a struct field, a component field, an
+    element of a list (also replaced whole), inlined and recursive (a CALL
+    hands the handle back); an array result is a copy; a call result passed to a writing callee is
+    freed after it."""
+    rc, out = _run(tmp_path, monkeypatch, capsys, _BY_HANDLE)
+    assert rc == 0, out
+    for want in ("add 1 3 3", "rec 4 1", "reset 1 7", "bump 17", "fld 1",
+                 "elem 2 8", "elemreset 1 7", "ms 26 1", "comp 2", "sum 17 6",
+                 "crec 1 3 1 0", "arr 5", "ares 0 4"):
         assert want in out, (want, out)
 
 
@@ -359,14 +447,114 @@ component pss_top {
 def test_nested_collections(tmp_path, monkeypatch, capsys):
     """F6.10c3: lists of lists, sets of lists, maps of lists: literals,
     copies (a pushed list is copied), ``==``, nested foreach, functions,
-    pop, and changing an inner collection in place; a list key is refused."""
+    pop, and changing an inner collection in place.
+    ``grow`` pushes into the caller's ``ll`` (by handle, 1o)."""
     rc, out = _run(tmp_path, monkeypatch, capsys, _NESTED)
     assert rc == 0, out
-    for want in ("a 2 6 2", "eq ok", "f 2 3 7", "p 7 2", "m 3 9 8 2 4 3", "c 6"):
+    for want in ("a 2 6 2", "eq ok", "f 3 3 7", "p 7 2", "m 3 9 8 1 4 3", "c 6"):
         assert want in out, (want, out)
-    rc, out = _run(tmp_path, monkeypatch, capsys, _NESTED.replace(
-        "map<string, list<int>> m;", "map<list<int>, int> mk; map<string, list<int>> m;"))
-    assert rc != 0 and "maps of list are not supported by bc" in out, out
+
+
+_LIST_KEYS = """\
+import std_pkg::*;
+component pss_top {
+  map<list<int>, int> cm;
+  action A {
+    exec post_solve {
+      map<list<int>, int> m = {{1, 2}: 3};
+      map<list<int>, list<int>> mm;
+      set<list<int>> ks;
+      list<int> k = {1, 2};
+      list<int> k2 = {5};
+      m[k2] = 7; k2.push_back(6);
+      m[{1, 2}] = m[{1, 2}] + 1;
+      message(LOW, "g %d %d %d", m[k], m[{5}], m.size());
+      if (k in m.keys() && !(k2 in m.keys()) && {5} in m.keys()) { message(LOW, "in ok"); }
+      mm[k] = {4}; mm[{1, 2}].push_back(8);
+      message(LOW, "mm %d %d", mm[k].size(), mm[k][1]);
+      ks = m.keys();
+      message(LOW, "ks %d", ks.size());
+      m.delete({5});
+      foreach (m[kk]) { list<int> c = kk; message(LOW, "e %d %d %d", c.size(), c[1], m[kk]); }
+      comp.cm[{9}] = 1; comp.cm[{9}] = 2;
+      message(LOW, "c %d %d", comp.cm.size(), comp.cm[{9}]);
+    }
+  }
+}
+"""
+
+
+def test_map_keyed_by_a_list(tmp_path, monkeypatch, capsys):
+    """3h3 (COL.3): a list as a map key: literal and named keys, lookup,
+    replace, ``in``, ``keys()``, ``delete`` and foreach; a key is held by
+    value (``k2`` changed after the insert does not move its entry)."""
+    rc, out = _run(tmp_path, monkeypatch, capsys, _LIST_KEYS)
+    assert rc == 0, out
+    for want in ("g 4 7 2", "in ok", "mm 2 8", "ks 2", "e 2 2 4", "c 1 2"):
+        assert want in out, (want, out)
+
+
+_REF_LIST = """\
+import std_pkg::*;
+component sub_c { int id; function int twice() { return id * 2; } }
+component pss_top {
+  sub_c s1, s2;
+  list<ref sub_c> cl;
+  exec init_down { s1.id = 1; s2.id = 2; }
+  exec init_up { cl.push_back(s2); cl.push_back(s1); }
+  action A {
+    exec post_solve {
+      list<ref sub_c> l;
+      map<int, ref sub_c> m;
+      int t = 0;
+      int i = 1;
+      l.push_back(comp.s1); l.push_back(comp.s2);
+      m[5] = comp.s2;
+      foreach (c : l) { t += c.id; }
+      message(LOW, "f %d %d", l.size(), t);
+      message(LOW, "x %d %d %d", l[i].id, l[0].twice(), m[5].id);
+      ref sub_c r = l[0];
+      if (l[1] == comp.s2 && r.id == 1) { message(LOW, "eq ok"); }
+      message(LOW, "c %d %d", comp.cl[0].id, comp.cl.size());
+    }
+  }
+}
+"""
+
+_REF_LIST_MANY = """\
+import std_pkg::*;
+component sub_c { int id; }
+component mid_c {
+  sub_c s1;
+  list<ref sub_c> cl;
+  exec init_up { cl.push_back(s1); }
+  action B {
+    exec post_solve { message(LOW, "b %d", comp.cl[0].id); }
+  }
+}
+component pss_top {
+  mid_c m1, m2;
+  action A { mid_c::B b1; }
+}
+"""
+
+
+def test_list_of_component_references(tmp_path, monkeypatch, capsys):
+    """3h4 (DT-REF.7): a list (and a map) of ``ref sub_c``: foreach, an
+    index, a call and ``==`` through an element, and a component's list."""
+    rc, out = _run(tmp_path, monkeypatch, capsys, _REF_LIST)
+    assert rc == 0, out
+    for want in ("f 2 3", "x 2 2 2", "eq ok", "c 2 2"):
+        assert want in out, (want, out)
+
+
+def test_component_list_of_references_in_many_instances(tmp_path, monkeypatch, capsys):
+    """A component's list of references is numbered from the root, like a
+    ``ref`` field: read in an action of a component with two instances, it is
+    refused with a location rather than read as a null reference."""
+    rc, out = _run(tmp_path, monkeypatch, capsys, _REF_LIST_MANY)
+    assert rc != 0
+    assert "x.pss:8" in out and "has 2 instances" in out, out
 
 
 _CONSTRAINT = """\
@@ -734,3 +922,48 @@ def test_image_refuses_activity_list_cone(tmp_path):
     res, lines, ires, _ = _image_runs(tmp_path, _RAND_LIST, "pss_top::W", 1)
     assert res.ok, res.error
     assert not ires.ok and "cannot carry that yet" in str(ires.error), ires.error
+
+
+_STRUCT_LISTS = """\
+import std_pkg::*;
+struct S { int a; bit[8] b; }
+component pss_top {
+  action A {
+    exec post_solve {
+      list<S> l;
+      S s;
+      S t;
+      s.a = 3; s.b = 4;
+      l.push_back(s);
+      s.a = 5;
+      l.push_back(s);
+      l[0].a = 10;
+      message(LOW, "ls %d %d %d %d %d", l.size(), l[0].a, l[0].b, l[1].a, s.a);
+      t = l[1];
+      foreach (l[i]) { l[i].b = l[i].b + i; }
+      list<S> m = l;
+      m[0].a = 1;
+      int sum = 0;
+      foreach (e : l) { sum += e.a + e.b; }
+      message(LOW, "lt %d %d %d %d", t.a, sum, m[0].a, l[0].a);
+      if (l != m && l[1] == m[1] && !(s in l) && l[1] in m) { message(LOW, "leq ok"); }
+      map<int, S> mp;
+      mp[7] = s;
+      mp[7].b = 9;
+      set<S> st;
+      st.insert(s);
+      st.insert(t);
+      message(LOW, "lm %d %d %d", mp[7].a, mp[7].b, st.size());
+    }
+  }
+}
+"""
+
+
+def test_collections_of_structs(tmp_path, monkeypatch, capsys):
+    """A list, map value and set of structs hold them by value (7.9; COL.5,
+    Ex 13): a struct element is a nested heap list of its scalar leaves."""
+    rc, out = _run(tmp_path, monkeypatch, capsys, _STRUCT_LISTS)
+    assert rc == 0, out
+    for want in ("ls 2 10 4 5 5", "lt 5 24 1 10", "leq ok", "lm 5 9 1"):
+        assert want in out, (want, out)

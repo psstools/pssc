@@ -95,3 +95,43 @@ def test_different_struct_types_are_refused():
             constraint s == t;
             exec body { message(NONE, "%u", s.a); }
         }""", seeds=range(1))
+
+
+# Struct literals (Ex 33, 36): the literal is typed by the other side; a
+# field it does not name is not constrained. Calibrated: before 1b the first
+# form failed lowering unlocated and the traversed-handle form was dropped.
+
+def test_equal_to_a_struct_literal():
+    got = _runs("""
+    action T {
+        rand s_s s;
+        constraint s == {.a = 2, .n = {.p = 1}};
+        exec body { %s }
+    }""".replace("%s", _PRINT))
+    assert all(v[0] == 2 and v[2] == 1 for v in got)
+    assert len({(v[1], v[3]) for v in got}) > 10
+
+
+def test_not_equal_to_a_struct_literal():
+    got = _runs("""
+    action T {
+        rand s_s s;
+        constraint s.a < 2; constraint s.b < 2;
+        constraint {.a = 1, .b = 1} != s;
+        exec body { %s }
+    }""".replace("%s", _PRINT))
+    assert all((v[0], v[1]) != (1, 1) for v in got)
+    assert {(v[0], v[1]) for v in got} == {(0, 0), (0, 1), (1, 0)}
+
+
+def test_struct_literal_through_a_traversed_handle():
+    got = _runs("""
+    action C { rand s_s s; exec body { %s } }
+    action T {
+        C c;
+        constraint c.s == {.a = 3};
+        activity { c; }
+    }""".replace("%s", _PRINT))
+    assert all(v[0] == 3 for v in got)
+    assert len({tuple(v[1:]) for v in got}) > 10
+

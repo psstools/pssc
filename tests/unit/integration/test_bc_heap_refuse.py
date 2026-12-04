@@ -8,13 +8,13 @@ import pytest
 from pssc import cli
 
 _CASES = {
-    "local_list_of_struct": (
-        "  struct S { int a; }\n"
+    "local_list_of_struct_with_a_string": (
+        "  struct S { int a; string n; }\n"
         "  action A {\n"
         "    exec post_solve {\n"
         "      list<S> l;\n"
         "    }\n"
-        "  }\n", 6, "lists of struct"),
+        "  }\n", 6, "lists of struct S with a string or collection field (n)"),
 }
 
 

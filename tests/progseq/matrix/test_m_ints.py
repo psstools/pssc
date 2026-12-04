@@ -6,10 +6,7 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, Refused
-from ._matrix import pyvm_xfail, BC_ARRAY, BC_DOMAIN, BC_SELECT
 
-I18 = ("I18: a pure function call does not fold as a constant expression "
-       "(8.2)")
 W62 = ("W62: c/cpp fold `u == -1` (u a bit[8] parameter) to false and "
       "leave u unused: -Werror=unused-parameter fails the build")
 
@@ -580,6 +577,25 @@ component pss_top {""" + ONE + """
 }""", ["2c 0"], covers=("DT-TYPEDEF", "EX-WIDTH.4", "DT-TYPEDEF.1",
                         "ST-VAR.5", "ST-VAR.8")),
 
+    # A typedef in a component or struct names its type there (7.11); two
+    # scopes' typedefs of one name stay apart: 300 is 0x2C in a bit[8] and
+    # 0xC in a bit[4].
+    "a typedef in a component and in a struct": Case("""
+struct s_t {
+  typedef bit[4] byte_t;
+  byte_t n;
+}
+component pss_top {""" + ONE + """
+  typedef bit[8] byte_t;
+  target function byte_t inc(byte_t v) { return v + 1; }
+  target function void run() {
+    byte_t x = 300;
+    s_t s;
+    s.n = 300;
+    message(LOW, "%x %x %x", x, inc(0xFF), s.n);
+  }
+}""", ["2c 0 c"], covers=("DT-TYPEDEF", "DT-TYPEDEF.4")),
+
     # --- P4: interaction patterns ---------------------------------------------------
     # A range whose bounds cross is empty (8.5.9.1, IP-35): with `lo = 3 - i`
     # and `hi = i`, the range holds nothing until i = 2.
@@ -689,7 +705,7 @@ component pss_top {""" + ONE + """
     bit[k::sq(2)] p = 0xFF;
     message(LOW, "%u", p);
   }
-}""", ["15"], xfail=on(ALL, I18), covers=("DT-INT.3", "FN-PURE.4")),
+}""", ["15"], covers=("DT-INT.3", "FN-PURE.4")),
 
     # Without an initializer, a value of a type whose domain excludes 0 takes
     # the domain's smallest value (7.2.1 d); the domain is intersected with
@@ -842,23 +858,6 @@ component pss_top {""" + ONE + """
 }""", ["ff ffff 1 8", "ff 1 100", "pos"],
         covers=("EX-SEL.7", "EX-WIDTH.1")),
 }
-
-pyvm_xfail(CASES, 'pyvm: a 64-bit shift by 64 gives 1, want 0 (shift count taken mod 64)',
-           'a 64-bit shift by 64')
-pyvm_xfail(CASES, BC_SELECT,
-           'a bit select and the high half of 64 bits',
-           'a bit select with a run-time index',
-           'a part and a bit select assigned',
-           'a part select as a compound-assignment target',
-           'a part select read',
-           'a value built bit by bit',
-           'selects are unsigned in a wider context')
-pyvm_xfail(CASES, BC_DOMAIN,
-           'a domain-typed field')
-pyvm_xfail(CASES, BC_ARRAY,
-           'a part select of a field of an array element, compound-assigned',
-           'selects of a package static constant',
-           'selects of a static constant')
 
 test_construct = define_tests(CASES)
 

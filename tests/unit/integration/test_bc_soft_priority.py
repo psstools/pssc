@@ -75,8 +75,53 @@ def test_an_extension_wins_over_the_type_it_extends():
                "extend action pss_top::A { constraint soft x == 7; }") == {7}
 
 
-def test_a_soft_under_a_condition_is_refused_by_line():
+_C = "component pss_top { action A { rand bit[4] x; rand bit[4] y; constraint { %s } } }"
+
+
+def test_a_soft_under_a_taken_if_holds_and_the_else_soft_is_free():
+    # 4e: `if (c) { soft e; }` is `soft (c -> e)` (LRM 13.1.12)
+    body = "y == %d; if (y > 7) { soft x == 1; } else { soft x == 2; }"
+    assert _xs(_C % (body % 9)) == {1}
+    assert _xs(_C % (body % 3)) == {2}
+
+
+def test_a_soft_under_an_untaken_if_constrains_nothing():
+    assert len(_xs(_C % "y == 3; if (y > 7) { soft x == 1; }")) > 1
+
+
+def test_a_soft_under_an_implication_and_a_nested_if():
+    assert _xs(_C % "y == 9; y > 7 -> { soft x == 4; }") == {4}
+    assert _xs(_C % "y == 9; if (y > 1) { if (y > 5) { soft x == 8; } }") == {8}
+
+
+def test_a_hard_constraint_beside_a_conditional_soft_still_holds():
+    assert all(x > 4 for x in _xs(_C % "y == 3; if (y > 1) { soft x == 1; x > 4; }"))
+
+
+def test_a_conditional_soft_ranks_by_its_place_in_the_block():
+    # calibrated: each order gives the later soft
+    assert _xs(_C % "y == 2; soft x == 5; if (y < 9) { soft x == 6; }") == {6}
+    assert _xs(_C % "y == 2; if (y < 9) { soft x == 6; } soft x == 5;") == {5}
+
+
+def test_a_soft_in_a_foreach_ranks_the_later_element_higher():
+    # LRM 13.1.12: one soft per element, the later one wins
+    assert _xs("component pss_top { action A { rand bit[4] x; rand bit[4] a[3]; "
+               "constraint { foreach (a[i]) { a[i] == i + 4; soft x == a[i]; } } } }") == {6}
+
+
+def test_a_dist_under_a_condition_is_refused_by_line():
     with pytest.raises(UnsupportedConstructError,
-                       match=r"line \d+: 'soft' constraint in 'c1' is not supported yet"):
+                       match=r"line \d+: 'dist' constraint in 'c1' is not supported yet"):
         solve_many("component pss_top { action A { rand bit[4] x; rand bit[4] y; "
-                   "constraint c1 { if (y > 1) { soft x == 1; } } } }", seeds=[0])
+                   "constraint c1 { if (y > 1) { dist x in [1, 2]; } } } }", seeds=[0])
+
+
+def test_a_dist_ranks_below_a_soft():
+    # CS.53: a soft that conflicts with a dist holds; the dist only biases
+    assert _xs(_C % "dist x in [1 := 10, 2 := 10]; soft x == 5;") == {5}
+
+
+def test_a_default_discards_a_conflicting_soft():
+    # X.3: `default` is hard unless disabled, so the soft is dropped
+    assert _xs(_C % "default x == 3; soft x == 9;") == {3}

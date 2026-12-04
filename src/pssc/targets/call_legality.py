@@ -280,6 +280,10 @@ _NO_C_STRING = ("it returns a PSS string, and the C lowering has no string "
                 "representation or ownership model")
 _NO_C_PRNG = ("it needs a PRNG in the core header, and seeding/determinism is a "
               "policy decision the SV target gets from the simulator for free")
+# The C op-model runs `exec init_down`/`init_up`, but its accesses go straight
+# to the platform: no executor is modelled, so an assignment would be lost.
+_NO_C_EXECUTOR = ("the C op-model has no executors: its memory and register "
+                  "accesses go straight to the platform's functions")
 # Updated 2026-08-13 (C3). The C target grew a depth-1 channel_c runtime, so the
 # two NON-blocking calls are now renderable and only the blocking pair is not.
 # The old reason cited `_reject_channels`, which no longer exists.
@@ -435,6 +439,8 @@ register_extension("op-model-c", [
         _e("format_string", Disposition.UTILITY, BOTH, "19", _NO_C_STRING),
         _e("urandom",       Disposition.UTILITY, BOTH, "21.4", _NO_C_PRNG),
         _e("urandom_range", Disposition.UTILITY, BOTH, "21.4", _NO_C_PRNG),
+        _e("set_executor", Disposition.STRUCTURAL, SOLVE_ONLY, "21.7.2.6",
+           _NO_C_EXECUTOR),
         _e("get",     Disposition.CHANNEL, TARGET_ONLY, "21.9.1",
            _NO_C_BLOCKING_CHANNEL),
         _e("put",     Disposition.CHANNEL, TARGET_ONLY, "21.9.1",

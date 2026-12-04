@@ -200,9 +200,12 @@ Functional coverage
 -------------------
 
 A covergroup written inline in an action is sampled once per traversal of
-the action, when its values are final: after ``post_solve`` (so a field
-``post_solve`` sets is sampled with its new value), else right after the
-solve, before the action's body:
+the action, when the action completes, after its body and activity (LRM
+15.6): after ``exec body`` for an atomic action, after the activity for a
+compound one. A field that ``post_solve`` or ``exec body`` sets is sampled
+with its new value, and so is a child's field read through its handle. A
+``return`` in ``exec body`` samples before it leaves; an action that ends in
+an error is not sampled:
 
 .. code-block:: none
 
@@ -222,14 +225,32 @@ solve, before the action's body:
        } cfg_cg;
    }
 
-Supported on bc: value, range and open-range bins, ``b[]`` and ``b[N]``
+Supported on bc: value, range and open-range bins (``[12..]`` runs to
+the top of the coverpoint's type, ``[..2]`` from its bottom), ``b[]`` and ``b[N]``
 array bins, ``with`` filters, ``default``, ``ignore_bins`` and
 ``illegal_bins``, coverpoint and cross ``iff``, crosses with their
-automatic bins and select bins. A coverpoint without ``bins`` gets
+automatic bins and select bins, and a cross naming a variable rather than a
+coverpoint (``aXb : cross a, b;``), which crosses an implicit coverpoint of
+that name with automatic bins. A coverpoint without ``bins`` gets
 automatic bins: one per enumerator for an enum, else one per value up to 64
 values, else 64 equal ranges. An illegal bin's hits are counted, and a run
-that hits one fails at the bin's declaration (LRM 19.3.4), in ``pssc test``
-with or without ``--cov``, and in simulation.
+that hits one, a coverpoint's or a cross's, fails at the bin's declaration
+(LRM 19.3.4), in ``pssc test`` with or without ``--cov``, and in simulation.
+
+A bin value the coverpoint's type cannot hold gives a warning, one per
+value or range (LRM 18.3.7): a single value is left out, and a range is cut
+to the values the type holds (``bins b = [1, 2..5, 6..10]`` on a
+``bit[3]`` is ``[1, 2..5, 6..7]``, with ``t.pss:7: coverpoint 'p1': bins
+'b' value 6..10 is outside the coverpoint's type (bit[3], 0..7); cut to
+6..7``). A bin left with no values, because its values are outside the
+type or are all ``ignore_bins`` or ``illegal_bins`` values, is empty and is
+left out of coverage (LRM 18.3.5, 18.3.6): it is not in the report, does
+not count in the score, and makes no cross bins. A coverpoint whose
+declared bins are all empty gets no automatic bins.
+
+``pssc test`` and ``pssc run`` print these warnings, and those of
+``detect_overlap`` (below), on stderr as ``file:line: warning: ...``, on
+every run, also when the daemon reuses an image it lowered before.
 
 A covergroup type, declared in a package or a component, is sampled the
 same way at each of its instances in an action; an argument binds a
@@ -250,13 +271,30 @@ parameter to one of the action's fields, by position or by name:
 Each instance has its own counts (``pss_top::A::cx``, ``pss_top::A::cy``)
 and names its type (``"type": "cg_t"`` in the report).
 
-A covergroup in a struct (inline, or an instance of a type) is sampled when
-the struct is randomized (LRM 19.1): at the sample point of each action
-with a ``rand`` field of that struct type, nested structs included. Each
-field is its own instance, named by its path (``pss_top::A::s.cg``); an
-inline struct covergroup reports the type ``S::cg``. A struct field that is
-not ``rand`` is not sampled. PSS has no explicit ``sample()``: a call such
+A covergroup in a struct (inline, or an instance of a type) is sampled with
+the context that holds the struct (LRM 18.6 Table 23): at the sample point of
+each action with a field of that struct type, ``rand`` or not, nested structs
+included, so a value set in ``exec body`` is seen. A struct inside a flow
+object is sampled with the object (by its producer), one inside a resource
+object by each action that claims it. Each field is its own instance, named
+by its path (``pss_top::A::s.cg``, ``pss_top::W::o.s.cg``); an inline struct
+covergroup reports the type ``S::cg``. PSS has no explicit ``sample()``: a call such
 as ``cg.sample()`` is an "unknown identifier" error at its line.
+
+A covergroup in a buffer, stream or state object is sampled by the action
+that outputs the object (an inferred producer too), at that action's sample
+point, and is named by the output (``pss_top::W::o.cs``, ``o[1].cs`` for an
+element of an output array). One in a resource object is sampled when each
+action that locks or shares the resource starts, after the solve that picks
+the instance and before ``exec body`` (``pss_top::A::r.cs``). The LRM samples
+a resource once, before the first action that claims it; pssc samples it at
+every claim, so an instance claimed twice counts its hits twice (the bins
+covered are the same).
+
+A coverpoint on a variable may be left unlabeled and takes its name
+(``coverpoint y;`` is ``y``); a coverpoint on any other expression must be
+labeled, else it is an error at the expression (``t.pss:6:24: error:
+coverpoint on expression 'a+1' requires a label``).
 
 Options (LRM 19.6) change how coverage is graded, never what is counted.
 They may be set in a covergroup or covergroup type, in an instance's
@@ -276,16 +314,40 @@ They may be set in a covergroup or covergroup type, in an instance's
 - ``goal``: the score a covergroup should reach; ``pssc cov report`` lists
   each covergroup's score and goal and marks one ``below goal``;
 - ``auto_bin_max``: how many automatic bins a coverpoint gets (64);
-- ``comment``, ``per_instance``, ``name``, ``detect_overlap``: accepted.
+- ``name``: names the instance in the report; ``pssc cov report`` prints
+  it before the instance's path (``a_values (pss_top::A::ct)``), and the
+  JSON report gives it as ``label``;
+- ``comment``: kept in the JSON report's ``options``;
+- ``detect_overlap``: on a coverpoint, or on its covergroup for all its
+  coverpoints; two ``bins`` whose values overlap give a warning at the
+  later one, naming both (``t.pss:7: coverpoint 'cp_a': bins 'mid' overlaps
+  bins 'lo' (value 3..5)``). ``ignore_bins`` and ``illegal_bins`` are not
+  compared, and a bin's ``with`` filter is not applied first.
+- ``per_instance = true``: a covergroup reached from the root action through
+  named handles only is collected per instance, named by its path
+  (``entry.a1.cg``, its ``type`` the per-type collection); one reached
+  through a ``do`` traversal is collected per type (LRM 18.7.2). In a
+  ``.cdb`` an instance is a covergroup of its type's component. Only the
+  Python VM separates instances. A buffer, stream, state or resource
+  object's covergroup is collected per pool, named
+  ``<pool path>.<covergroup>`` (``pss_top.b1_p.cs``), and rolled up under
+  its type in ``types``.
 
-Any other name, or a value that is not a constant, is an error at its line.
+Any other name, a value that is not a constant, or an option set twice in
+one place, is an error at its line (an instance's ``with`` may still set
+an option its type sets: the instance's wins).
 
 ``pssc test --cov`` counts the bins; the JSON report has them under
 ``covergroups`` (per covergroup: ``samples``, ``coverpoints`` and
 ``crosses``, every bin listed with its hits, and ``options`` where set)
 and a total under ``summary.covergroups`` (bins covered, at ``at_least``).
 ``pssc cov report --json`` adds ``covergroups``: each one's score
-(``pct``), ``goal``, ``met`` and per-coverpoint scores. In a ``.cdb``, each covergroup sits under its
+(``pct``), ``goal``, ``met`` and per-coverpoint scores, and ``types``:
+each covergroup type that has instances (a per-instance path
+``entry.a1.cg``, or ``A::cx`` of a covergroup type ``cg_t``), graded over
+its own collection's samples and all of its instances' (``samples``,
+``instances``, then the same fields); the instances keep their own
+collections, and ``summary`` does not count the type twice. In a ``.cdb``, each covergroup sits under its
 component's type, named ``<action>::<instance>``, with the code and register
 coverage of the same run.
 

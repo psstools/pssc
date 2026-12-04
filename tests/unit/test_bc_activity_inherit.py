@@ -57,7 +57,7 @@ def test_inherited_activity_reaches_two_levels(tmp_path):
 def test_super_runs_the_base_activity_in_place(tmp_path):
     """F1c: `super;` runs the base's activity where it is written."""
     body = ("  action T : P { X c; constraint c.v == 3;\n"
-            "    activity { c; super; c; } }\n")
+            "    activity { c; super; { c; } } }\n")
     assert _calls(tmp_path, body) == [3, 1, 2, 3]
 
 

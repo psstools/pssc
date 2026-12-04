@@ -6,13 +6,9 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, PY_LAZY_SUB, Refused
-from ._matrix import pyvm_xfail, BC_CALL_TARGET
 
 W66 = ("W66: `in` over a component array compares the components by value: "
        "the C/C++ does not compile")
-
-W60 = ("W60: solve-ness is classified by short name across the model, so a "
-       "target function sharing a solve function's name is refused")
 
 #: C++ does not lower init blocks yet (P6); C does (P4 W3).
 INIT_NOT_LOWERED = {"cpp": Refused([r"`exec init_down` is not lowered by "
@@ -388,8 +384,11 @@ component pss_top {""" + ONE + """
     message(LOW, "%d", s.size());
     if (s[1] in s) { message(LOW, "in"); }
     if (t[0] in s) { message(LOW, "bad"); } else { message(LOW, "out"); }
+    int i = 2;
+    if (s[i] in s) { message(LOW, "dyn in"); }
+    if (s[i] in t) { message(LOW, "bad"); } else { message(LOW, "dyn out"); }
   }
-}""", ["3", "in", "out"],
+}""", ["3", "in", "out", "dyn in", "dyn out"],
         xfail=on(("c", "cpp"), W66),
         covers=("DT-ARR.15", "EX-IN.10")),
 
@@ -487,8 +486,22 @@ component pss_top {
     k = c1.func5(1);
   }
   target function void run() { a.STS.write_val(k + c2.func5(1)); }
-}""", ["write 32 0x1004 0x5"], xfail=on(ALL, W60),
+}""", ["write 32 0x1004 0x5"],
         covers=("FN-SOLVE.4", "FN-CALL.6")),
+
+    # ... and c1's, the solve one, stays out of target code.
+    "a derived type's solve function called from a target function": Case("""
+component base_c { function int func5(int x); }
+component c1_c : base_c { solve function int func5(int x) { return x + 1; } }
+component c2_c : base_c { target function int func5(int x) { return x + 2; } }
+component pss_top {
+  ga_c a;
+  c1_c c1;
+  c2_c c2;
+  solve function void initialize(addr_handle_t base) { a.set_handle(base); }
+  target function void run() { a.STS.write_val(c1.func5(1) + c2.func5(1)); }
+}""", Refused([r"m\.pss:\d+:\d+: .*'func5' is a solve function"]),
+        covers=("FN-SOLVE.4",)),
 
     # --- P5.3: exec blocks of one kind, extension, `super;` -------------------
     # Several blocks of a kind in one scope are one block, in source order
@@ -536,8 +549,6 @@ component pss_top {""" + ONE + """
   target function void run() { message(LOW, "run"); }
 }""", ["dd0", "bd1", "bd2", "md", "dd", "mu", "bu", "run"],
         refused=INIT_NOT_LOWERED,
-        xfail={"pyvm": "be-bc lowers no `super;` (StmtSuper): 'unsupported "
-                       "statement StmtSuper in bc procedural code'"},
         covers=("ST-SUPER.1", "ST-SUPER.3", "ST-SUPER.4", "ST-SUPER.7",
                 "ST-RET.3", "EXEC-KIND.7")),
 
@@ -555,9 +566,32 @@ component pss_top {""" + ONE + """
   target function void run() { message(LOW, "run"); }
 }""", ["bd1", "bd2", "shu", "run"], refused=INIT_NOT_LOWERED,
         covers=("ST-SUPER.2",)),
-}
 
-pyvm_xfail(CASES, BC_CALL_TARGET,
-           'size() of and in over a component array')
+    # `override { type ... }` in a component retypes the instance fields it
+    # reaches (LRM 17.5); op-model-py built `leaf_c` for both, silently.
+    "a component type override retypes sub-components": Case("""
+component leaf_c { target function int k() { return 1; } }
+component leaf2_c : leaf_c { target function int k() { return 2; } }
+component mid_c { leaf_c a; }
+component pss_top {""" + ONE + """
+  override { type leaf_c with leaf2_c; }
+  mid_c m;
+  leaf_c l;
+  target function void run() { a.STS.write_val(m.a.k() * 16 + l.k()); }
+}""", ["write 32 0x1004 0x22"], covers=("INH-OVR",)),
+
+    # ...an instance override beats the type override, and a component
+    # array's element type is retyped too.
+    "a component instance override and an overridden array": Case("""
+component leaf_c { target function int k() { return 1; } }
+component leaf2_c : leaf_c { target function int k() { return 2; } }
+component leaf3_c : leaf_c { target function int k() { return 3; } }
+component pss_top {""" + ONE + """
+  override { type leaf_c with leaf2_c; instance l with leaf3_c; }
+  leaf_c l;
+  leaf_c arr[2];
+  target function void run() { a.STS.write_val(arr[1].k() * 16 + l.k()); }
+}""", ["write 32 0x1004 0x23"], covers=("INH-OVR",)),
+}
 
 test_construct = define_tests(CASES)

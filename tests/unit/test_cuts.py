@@ -135,7 +135,7 @@ def test_a_construct_bc_cannot_lower_is_reported_not_a_crash(tmp_path, capsys):
     f.write_text("""
 component pss_top {
   action A { rand bit[8] x; }
-  action T { activity { repeat (2) { A a; a; } } }
+  action T { activity { A a; a; a; } }
 }
 """)
     assert cli.main(["cuts", str(f), "--root", "pss_top"]) == 1

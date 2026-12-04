@@ -208,17 +208,12 @@ component pss_top {
     PSSToScenarioPass(root="pss_top", exports=["A"]).lower(ctx)
 
 
-def test_a_label_on_a_replicate_statement_is_refused():
-    """ActivityReplicate.label is the `R[]:` iteration label; a statement
-    label has no slot."""
-    ctx = _translate("""\
-component pss_top {
-    action B { }
-    action A { activity { L: replicate (2) do B; } }
-}
-""")
-    assert any(e.startswith("line 3: a label on a replicate statement")
-               for e in ctx.errors), ctx.errors
+def test_a_label_on_a_replicate_statement_is_carried():
+    """ActivityReplicate.label is the `R[]:` iteration label; the statement
+    label has its own field (4a: ACT-REP.5)."""
+    stmt, = _activity("L: replicate (2) R[]: do B;")
+    assert isinstance(stmt, A.ActivityReplicate)
+    assert (stmt.stmt_label, stmt.label) == ("L", "R")
 
 
 def test_an_iteration_label_is_carried():

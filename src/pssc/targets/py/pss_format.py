@@ -57,9 +57,6 @@ def _pss_parse(fmt):
                 raise ValueError("malformed '%%%%' at offset %d" % j)
             i = m.end()
             continue
-        if conv == "p":
-            raise ValueError("%p is not supported: this model has no "
-                             "chandle values to print")
         prec = m.group("prec")
         out.append((j, m.end(), m.group("flags"),
                     int(m.group("width")) if m.group("width") else None,
@@ -131,6 +128,10 @@ def _pss_fmt(fmt, *args):
                 out.append(_pss_text(spec, name[0] if name else str(value)))
         elif conv == "s":
             out.append(_pss_text(spec, value))
+        elif conv == "p":
+            # a chandle in hexadecimal with a leading 0x (21.1.1)
+            out.append(_pss_pad(spec[3], spec[2],
+                                "0x%x" % ((value or 0) & 0xFFFFFFFFFFFFFFFF)))
         elif conv in "efgEG":
             out.append(_pss_float(spec, value))
         elif ty[0] == "i":
@@ -172,7 +173,7 @@ def check_args(name: str, fmt: str, vals, type_of):
             raise ValueError(
                 f"{where}: cannot determine its PSS type, which %{conv} needs "
                 f"to print it")
-        ok = {"n": ("bool", "enum"), "s": ("string",)}.get(
+        ok = {"n": ("bool", "enum"), "s": ("string",), "p": ("chandle",)}.get(
             conv, ("float",) if conv in "efgEG" else ("int", "bool", "enum"))
         if t.kind not in ok:
             raise ValueError(

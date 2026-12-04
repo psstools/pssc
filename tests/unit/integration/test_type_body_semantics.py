@@ -113,7 +113,8 @@ extend action pss_top::A {
     assert "in_b" in names and "r" in names
 
 
-def test_a_second_activity_is_refused_not_a_replacement():
+def test_a_second_activity_joins_the_first_in_a_schedule():
+    """LRM 12: not a replacement; both run as one `schedule` (4c1)."""
     ctx = _translate("""\
 component pss_top {
     action B { }
@@ -124,8 +125,10 @@ component pss_top {
     }
 }
 """)
-    assert any(e.startswith("line 6: a second activity in action 'pss_top::A'")
-               for e in ctx.errors), ctx.errors
+    assert not ctx.errors, ctx.errors
+    act = ctx.type_map["pss_top::A"].activity_ir
+    assert [type(s).__name__ for s in act.stmts] == ["ActivitySchedule"]
+    assert len(act.stmts[0].stmts) == 2
 
 
 def test_merging_blocks_that_declare_the_same_local_is_refused():

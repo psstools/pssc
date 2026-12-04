@@ -5,11 +5,8 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, Refused
-from ._matrix import pyvm_xfail, BC_CALL_TARGET
 
 E26 = "E26: a static const struct: 'unsupported field initializer ExprStructLiteral'"
-E33 = ("E33: a call on a base instance of a function only a derived type "
-       "defines is not refused (c, py: unlocated ValueError)")
 
 
 CASES = {
@@ -161,7 +158,7 @@ component pss_top {""" + ONE + """
         covers=("FN-PARAM", "DT-CONST")),
 
     # A static function called by its base type's name (20.2, IP-64): the
-    # call is not polymorphic. ast2ir refuses a call by type (I11).
+    # call is not polymorphic, and `base_c::f` names the base's (20.2.1 c).
     "a static function called through its base type": Case("""
 component base_c {
   static function int f(int x) { return x + 1; }
@@ -173,10 +170,26 @@ component der_c : base_c {
 component pss_top {""" + ONE + """
   der_c d;
   target function void run() { message(LOW, "%d %d", base_c::f(5), d.g()); }
-}""", Refused([r"line \d+: this expression is a 'ExprRefPathStaticRooted', "
-               r"which has no translation"]),
+}""", ["6 2"],
+        xfail=on(("c", "cpp", "py", "sv"),
+                 "comp_inherit refuses der_c's static f shadowing base_c's with "
+                 "another signature, as a ValueError with no line"),
         covers=("FN-VIRT", "FN-CALL", "IP-64", "FN-DECL.2", "FN-CALL.3",
                 "FN-VIRT.5")),
+
+    # `comp_t::sf()` from another component, and through a derived type
+    # (20.2.1 c): the static the linker resolves, with no instance.
+    "a static function called by its type's name": Case("""
+component u_c {
+  static function int sg(int a) { return a * 3; }
+}
+component v_c : u_c { }
+component pss_top {""" + ONE + """
+  target function void run() { message(LOW, "%d %d", u_c::sg(2), v_c::sg(5)); }
+}""", ["6 15"],
+        refused={t: Refused([r"'u_c::sg' is a package-scope function"])
+                 for t in ("c", "cpp")},
+        covers=("FN-DECL.2", "FN-CALL.3")),
 
     # --- P5.3: declarations, definitions and calls -------------------------------
     # A scalar is passed by value (20.3.2): the callee's write to its
@@ -326,7 +339,7 @@ component pss_top {""" + ONE + """
   der_c d;
   base_c b;
   target function void run() { a.STS.write_val(d.f(1)); a.STS.write_val(b.f(1)); }
-}""", Refused([r"\bf\b"]), xfail=on(ALL, E33),
+}""", Refused([r"\bf\b"]),
         covers=("FN-DECL.7", "FN-CALL.7")),
 
     # `const` is part of the signature: it appears in a redeclaration (20.2.3 c).
@@ -410,10 +423,5 @@ component pss_top {""" + ONE + """
   target function void run() { message(LOW, "%d", f(P)); }
 }""", ["7"], covers=("DT-CONST", "DT-CONST.5")),
 }
-
-pyvm_xfail(CASES, 'pyvm: an inherited body calls the shadowing static function, not its own (101, want 2)',
-           'a shadowed static function called from an inherited body')
-pyvm_xfail(CASES, BC_CALL_TARGET,
-           'a virtual call in a loop and super')
 
 test_construct = define_tests(CASES)

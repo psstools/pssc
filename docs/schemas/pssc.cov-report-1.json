@@ -17,6 +17,7 @@
         "registers": {"$ref": "#/$defs/ratio"}, "bins": {"$ref": "#/$defs/ratio"}
       }
     },
+    "types": {"type": "array", "description": "Each covergroup type that has instances (entries naming it as their type: a per-instance path such as entry.a1.cg, or a typed instance such as A::cx), graded over its own collection's samples and all of its instances' (LRM 18.7, per-type collection), sorted by name. Not counted in summary.", "items": {"type": "object", "required": ["name", "samples", "instances", "pct", "goal", "met", "weight", "points"], "properties": {"name": {"type": "string"}, "samples": {"type": "integer"}, "instances": {"type": "array", "items": {"type": "string"}}, "pct": {"type": "number"}, "goal": {"type": "integer"}, "met": {"type": "boolean"}, "weight": {"type": "integer"}, "points": {"type": "object"}}}},
     "covergroups": {
       "type": "array", "description": "PSS covergroups graded by their options (LRM 19.6), sorted by name.",
       "items": {
@@ -24,6 +25,7 @@
         "required": ["name", "pct", "goal", "met", "weight", "points"],
         "properties": {
           "name": {"type": "string"},
+          "label": {"type": "string", "description": "The instance's option.name (LRM 19.6), when set; name stays its unique path."},
           "pct": {"type": "number", "description": "Weighted mean of its coverpoints' and crosses' scores."},
           "goal": {"type": "integer"}, "met": {"type": "boolean"}, "weight": {"type": "integer"},
           "points": {"type": "object", "description": "Coverpoint or cross -> covered (bins with hits >= at_least), total, pct, weight, goal."}

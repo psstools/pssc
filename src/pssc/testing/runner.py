@@ -21,6 +21,7 @@ rewrite. ``-j N`` (``run(jobs=)``) forks workers; results stay in order.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import random
@@ -200,6 +201,43 @@ class _Image:
     #: action field names by type, for an image read from a file (no IR
     #: context to take them from; ``build_cmd.load``)
     fields: Optional[Dict[str, List[str]]] = None
+    #: the lowering's coverage warnings (``file:line: warning: ...``), kept
+    #: with the image so a run that reuses it (the daemon) prints them too
+    warnings: List[str] = field(default_factory=list)
+
+
+@contextlib.contextmanager
+def _coverage_warnings(out: List[str]):
+    """Collect each coverage warning the lowering gives (``CoverageWarning``:
+    ``option.detect_overlap``, a bin value outside its coverpoint's type)
+    into *out* as ``file:line: warning: ...``, every time (Python's default
+    filter shows a warning once per process). Other warnings go on as they
+    were."""
+    import warnings
+    try:
+        from zuspec.be.bc.lower.coverage import CoverageWarning
+    except ImportError:   # an older be-bc: no coverage warnings
+        yield
+        return
+    with warnings.catch_warnings(record=True) as got:
+        warnings.simplefilter("always", CoverageWarning)
+        yield
+    for w in got:
+        if not issubclass(w.category, CoverageWarning):
+            # through the caller's filters, as if not caught
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+            continue
+        text = str(w.message)
+        loc, sep, rest = text.partition(": ")
+        out.append("%s: warning: %s" % (loc, rest) if sep and ":" in loc
+                   else "warning: %s" % text)
+
+
+def print_warnings(image: "_Image") -> None:
+    """Print *image*'s lowering warnings to stderr."""
+    import sys
+    for w in image.warnings:
+        print(w, file=sys.stderr)
 
 
 def _build_image(ctx, comp: str, functions: Sequence[str] = (),
@@ -232,18 +270,21 @@ def _build_image(ctx, comp: str, functions: Sequence[str] = (),
         setup, teardown = hooks(ctx, comp)
         # the interrupt handler, when the root has one (vm.Session.irq_entry)
         irq = function_of(ctx, comp, _vm.IRQ_HANDLER)
-        model = bc_session.lower(ctx, comp,
-                                 functions=list(functions) + setup + teardown
-                                 + ([irq] if irq else []),
-                                 debug=debug,
-                                 reg_semantics=(_reg_semantics.load(reg_semantics)
-                                                if reg_semantics else None),
-                                 every_tree=every_tree)
+        warned: List[str] = []
+        with _coverage_warnings(warned):
+            model = bc_session.lower(ctx, comp,
+                                     functions=list(functions) + setup + teardown
+                                     + ([irq] if irq else []),
+                                     debug=debug,
+                                     reg_semantics=(_reg_semantics.load(reg_semantics)
+                                                    if reg_semantics else None),
+                                     every_tree=every_tree)
         model.allows = allows(ctx)
         entries = bc_session.entries(model)
         return _Image(model=model, entries=entries,
                       setup=[entries[s] for s in setup],
-                      teardown=[entries[s] for s in teardown])
+                      teardown=[entries[s] for s in teardown],
+                      warnings=warned)
     except Exception as e:
         return _Image(error=e)
 
@@ -1082,6 +1123,7 @@ def _run_item(images: Dict[str, "_Image"], functions: Dict[str, List[str]],
             lambda: _build_image(ctx, item.comp, fns, debug=debug,
                                  reg_semantics=reg_semantics,
                                  every_tree=tree))
+        print_warnings(images[item.comp])
     image = images[item.comp]
     counts = None
     if cov is not False and cov is not None and image.error is None:

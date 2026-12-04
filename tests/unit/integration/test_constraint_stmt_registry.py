@@ -154,13 +154,13 @@ def test_soft_is_kept_at_any_depth(body, shape):
     assert "untranslated" not in _c1_fn(ctx).metadata
 
 
-def test_bc_refuses_to_solve_a_block_with_a_conditional_soft_statement():
-    """A top-level `soft` solves (F3.2); one under a condition is refused by line."""
+def test_bc_refuses_to_solve_a_block_with_a_conditional_dist_statement():
+    """A `soft` under a condition solves (4e); a `dist` there is refused by line."""
     from zuspec.ir.core.xf import PSSToScenarioPass
     from zuspec.ir.core.xf.validate import UnsupportedConstructError
-    ctx = _translate("x < 10; if (x > 1) { soft x == 3; }")
+    ctx = _translate("x < 10; if (x > 1) { dist x in [0..3]; }")
     with pytest.raises(UnsupportedConstructError,
-                       match=r"line 1: 'soft' constraint in 'c1'"):
+                       match=r"line 1: 'dist' constraint in 'c1'"):
         PSSToScenarioPass(root="pss_top", exports=["A"]).lower(ctx)
 
 

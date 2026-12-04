@@ -158,6 +158,9 @@ def sv_member_type(dtype) -> str:
     if cn == "DataTypeChandle":
         # As a local or parameter (lower_progseq `sv_type`): an address.
         return "addr_handle_t"
+    if cn == "DataTypeString":
+        # only in an unpacked struct: a packed_s<> member is a scalar
+        return "string"
     raise ValueError(f"unsupported SV struct member type {cn}")
 
 

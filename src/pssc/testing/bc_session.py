@@ -52,6 +52,8 @@ def lower(ctx, comp: str, functions: Sequence[str] = (), debug: bool = False,
     _refuse_alloc_modes(ctx, claims)
     _place_claims(ctx, comp, claims)
     _mark_flow_carry(ctx)
+    from ..targets.bit_select import lower as lower_selects
+    lower_selects(ctx)
     module = PSSToScenarioPass(root=comp).lower(ctx)
     model = lower_module(module, solve_unconstrained=True,
                          entry_functions=list(functions), reg_offset=_reg_offset,

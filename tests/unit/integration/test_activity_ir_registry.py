@@ -117,13 +117,15 @@ CASES = {
         lambda: A.ActivityReplicate(count=_c(2), label="R", body=[_b()]),
         LOWERS),
     "ActivitySchedule": (lambda: A.ActivitySchedule(stmts=[_b(), _b()]), LOWERS),
+    # A target never traversed holds vacuously (LRM 16.2 d); one relating
+    # members of different blocks is refused (test_activity_bc_runs.py).
     "ActivitySchedule[constraint]": (
         lambda: A.ActivitySchedule(stmts=[_b(), A.ActivitySchedulingConstraint(
             is_parallel=True, targets=[_self("x")])]),
-        Refused("schedule")),
+        LOWERS),
     "ActivitySchedulingConstraint": (
         lambda: A.ActivitySchedulingConstraint(is_parallel=False),
-        Refused("not members of one schedule")),
+        LOWERS),
     "ActivitySelect": (
         lambda: A.ActivitySelect(branches=[A.SelectBranch(body=[_b()]),
                                            A.SelectBranch(body=[_b()])]),

@@ -123,7 +123,16 @@ def test_bind_range_expands_to_elements():
         "gfx[0].producer.out", "gfx[1].producer.out"]
 
 
-def test_open_bind_range_is_a_located_error():
+def test_open_bind_range_runs_to_the_array_end():
+    """An open range (LRM Ex 114 `mem[1..].*`) is kept for the pool table,
+    which alone knows the array's size."""
     ctx = _translate(_GFX % "bind gfx0.dpool { gfx[1..].producer.out };")
-    assert any("constant and closed" in e and "line 10" in e
+    assert not ctx.errors, ctx.errors
+    assert ctx.type_map["pss_top"].pool_binds[0].field_paths == [
+        "gfx[1:].producer.out"]
+
+
+def test_non_constant_bind_range_is_a_located_error():
+    ctx = _translate(_GFX % "int n; bind gfx0.dpool { gfx[n..].producer.out };")
+    assert any("must be constant" in e and "line 10" in e
                for e in ctx.errors), ctx.errors

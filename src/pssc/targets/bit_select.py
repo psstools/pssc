@@ -21,7 +21,7 @@ from typing import Any, Optional
 from ..diag import Refusal
 from .progseq_model import _dt_name
 
-__all__ = ["BitSelect", "bit_select", "const_value"]
+__all__ = ["BitSelect", "bit_select", "const_value", "lower"]
 
 
 def const_value(e) -> Optional[int]:
@@ -95,3 +95,38 @@ def bit_select(e, types) -> Optional[BitSelect]:
         raise Refusal(f"bit select [{lo}] is outside a {bt.width}-bit "
                       f"value", sl, e)
     return BitSelect(e.value, sl, lo, 1, bt.width)
+
+
+def lower(ctx) -> None:
+    """Rewrite, in place, each select in the function bodies of ``ctx``'s
+    types and packages (constraints excepted) into an ``ExprPartSelect``, for a back end that
+    lowers IR without ``ExprTypes`` (bc): the decision stays the one
+    :func:`bit_select` makes. A select it refuses is left as it was, for
+    the back end to refuse where it is used."""
+    import zuspec.ir.core as ir
+    from .array_methods import _rewrite
+    from .expr_types import ExprTypes
+    from .ir_walk import walk
+    fns = getattr(ctx, "functions", None) or {}
+    owned = [(None, f) for f in (fns.values() if isinstance(fns, dict) else fns)]
+    for dtype in list((getattr(ctx, "type_map", None) or {}).values()):
+        owned += [(dtype, f) for f in getattr(dtype, "functions", None) or ()]
+    for dtype, fn in owned:
+        if not getattr(fn, "body", None):
+            continue
+        if (getattr(fn, "metadata", None) or {}).get("_is_constraint"):
+            # The solver translates a select in a constraint itself (from
+            # the subscript, by the operand's type), not an ExprPartSelect.
+            continue
+        types, sels = ExprTypes(fn, dtype, ctx), {}
+        for n in walk(fn.body):
+            try:
+                sel = bit_select(n, types)
+            except Refusal:
+                continue
+            if sel is not None:
+                sels[id(n)] = sel
+        if sels:
+            _rewrite(fn.body, lambda n: ir.ExprPartSelect(
+                value=n.value, base=sels[id(n)].lo, width=sels[id(n)].width,
+                loc=getattr(n, "loc", None)) if id(n) in sels else None)

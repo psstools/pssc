@@ -308,11 +308,43 @@ def test_struct_override_must_be_a_subtype(tmp_path):
                in str(e) for e in c.errors), c.errors
 
 
-def test_struct_field_inside_a_struct_is_refused(tmp_path):
-    c = _translate(tmp_path, STRUCTS + "  struct W { rand S s; }\n"
-                   "  action T { override { type S with S2; } rand W w; }\n")
-    assert any("the type of a field of struct 'W', is not supported yet"
-               in str(e) for e in c.errors), c.errors
+NESTED = STRUCTS + """\
+  struct W { rand S s; rand S t; }
+  struct WD : W { }
+  action V { rand W w; exec body { comp.probe(w.s.v); comp.probe(w.t.v); } }
+"""
+
+
+def test_struct_override_reaches_a_struct_field_inside_a_struct(tmp_path):
+    # OVR.6: the override applies to struct attribute fields at any depth.
+    body = NESTED + ("  action T { override { type S with S2; } rand W w;\n"
+                     "    exec body { comp.probe(w.s.v); comp.probe(w.t.v); } }\n")
+    assert _calls(tmp_path, body) == [7, 7]
+
+
+def test_struct_instance_override_through_a_struct(tmp_path):
+    body = NESTED + ("  action T { override { type S with S2; instance w.t with S3; }\n"
+                     "    rand W w; exec body { comp.probe(w.s.v); comp.probe(w.t.v); } }\n")
+    assert _calls(tmp_path, body) == [7, 5]
+
+
+def test_nested_struct_override_leaves_other_uses_alone(tmp_path):
+    # The copy of W is T's alone: V, outside T, runs the declared S.
+    body = NESTED + ("  action T { override { type S with S2; } V v;\n"
+                     "    activity { v; } }\n"
+                     "  action X { override { instance v.w.s with S3; } V v;\n"
+                     "    activity { v; } }\n")
+    assert _calls(tmp_path, body) == [7, 7]
+    assert _calls(tmp_path, body, "X")[0] == 5
+    c = _translate(tmp_path, body)
+    assert c.type_map["pss_top::V"].fields[0].type_qname.endswith("W")
+    assert c.type_map["W"].fields[0].type_qname.endswith("::S")
+
+
+def test_struct_override_reaches_an_inherited_struct_field(tmp_path):
+    body = NESTED + ("  action T { override { type S with S3; } rand WD w;\n"
+                     "    exec body { comp.probe(w.s.v); comp.probe(w.t.v); } }\n")
+    assert _calls(tmp_path, body) == [5, 5]
 
 
 # -- override action (LRM 9.2.2, Ex 61): dispatch by component instance ------
@@ -376,10 +408,46 @@ def test_base_action_runs_only_where_not_overridden(tmp_path):
     assert set(calls) == {11, 22}, calls
 
 
-def test_override_action_through_a_handle_is_refused_when_ambiguous(tmp_path):
+def _handle_src(tmp_path, insts, act, extra=""):
     p = tmp_path / "v.pss"
-    p.write_text((VIRT % ("pcie_c pc1; usb_c us1;", "h;")).replace(
-        "action T {", "action T { tg_c::S h;"))
-    c = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+    p.write_text((VIRT % (insts, act)).replace(
+        "action T {", "action T { tg_c::S h; " + extra))
+    return driver.translate([str(x) for x in sources.all_sources([str(p)])])
+
+
+def _handle_calls(tmp_path, act, seeds):
+    c = _handle_src(tmp_path, "pcie_c pc1; usb_c us1;", act)
+    assert not c.errors, c.errors
+    model = bc_session.lower(c, "pss_top", debug=True)
+    entry = next(i for i, co in enumerate(model.coros) if co.name == "T")
+    calls = []
+    for seed in seeds:
+        result, _ = bc_session.run(model, entry, seed, out=lambda line: None,
+                                   bindings={"probe": calls.append})
+        assert result.verdict == "ok", result.error
+    return calls
+
+
+def test_override_action_through_a_handle_dispatches(tmp_path):
+    """4m1, LRM Ex 61 through a handle: `h;` lands on a pcie_c or a usb_c
+    and runs that instance's override, each traversal anew; a `with`
+    constraint still applies."""
+    calls = _handle_calls(tmp_path, "repeat (8) { h; }", seeds=(1, 2))
+    assert set(calls) == {22, 33}, calls
+
+
+def test_override_action_handle_with_constraint_picks_its_candidates(tmp_path):
+    """usb_c's override pins n == 7, so `h with { n < 5; }` can only land
+    on the pcie_c."""
+    calls = _handle_calls(tmp_path, "repeat (6) { h with { n < 5; }; }",
+                          seeds=(1, 2, 3))
+    assert set(calls) == {22}, calls
+
+
+def test_override_action_handle_referenced_outside_is_refused(tmp_path):
+    """A constraint naming the handle's fields (`h.n`) would need the
+    handle to change type at run time: refused, not dropped."""
+    c = _handle_src(tmp_path, "pcie_c pc1; usb_c us1;", "h;",
+                    extra="constraint h.n > 2;")
     assert any("override action" in str(e) and "not supported yet" in str(e)
-               for e in c.errors), c.errors
+               and "'h'" in str(e) for e in c.errors), c.errors

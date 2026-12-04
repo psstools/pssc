@@ -41,7 +41,7 @@ from .progseq_model import _dt_name, struct_fields
 
 @dc.dataclass(frozen=True)
 class PssType:
-    kind: str                     # "int" | "bool" | "enum" | "string" | "struct" | "array" | "comp" | "float"
+    kind: str                     # "int" | "bool" | "enum" | "string" | "struct" | "array" | "comp" | "float" | "chandle"
     width: int = 32
     signed: bool = True
     items: Optional[Tuple[Tuple[str, int], ...]] = None   # enum (name, value)
@@ -60,6 +60,8 @@ BOOL = PssType("bool", 1, False)
 STRING = PssType("string", 0, False)
 INT = PssType("int", 32, True)
 U64 = PssType("int", 64, False)
+#: a chandle, held as a 64-bit address; only `%p` prints it (21.1.1)
+CHANDLE = PssType("chandle", 64, False)
 FLOAT64 = PssType("float", 64, True)
 
 _COMPARE = {"Eq", "NotEq", "Lt", "LtE", "Gt", "GtE", "And", "Or"}
@@ -250,6 +252,8 @@ class ExprTypes:
             return PssType("enum", 32, True, items, dt)
         if cn == "DataTypeString":
             return STRING
+        if cn == "DataTypeChandle":
+            return CHANDLE
         if cn == "DataTypeStruct":
             return PssType("struct", dtype=dt)
         if cn == "DataTypeArray":

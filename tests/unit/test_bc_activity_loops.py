@@ -64,6 +64,26 @@ component pss_top {
     constraint { aa[0].x == 4; aa[1].x == 5; aa[2].x == 6; }
     activity { foreach (h : aa) { h; } }
   }
+  action T_harr_whole {
+    A aa[3];
+    constraint { aa[0].x == 4; aa[1].x == 5; aa[2].x == 6; }
+    activity { aa; }
+  }
+  action T_harr_whole_par {
+    A aa[3];
+    constraint { aa[0].x == 4; aa[1].x == 5; aa[2].x == 6; }
+    activity { parallel { aa; } }
+  }
+  action T_harr_whole_sched {
+    A aa[3];
+    constraint { aa[0].x == 4; aa[1].x == 5; aa[2].x == 6; }
+    activity { schedule { aa; } }
+  }
+  action T_harr_whole_select {
+    A aa[3];
+    constraint { aa[0].x == 4; aa[1].x == 5; aa[2].x == 6; }
+    activity { select { do A with { x == 9; }; [2]: aa; } }
+  }
   action T_harr_chain {
     A aa[4];
     constraint { aa[0].x < aa[1].x; aa[1].x < aa[2].x; aa[2].x < aa[3].x;
@@ -81,6 +101,34 @@ component pss_top {
     constraint { aa[0].x < aa[1].x; aa[1].x < aa[2].x; aa[2].x < aa[3].x;
                  aa[3].x < 8; }
     activity { foreach (h : aa) { h; } }
+  }
+  list<bit[8]> cl;
+  exec init_down { cl.push_back(11); cl.push_back(12); }
+  action T_list {
+    list<bit[8]> lst;
+    exec pre_solve { lst.push_back(3); lst.push_back(1); lst.push_back(2); }
+    activity { foreach (e : lst) { do A with { x == e; }; } }
+  }
+  action T_list_idx {
+    list<bit[8]> lst;
+    exec pre_solve { lst.push_back(3); lst.push_back(1); }
+    activity { foreach (e : lst[j]) { do A with { x == e + j * 10; }; } }
+  }
+  action T_list_empty {
+    list<bit[8]> lst;
+    activity { foreach (e : lst) { do A with { x == e; }; } }
+  }
+  action T_set {
+    set<bit[8]> s;
+    exec pre_solve { s.insert(5); s.insert(3); s.insert(5); s.insert(9); }
+    activity { foreach (e : s) { do A with { x == e; }; } }
+  }
+  action T_set_empty {
+    set<bit[8]> s;
+    activity { foreach (e : s) { do A with { x == e; }; } }
+  }
+  action T_comp_list {
+    activity { foreach (e : comp.cl) { do A with { x == e; }; } }
   }
 }
 """
@@ -142,8 +190,60 @@ def test_a_picked_element_takes_a_with_on_the_index(model):
     assert _run(model, "T_harr_with") == [5, 6, 7]
 
 
+@pytest.mark.parametrize("action,want", [
+    ("T_list", [3, 1, 2]), ("T_list_idx", [3, 11]), ("T_list_empty", []),
+    ("T_comp_list", [11, 12]), ("T_set", [5, 3, 9]), ("T_set_empty", [])])
+def test_foreach_over_a_list_traverses_once_per_element(model, action, want):
+    """ACT-CF.7: the loop runs the list's (or set's) run-time size; the
+    iterator and index read the element and its position (a set's in
+    insertion order)."""
+    assert _run(model, action) == want
+
+
 def test_foreach_over_a_handle_array_traverses_each_element(model):
     assert _run(model, "T_harr_foreach") == [4, 5, 6]
+
+
+def test_a_whole_handle_array_traverses_its_elements_in_order(model):
+    # LRM 12.3.2, Table 21: `aa;` in a sequence is aa[0]; aa[1]; aa[2];
+    assert _run(model, "T_harr_whole") == [4, 5, 6]
+
+
+@pytest.mark.parametrize("action", ["T_harr_whole_par", "T_harr_whole_sched"])
+def test_a_whole_handle_array_in_parallel_traverses_every_element(model, action):
+    assert sorted(_run(model, action)) == [4, 5, 6]
+
+
+def test_a_whole_handle_array_in_select_traverses_one_element(model):
+    # Table 21: one element is selected at random and traversed; the
+    # weight is given to each element (LRM 12.4.4 d, Example 83).
+    seen = set()
+    for seed in range(1, 41):
+        xs = _run(model, "T_harr_whole_select", seed)
+        assert len(xs) == 1, xs
+        seen.add(xs[0])
+    assert seen == {4, 5, 6, 9}
+
+
+@pytest.mark.parametrize("trav,msg", [
+    ("aa with { 1 == 1; }", "on the whole handle array 'aa' is not allowed"),
+    ("aa with { comp == comp; }", "on the whole handle array 'aa' is not allowed"),
+    # A field of the element is left unbound by the linker: still located.
+    ("aa with { x == 1; }", "'x' was left unbound"),
+    ("aa {.x = 1};", "'x' was left unbound"),
+])
+def test_a_with_on_a_whole_handle_array_is_refused(tmp_path, trav, msg):
+    # LRM 12.3.2 / ACT-HARR.5: only an element takes a `with` or initializer.
+    p = tmp_path / "w.pss"
+    p.write_text("component pss_top { action A { rand bit[8] x; }\n"
+                 "  action T { A aa[3];\n"
+                 "    activity { %s } } }\n" % trav)
+    try:
+        errs = driver.translate(
+            [str(x) for x in sources.all_sources([str(p)])]).errors
+    except driver.CompileError as e:
+        errs = e.errors
+    assert any("w.pss:3:" in e and msg in e for e in errs), errs
 
 
 @pytest.mark.parametrize("action", ["T_harr_chain", "T_harr_chain_foreach",

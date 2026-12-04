@@ -660,6 +660,10 @@ designated as ctor) is a pssc ruling and belongs in pssc-specific catalogs.
 | FN-SOLVE.5 | `solve pure` | 21.1.2, 21.14.6 | `format()`, mnemonic functions | | S |
 | FN-SOLVE.6 | library solve functions | 21.14.2 | `set_handle` only in init execs | | S |
 
+### INH-OVR — type and instance override (20, `override { type ... with ...; }`)
+
+Feature-survey rows OVR.* (docs/design/pss-features-work); matrix cases in test_m_components.py.
+
 ### FN-VIRT — component function inheritance (20.2, 17.1)
 
 | ID | Construct | LRM | Rule to exercise | Edge cases | Ctx |

@@ -136,13 +136,7 @@ C_INDEX_ERR = ("native: an array index out of bounds stops the C engine with "
 
 #: Defects of pyvm (bc lowering, `pssc.testing.vm`) shared by many cases.
 BC_ARRAY = "pyvm: bc procedural code has no arrays (DataTypeArray)"
-BC_SELECT = ("pyvm: bc lowers no bit/part select or array element "
-             "(\"an array element is not supported by bc here\")")
-BC_DOMAIN = "pyvm: a domain-typed field needs entry pss_top::_range_0, absent"
 BC_REG_ARRAY = "pyvm: bc accesses no register array element (grp.reg[i])"
-BC_STRUCT_RET = "pyvm: a function returning a struct is not supported by bc"
-BC_CALL_TARGET = ("pyvm: bc resolves no call through a component/channel "
-                  "array element or virtual dispatch")
 #: Python builds a sub-component whose type has a constructor AT its
 #: `initialize` call (`_sub_storage`), and it is `None` until then.
 PY_LAZY_SUB = "py: a sub-component with a constructor is None until called"

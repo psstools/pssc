@@ -505,7 +505,7 @@ component pss_top {""" + ONE + """
     array<int, 2> w = {1, 2};
     foreach (w) { a.STS.write_val(1); }
   }
-}""", Refused([r"line \d+: a 'ProceduralStmtForeach' statement could not "
+}""", Refused([r"(?:line \d+|:\d+:\d+): a 'ProceduralStmtForeach' statement could not "
                r"be translated"]), covers=("ST-FOREACH.5",)),
 
     # `break` and `continue` only within a loop (20.7.11 b): py wrote a

@@ -5,7 +5,7 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, Refused
-from ._matrix import pyvm_xfail, BC_ARRAY, BC_SELECT, BC_STRUCT_RET
+from ._matrix import pyvm_xfail, BC_ARRAY
 
 
 #: A derived struct used where its base is expected (8.3, 20.3.2): C, C++
@@ -288,7 +288,7 @@ component pss_top {""" + ONE + """
     setb(d);
     message(LOW, "%d %d", d.a, d.e);
   }
-}""", ["5 2"], xfail=on(ALL, W31),
+}""", ["5 2"], xfail=on(("c", "cpp", "py", "sv"), W31),
         covers=("DT-STRUCT.10", "FN-PARAM", "IP-39", "FN-PARAM.4")),
 
     # `==` against a literal compares what the literal leaves out with its
@@ -348,8 +348,9 @@ component pss_top {""" + ONE + """
 }""", ["1", "2"], covers=("EX-COND.3", "DT-STRUCT", "IP-31")),
 
     # Struct literals as the arms of `?:` (8.4.3, EX-COND.5): each arm takes
-    # the type the conditional is assigned to. No target lowers it yet; the
-    # gate refuses it with its line, where it was an internal error (E21).
+    # the type the conditional is assigned to. bc runs it (3d; integration
+    # test_bc_struct_values), but pyvm runs here behind op-model-c's gate,
+    # which refuses it with its line, as every op-model target does (E21).
     "struct literals as the arms of a conditional": Case("""
 struct pt_s { bit[8] x; bit[8] y; }
 component pss_top {""" + ONE + """
@@ -402,6 +403,25 @@ component pss_top {""" + ONE + """
     message(LOW, "%d %d", v.f, w.f);
   }
 }""", ["0 16"], covers=("DT-STRUCT.12",)),
+
+    # A generic template struct's field typed by its type parameter takes
+    # the argument's type (10.3.2): `bit[4]` wraps 15 + 1 to 0, `int` holds
+    # -3, and a struct argument carries its fields.
+    "a template struct field typed by a type parameter": Case("""
+struct p_s { int a; }
+struct box_s<type T> { T v; }
+component pss_top {""" + ONE + """
+  target function void run() {
+    box_s<bit[4]> b;
+    box_s<int> i;
+    box_s<p_s> s;
+    b.v = 15;
+    b.v = b.v + 1;
+    i.v = -3;
+    s.v.a = 9;
+    message(LOW, "%d %d %d", b.v, i.v, s.v.a);
+  }
+}""", ["0 -3 9"], covers=("DT-STRUCT.12",)),
 
     # A `static const` struct is read like any struct, and passed to a
     # `const` parameter (7.1, 20.2.3).
@@ -504,16 +524,10 @@ component pss_top {""" + ONE + """
 }""", ["2 1 4"], covers=("DT-TYPEDEF.2", "DT-TYPEDEF", "DT-STRUCT.11")),
 }
 
-pyvm_xfail(CASES, 'pyvm: bc cannot move a conditional of structs (ExprIfExp)',
-           'a conditional of struct values')
-pyvm_xfail(CASES, 'pyvm: bc rejects a derived struct assigned to a base',
-           'a derived struct assigned to a base')
 pyvm_xfail(CASES, BC_ARRAY,
            'a struct with an array member')
-pyvm_xfail(CASES, BC_STRUCT_RET,
-           'a struct returned by a function',
-           'typedefs of a struct and an array')
-pyvm_xfail(CASES, BC_SELECT,
+pyvm_xfail(CASES, "pyvm: an enum's default is not its first item "
+           "(0x6, want 0x12)",
            "default values: an enum's first item, a bare local")
 
 test_construct = define_tests(CASES)

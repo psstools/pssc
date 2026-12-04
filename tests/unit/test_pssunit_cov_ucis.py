@@ -355,6 +355,63 @@ def test_illegal_bin_hit_fails_the_test(tmp_path, monkeypatch, capsys, cov):
     assert "illegal bin 'bad'" in out and "t.pss:9" in out, out
 
 
+#: a test action whose cross's illegal bin is hit (5g1, COV-X.6)
+_ILLEGAL_CROSS = """\
+import pssunit_pkg::*;
+component tests_c : fixture_c {
+    action t_bad : test_a {
+        rand bit[2] a;
+        rand bit[2] b;
+        constraint a == 3 && b == 0;
+        covergroup {
+            cp_a: coverpoint a { bins lo = [0..1]; bins hi = [2..3]; }
+            cp_b: coverpoint b { bins z = [0]; bins nz = [1..3]; }
+            x: cross cp_a, cp_b {
+                illegal_bins bad_x = x with (cp_a == 3 && cp_b == 0);
+            }
+        } cs;
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("cov", [[], ["--cov", "cov.json"]])
+def test_illegal_cross_bin_hit_fails_the_test(tmp_path, monkeypatch, capsys, cov):
+    """5g1 (LRM 19.3.4, COV-X.6): a sample in a cross's illegal bin fails the
+    test, with or without coverage on, naming the bin at its declaration."""
+    from pssc.cli import main
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "t.pss").write_text(_ILLEGAL_CROSS)
+    monkeypatch.chdir(tmp_path)
+    assert main(["test", ".", "--no-ctrf", *cov]) != 0
+    out = capsys.readouterr().out
+    assert "t.pss:11: illegal bin 'bad_x' of cross" in out, out
+
+
+_UNLABELED_EXPR_CP = """\
+component pss_top {
+    action A {
+        rand bit[4] a;
+        covergroup {
+            coverpoint a;
+            coverpoint a + 1;
+        } cs;
+    }
+}
+"""
+
+
+def test_unlabeled_expression_coverpoint_is_a_located_error(tmp_path, capsys):
+    """5g2 (LRM 15.3.1 a, COV-CP.5): only a coverpoint on a single variable may
+    omit its label; one on an expression is an error at the expression."""
+    from pssc.cli import main
+    (tmp_path / "t.pss").write_text(_UNLABELED_EXPR_CP)
+    assert main(["parse", str(tmp_path / "t.pss")]) != 0
+    err = capsys.readouterr().err
+    assert "t.pss:6:24: error: coverpoint on expression 'a+1' requires a label" in err, err
+    assert ":5:" not in err, err
+
+
 _COVERED = """\
 import pssunit_pkg::*;
 component tests_c : fixture_c {
@@ -422,7 +479,7 @@ def test_options_grade_the_report(tmp_path, monkeypatch):
     assert ct["options"] == {"at_least": 2, "weight": 3, "goal": 50}
     assert ct["coverpoints"]["cp_v"]["options"] == {"at_least": 2, "weight": 2}
     assert ct["coverpoints"]["cp_v"]["bins"] == {"lo": 2, "hi": 1}
-    assert cs["options"] == {"per_instance": True}
+    assert cs["options"] == {"comment": "inline"}
     g = grade(cgs)
     assert (g["pss_top::A::ct"]["pct"], g["pss_top::A::ct"]["met"]) == (50.0, True)
     assert (g["pss_top::A::cs"]["pct"], g["pss_top::A::cs"]["met"]) == (50.0, False)
@@ -437,6 +494,320 @@ def test_options_grade_the_report(tmp_path, monkeypatch):
     cp = {c.getScopeName(): c for c in cg.scopes(ScopeTypeT.COVERPOINT)}["cp_v"]
     assert {b.getName(): b.getCoverData().at_least
             for b in cp.coverItems(CoverTypeT.CVGBIN)} == {"lo": 2, "hi": 2}
+
+
+_NAMED_PSS = """\
+covergroup cg_t(bit[2] v) { cp_v: coverpoint v; }
+component pss_top {
+  action A {
+    rand bit[2] a;
+    cg_t ct(a) with { option.name = "a_values"; };
+    covergroup { option.name = "inline_a"; cp_a: coverpoint a; } cs;
+  }
+}
+"""
+
+
+def test_option_name_labels_the_instance(tmp_path, monkeypatch):
+    """5e1 (LRM 19.6, COV-OPT.6): ``option.name`` names a covergroup
+    instance in the report. The entry stays keyed by its path (unique even
+    when two instances share a name); ``options.name`` carries the name,
+    ``pssc cov`` totals give it as ``label`` and print it, and a ``.cdb``
+    keeps it."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    from zuspec.be.bc import run as bc_run
+    import io
+    from pssc.devenv.cov_cmd import _report_text, load_cdb, totals
+    src = tmp_path / "named.pss"
+    src.write_text(_NAMED_PSS)
+    model = pssc_bc.lower([str(src)], "pss_top::A", [])[2]
+    cov = Coverage(model)
+    cov.add_covergroups(bc_run.run(model, seed=1).covergroups)
+    report = cov.report()
+    cgs = report["covergroups"]
+    assert cgs["pss_top::A::ct"]["options"] == {"name": "a_values"}
+    assert cgs["pss_top::A::cs"]["options"] == {"name": "inline_a"}
+    t = totals(report)
+    assert [(c["name"], c.get("label")) for c in t["covergroups"]] == [
+        ("pss_top::A::cs", "inline_a"), ("pss_top::A::ct", "a_values")]
+    buf = io.StringIO()
+    _report_text(t, buf)
+    out = buf.getvalue()
+    assert "a_values (pss_top::A::ct)" in out
+    cdb = tmp_path / "named.cdb"
+    write_cdb(report, str(cdb))
+    back = load_cdb(str(cdb))["covergroups"]
+    assert back["pss_top::A::ct"]["options"]["name"] == "a_values"
+
+
+_WEIGHTED_PSS = """\
+component pss_top {
+  action A {
+    rand bit[8] a;
+    rand bit[2] b;
+    constraint { a == 0; b == 0; }
+    covergroup {
+      option.auto_bin_max = 4;
+      option.comment = "cg note";
+      cp_a: coverpoint a { option.weight = 3; option.comment = "a note"; }
+      cp_b: coverpoint b { option.auto_bin_max = 2; }
+      cp_c: coverpoint b { option.weight = 0; bins z = [0]; bins o = [1]; }
+      x: cross cp_a, cp_b { option.comment = "x note"; }
+    } cs;
+  }
+}
+"""
+
+
+def test_weight_auto_bin_max_and_comment(tmp_path, monkeypatch):
+    """5e3 (LRM 19.6, COV-OPT.3/4/7): a = b = 0, so each point hits one bin.
+    ``auto_bin_max`` makes 4 bins on cp_a (from the covergroup) and 2 on
+    cp_b (its own); cp_a (1/4, weight 3) and cp_b (1/2) and x (1/8, weight
+    1) score 3*25 + 50 + 12.5 over 5; cp_c's weight 0 drops its 50% out.
+    ``comment`` is kept on the covergroup, a coverpoint and a cross."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    from zuspec.be.bc import run as bc_run
+    from zuspec.be.bc.cov.covergroup import grade
+    src = tmp_path / "w.pss"
+    src.write_text(_WEIGHTED_PSS)
+    model = pssc_bc.lower([str(src)], "pss_top::A", [])[2]
+    cov = Coverage(model)
+    cov.add_covergroups(bc_run.run(model, seed=1).covergroups)
+    cs = cov.report()["covergroups"]["pss_top::A::cs"]
+    assert len(cs["coverpoints"]["cp_a"]["bins"]) == 4
+    assert len(cs["coverpoints"]["cp_b"]["bins"]) == 2
+    assert cs["options"]["comment"] == "cg note"
+    assert cs["coverpoints"]["cp_a"]["options"]["comment"] == "a note"
+    assert cs["crosses"]["x"]["options"]["comment"] == "x note"
+    g = grade({"cs": cs})["cs"]
+    assert {n: p["weight"] for n, p in g["points"].items()} == {
+        "cp_a": 3, "cp_b": 1, "cp_c": 0, "x": 1}
+    assert g["pct"] == pytest.approx((3 * 25 + 50 + 12.5) / 5)
+
+
+@pytest.mark.parametrize("cg,inst,col", [
+    ("option.weight = 2; option.weight = 3; cp_v: coverpoint v;", "", 48),
+    ("cp_v: coverpoint v { option.goal = 1; option.goal = 2; }", "", 67),
+    ("cp_v: coverpoint v;", " with { option.goal = 50; option.goal = 60; }", 41),
+])
+def test_option_set_twice_is_a_located_error(tmp_path, monkeypatch, cg, inst, col):
+    """5e2 (LRM 19.6, COV-OPT.10): one option set twice in a covergroup, a
+    coverpoint or an instance's ``with`` is an error at the second setting;
+    a ``with`` setting an option the type sets is not (it overrides)."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    src = tmp_path / "dup.pss"
+    src.write_text(f"covergroup cg_t(bit[2] v) {{ {cg} }}\n"
+                   "component pss_top {\n  action A {\n    rand bit[2] a;\n"
+                   f"    cg_t ct(a){inst};\n  }}\n}}\n")
+    status, msg = pssc_bc.lower([str(src)], "pss_top::A", [])[:2]
+    assert status == "compile_error"
+    assert "' is set more than once" in msg
+    assert f"dup.pss:{5 if inst else 1}:{col}:" in msg
+
+
+@pytest.mark.parametrize("where", ["cp", "cg"])
+def test_detect_overlap_warns_at_the_later_bin(tmp_path, monkeypatch, where):
+    """5f1 (LRM 19.6, COV-OPT.8): with ``option.detect_overlap`` set on the
+    coverpoint or inherited from the covergroup, two ``bins`` sharing a value
+    give a located warning naming both; the compile still succeeds. Bins that
+    do not overlap, an ``ignore_bins`` over a ``bins``, and a coverpoint
+    without the option give none."""
+    import warnings
+    from zuspec.be.bc.lower.coverage import CoverageWarning
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    cg_opt, cp_opt = (("", " option.detect_overlap = true;") if where == "cp"
+                      else ("option.detect_overlap = true; ", ""))
+    src = tmp_path / "ovl.pss"
+    src.write_text(
+        "component pss_top {\n  action A {\n    rand bit[4] a;\n"
+        f"    covergroup {{ {cg_opt}\n"
+        f"      cp_a : coverpoint a {{{cp_opt}\n"
+        "        bins lo = [0..5];\n"
+        "        bins mid = [3..8];\n"
+        "        bins hi = [12..];\n"
+        "        ignore_bins skip = [0..15];\n"
+        "      }\n"
+        "      cp_b : coverpoint a { bins x = [1..4]; bins y = [4..6]; }\n"
+        "    } cg;\n  }\n}\n")
+    if where == "cg":
+        # the option applies to every coverpoint of the covergroup
+        src.write_text(src.read_text().replace(
+            "bins y = [4..6]", "bins y = [5..6]"))
+    with warnings.catch_warnings(record=True) as got:
+        warnings.simplefilter("always")
+        status, msg = pssc_bc.lower([str(src)], "pss_top::A", [])[:2]
+    assert status == "ok", msg
+    msgs = [str(w.message) for w in got if issubclass(w.category, CoverageWarning)]
+    assert msgs == ["%s:7: coverpoint 'cp_a': bins 'mid' overlaps bins 'lo' "
+                    "(value 3..5) (option.detect_overlap)" % src]
+
+
+
+def test_bin_values_outside_the_type_are_cut_with_a_warning(tmp_path, monkeypatch):
+    """5f2 (LRM 18.3.7, Ex 180; COV-BIN.17/18): a bin value the coverpoint's
+    type cannot hold gives one located warning per element; a singleton is
+    left out, a range is cut to the type's values. A bin left with no values
+    matches nothing (not the whole domain, as a bin without values would)."""
+    import warnings
+    from zuspec.be.bc.lower.coverage import CoverageWarning
+    from zuspec.be.bc.cov.covergroup import _Point
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    src = tmp_path / "res.pss"
+    src.write_text(
+        "component pss_top {\n  action A {\n    rand bit[3] p1;\n    rand int[3] p2;\n"
+        "    covergroup {\n"
+        "      coverpoint p1 {\n"
+        "        bins b1 = [1, 2..5, 6..10];\n"
+        "        bins b2 = [-1, 1..10, 15];\n"
+        "        bins b5 = [8, 9..12];\n"
+        "      }\n"
+        "      coverpoint p2 {\n"
+        "        bins b3 = [1, 2..5, 6..10];\n"
+        "        bins b4 = [-1, 1..10, 15];\n"
+        "        bins b6 = [..10];\n"
+        "      }\n"
+        "    } c1;\n  }\n}\n")
+    with warnings.catch_warnings(record=True) as got:
+        warnings.simplefilter("always")
+        status, msg, model = pssc_bc.lower([str(src)], "pss_top::A", [])[:3]
+    assert status == "ok", msg
+    msgs = [str(w.message) for w in got if issubclass(w.category, CoverageWarning)]
+    p1, p2 = "(bit[3], 0..7)", "(int[3], -4..3)"
+    assert msgs == [
+        f"{src}:7: coverpoint 'p1': bins 'b1' value 6..10 is outside the "
+        f"coverpoint's type {p1}; cut to 6..7",
+        f"{src}:8: coverpoint 'p1': bins 'b2' value -1 is outside the "
+        f"coverpoint's type {p1}; left out",
+        f"{src}:8: coverpoint 'p1': bins 'b2' value 1..10 is outside the "
+        f"coverpoint's type {p1}; cut to 1..7",
+        f"{src}:8: coverpoint 'p1': bins 'b2' value 15 is outside the "
+        f"coverpoint's type {p1}; left out",
+        f"{src}:9: coverpoint 'p1': bins 'b5' value 8 is outside the "
+        f"coverpoint's type {p1}; left out",
+        f"{src}:9: coverpoint 'p1': bins 'b5' value 9..12 is outside the "
+        f"coverpoint's type {p1}; left out",
+        f"{src}:12: coverpoint 'p2': bins 'b3' value 2..5 is outside the "
+        f"coverpoint's type {p2}; cut to 2..3",
+        f"{src}:12: coverpoint 'p2': bins 'b3' value 6..10 is outside the "
+        f"coverpoint's type {p2}; left out",
+        f"{src}:13: coverpoint 'p2': bins 'b4' value 1..10 is outside the "
+        f"coverpoint's type {p2}; cut to 1..3",
+        f"{src}:13: coverpoint 'p2': bins 'b4' value 15 is outside the "
+        f"coverpoint's type {p2}; left out",
+        f"{src}:14: coverpoint 'p2': bins 'b6' value ..10 is outside the "
+        f"coverpoint's type {p2}; cut to -4..3",
+    ]
+    cps = model.covgs[0]["coverpoints"]
+    vals = {b["name"]: b["values"] for cp in cps for b in cp["bins"]}
+    assert vals == {"b1": [1, [2, 5], [6, 7]], "b2": [[1, 7]], "b5": [],
+                    "b3": [1, [2, 3]], "b4": [-1, [1, 3]], "b6": [[None, 3]]}
+    assert [b.get("empty", False) for b in cps[0]["bins"]] == [False, False, True]
+    pt = _Point(cps[0])
+    tests = {n: t for n, _, t in pt.bins}
+    assert "b5" not in tests                  # empty: left out (5f3)
+    assert [v for v in range(0, 8) if tests["b2"](v)] == list(range(1, 8))
+
+
+def test_pssc_test_prints_coverage_warnings_each_run(tmp_path, monkeypatch, capsys):
+    """5f4: ``pssc test`` prints a coverage warning (here
+    ``option.detect_overlap``) once per run as ``file:line: warning: ...``,
+    also when the image is reused from the daemon's cache, which lowers once."""
+    from pssc.cli import main
+    from pssc.devenv import cache as _cache
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src" / "dut.pss").write_text(
+        "component dut_c {\n  action A {\n    rand bit[4] a;\n"
+        "    covergroup {\n"
+        "      cp_a : coverpoint a { option.detect_overlap = true;\n"
+        "        bins lo = [0..5];\n        bins mid = [3..8];\n"
+        "      }\n    } cg;\n  }\n}\n")
+    (tmp_path / "tests" / "t.pss").write_text(
+        "import pssunit_pkg::*;\ncomponent tests_c {\n  dut_c dut;\n  rt_c rt;\n"
+        "  @pssunit_pkg::test\n  function void t_a() { rt.check_eq_int(1, 1, \"one\"); }\n}\n")
+    monkeypatch.chdir(tmp_path)
+    want = ("src/dut.pss:7: warning: coverpoint 'cp_a': bins 'mid' overlaps "
+            "bins 'lo' (value 3..5) (option.detect_overlap)")
+    _cache.enable(True)     # as in the daemon
+    try:
+        for _ in range(2):
+            assert main(["test", ".", "--no-ctrf"]) == 0
+            err = capsys.readouterr().err
+            assert err.count("warning:") == 1 and want in err, err
+        assert _cache.stats["lowered"] == 1     # the second run reused the image
+    finally:
+        _cache.enable(False)
+
+
+def test_empty_bins_are_left_out_of_coverage(tmp_path, monkeypatch):
+    """5f3 (LRM 18.3.5, 18.3.6; COV-BIN.15): a bin with no values left, once
+    values outside the type, ignore_bins and illegal_bins values are taken
+    out, is excluded from coverage: not in the report, not in a cross. A
+    coverpoint whose declared bins are all empty gets no automatic bins."""
+    from zuspec.be.bc.cov.covergroup import Binner, grade
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    src = tmp_path / "empty.pss"
+    src.write_text(
+        "component pss_top {\n  action A {\n    rand bit[3] p1;\n    rand bit[3] p2;\n"
+        "    covergroup {\n"
+        "      c1: coverpoint p1 {\n"
+        "        bins lo = [0..1];\n"
+        "        bins mid = [2..3];\n"
+        "        bins hi[] = [6..7];\n"
+        "        bins out = [9..12];\n"
+        "        ignore_bins ig = [2];\n"
+        "        illegal_bins bad = [3, 6];\n"
+        "      }\n"
+        "      c2: coverpoint p2 {\n"
+        "        bins none = [8..9];\n"
+        "      }\n"
+        "      x: cross c1, c2;\n"
+        "    } cg;\n  }\n}\n")
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        status, msg, model = pssc_bc.lower([str(src)], "pss_top::A", [])[:3]
+    assert status == "ok", msg
+    b = Binner(model.covgs[0])
+    rep = b.report
+    assert list(rep["coverpoints"]["c1"]["bins"]) == ["lo", "hi[7]", "ig", "bad"]
+    assert list(rep["coverpoints"]["c2"]["bins"]) == []
+    assert list(rep["crosses"]["x"]["bins"]) == []
+    pts = grade({"cg": rep})["cg"]["points"]
+    assert (pts["c1"]["total"], pts["c2"]["total"]) == (2, 0)
+    pt = b.points[0]
+    assert [pt.hit(v) for v in (0, 2, 3, 6, 7)] == [
+        ["lo"], ["ig"], ["bad"], ["bad"], ["hi[7]"]]
+
+
+def test_open_range_bins_run_to_the_type_bounds(tmp_path, monkeypatch):
+    """5g3 (LRM 18.3.7; COV-BIN.4): `[12..]` is the range 12 to the top of the
+    coverpoint's type, so 13 hits it; `[..2]` runs from the bottom; `[5]`
+    stays the single value 5."""
+    from zuspec.be.bc.cov.covergroup import Binner
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
+    from adapters import pssc_bc
+    src = tmp_path / "open.pss"
+    src.write_text(
+        "component pss_top {\n  action A {\n    rand bit[4] p;\n"
+        "    covergroup {\n"
+        "      c: coverpoint p {\n"
+        "        bins lo = [..2];\n"
+        "        bins five = [5];\n"
+        "        bins hi = [12..];\n"
+        "      }\n"
+        "    } cg;\n  }\n}\n")
+    status, msg, model = pssc_bc.lower([str(src)], "pss_top::A", [])[:3]
+    assert status == "ok", msg
+    pt = Binner(model.covgs[0]).points[0]
+    assert [pt.hit(v) for v in (0, 2, 3, 5, 6, 11, 12, 13, 15)] == [
+        ["lo"], ["lo"], [], ["five"], [], [], ["hi"], ["hi"], ["hi"]]
 
 
 def test_cov_gaps_lists_uncovered_covergroup_bins(tmp_path, monkeypatch, capsys):
@@ -490,7 +861,7 @@ def test_unknown_option_is_an_error(tmp_path, monkeypatch):
     assert "option.at_lest" in msg and "option.per_instance" in msg, msg
 
 
-#: rand struct fields, one nested, sample their structs' covergroups (F4.9)
+#: struct fields, one nested, sample their structs' covergroups (F4.9, 5c)
 _STRUCT_CG = """\
 covergroup cg_t(bit[4] v) {
   cp_v: coverpoint v { bins lo = [0..7]; bins hi = [8..15]; }
@@ -516,10 +887,10 @@ component pss_top {
 
 
 def test_struct_fields_sample_their_covergroups(tmp_path, monkeypatch):
-    """F4.9: each rand struct field (nested too) samples its struct's
-    covergroups when the action is solved, as one instance per field
-    (``A::s1.cg``) reported under the struct's covergroup type; a
-    non-rand struct field is not sampled."""
+    """F4.9: each struct field (nested too) samples its struct's
+    covergroups with the action, as one instance per field
+    (``A::s1.cg``) reported under the struct's covergroup type; since 5c
+    a non-rand struct field (``fixed``, all zero) is sampled too."""
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "compliance"))
     from adapters import pssc_bc
     from zuspec.be.bc import run as bc_run
@@ -530,11 +901,15 @@ def test_struct_fields_sample_their_covergroups(tmp_path, monkeypatch):
     cov = Coverage(model)
     cov.add_covergroups(bc_run.run(model, seed=1).covergroups)
     cgs = cov.report()["covergroups"]
-    assert sorted(cgs) == ["pss_top::A::s1.cg", "pss_top::A::s1.n.ci",
+    assert sorted(cgs) == ["pss_top::A::fixed.cg", "pss_top::A::fixed.n.ci",
+                           "pss_top::A::s1.cg", "pss_top::A::s1.n.ci",
                            "pss_top::A::s2.cg", "pss_top::A::s2.n.ci"]
     assert {n: c.get("type") for n, c in cgs.items()} == {
         "pss_top::A::s1.cg": "cg_t", "pss_top::A::s2.cg": "cg_t",
+        "pss_top::A::fixed.cg": "cg_t", "pss_top::A::fixed.n.ci": "In::ci",
         "pss_top::A::s1.n.ci": "In::ci", "pss_top::A::s2.n.ci": "In::ci"}
+    assert cgs["pss_top::A::fixed.cg"]["coverpoints"]["cp_v"]["bins"] == {"lo": 1, "hi": 0}
+    assert cgs["pss_top::A::fixed.n.ci"]["coverpoints"]["cp_w"]["bins"] == {"z": 1, "nz": 0}
     assert cgs["pss_top::A::s1.cg"]["coverpoints"]["cp_v"]["bins"] == {"lo": 1, "hi": 0}
     assert cgs["pss_top::A::s2.cg"]["coverpoints"]["cp_v"]["bins"] == {"lo": 0, "hi": 1}
     assert cgs["pss_top::A::s1.n.ci"]["coverpoints"]["cp_w"]["bins"] == {"z": 1, "nz": 0}

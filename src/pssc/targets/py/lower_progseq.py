@@ -1536,6 +1536,8 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             return f'("e", {t.items!r})'
         if t.kind == "float":
             return '("f",)'
+        if t.kind == "chandle":
+            return '("p",)'
         return f'("i", {t.width}, {t.signed})'
 
     def _sub_op_receiver(self, func):

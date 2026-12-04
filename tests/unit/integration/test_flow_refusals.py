@@ -76,17 +76,21 @@ def test_separate_claims_add_up():
 
 
 def test_a_state_array_on_one_pool_is_refused():
-    fc = _fc("""
+    """9.3.4: each element of a state array must be bound to a different
+    pool, input or output alike (a pool holds one state object)."""
+    src = """
 state st_s { rand bit[4] v; }
 component pss_top {
     pool st_s sp;
     bind sp *;
-    action A { input st_s s[2]; }
+    action A { %s st_s s[2]; }
     action T { activity { do A; } }
 }
-""")
-    assert _kinds(fc) == [STATE_ARRAY]
-    assert "state reference array 's' of 'A'" in fc.problems[0].message
+"""
+    for kind in ("input", "output"):
+        fc = _fc(src % kind)
+        assert _kinds(fc) == [STATE_ARRAY]
+        assert "state reference array 's' of 'A'" in fc.problems[0].message
 
 
 _BIND = """

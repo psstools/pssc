@@ -13,7 +13,6 @@ import pytest
 from pssparser.parser import ParseException
 
 from zuspec.be.bc.lower.errors import LoweringError
-from zuspec.ir.core.xf.validate import UnsupportedConstructError
 
 from .test_activity_bc_runs import trace
 
@@ -81,6 +80,51 @@ def test_a_struct_is_returned_by_value():
 def test_a_call_result_is_a_struct_argument():
     assert _run('bump(build(1)); desc_s d = build(2); bump(d); '
                 'message(NONE, "%u", d.csr.tot);') == ["13"]
+
+
+def test_a_recursive_call_returns_a_struct():
+    """A recursive callee is called, not inlined: it returns its struct the
+    same way (3c)."""
+    src = _STRUCTS.replace(
+        "component pss_top {",
+        "function desc_s deep(int n) { if (n == 0) { return build(7); }\n"
+        "  desc_s d = deep(n - 1); d.csr.tot = d.csr.tot + 1; return d; }\n"
+        "component pss_top {")
+    assert trace(src % ("", 'desc_s r = deep(3); '
+                        'message(NONE, "%u %u", r.adr, r.csr.tot);')) == ["7 15"]
+
+
+def test_a_typedef_array_is_returned_by_value():
+    src = _STRUCTS.replace(
+        "component pss_top {",
+        "typedef array<bit[8], 3> trio_t;\n"
+        "function trio_t mk3(bit[8] v) { trio_t t; t[0] = v; t[1] = v + 1; "
+        "t[2] = v + 2; return t; }\n"
+        "component pss_top {")
+    assert trace(src % ("", 'trio_t a = mk3(4); trio_t b = a; b[0] = 9; '
+                        'message(NONE, "%u %u %u", a[0], a[2], b[0]);')) \
+        == ["4 6 9"]
+
+
+@pytest.mark.parametrize("c, want", [("true", ["7 12"]), ("false", ["9 3"])])
+def test_a_conditional_of_structs_copies_the_chosen_arm(c, want):
+    """8.4.3 (3d): the chosen arm is copied, so writing the result leaves
+    the arm alone."""
+    assert _run(f'bool c = {c}; desc_s a = build(7); desc_s b; b.adr = 9; '
+                'b.csr.tot = 3; desc_s r = c ? a : b; r.csr.tot = 1; '
+                'message(NONE, "%u %u", r.adr, c ? a.csr.tot : b.csr.tot);') \
+        == want
+
+
+@pytest.mark.parametrize("c, want", [("true", ["1 2 5"]), ("false", ["4 8 5"])])
+def test_struct_literals_are_the_arms_of_a_conditional(c, want):
+    """Each arm takes the type the conditional is assigned to (8.4.2), here
+    also as a member of an enclosing literal."""
+    assert _run(f'bool c = {c}; csr_s s; '
+                's = c ? {.b = 1, .tot = 2} : {.b = 4, .tot = 5}; '
+                'desc_s d = {.csr = c ? s : {.tot = 8}}; '
+                'message(NONE, "%u %u %u", s.b, d.csr.tot, d.csr.prio);') \
+        == want
 
 
 # -- attributes ---------------------------------------------------------------
@@ -161,12 +205,32 @@ component pss_top { action T { exec body { s_t s; message(NONE, "%u", s.b); } } 
         trace(src)
 
 
-def test_a_struct_exec_block_is_refused():
-    """Nothing runs a struct's pre_solve yet; skipping it would be silent."""
+def test_a_struct_exec_block_runs():
+    """A struct attribute's post_solve runs with its action's (16.4.12);
+    the order is pinned in test_struct_exec_blocks.py."""
     src = """\
 import std_pkg::*;
-struct s_t { rand bit[4] a; exec pre_solve { a = 1; } }
-component pss_top { action T { rand s_t s; exec body { } } }
+struct s_t { rand bit[4] a; bit[4] b; constraint a == 2; exec post_solve { b = a + 1; } }
+component pss_top { action T { rand s_t s; exec body { message(NONE, "%d", s.b); } } }
 """
-    with pytest.raises(UnsupportedConstructError, match="exec pre_solve of struct"):
-        trace(src)
+    assert trace(src) == ["3"]
+
+
+def test_a_derived_struct_is_its_base():
+    """8.3, 20.3.2: a derived struct assigned to, or passed for, its base
+    moves the base's fields only; the base's fields are its first leaves."""
+    assert _run('csr_s c; c.b = 3; c.tot = 9; base_s b = c; base_s e; e = c; '
+                'message(NONE, "%u %u", b.b, e.b);') == ["3 3"]
+
+
+def test_a_derived_struct_attribute_is_its_base():
+    assert _run('base_s b = ca; message(NONE, "%u", b.b);',
+                attrs="csr_s ca;") == ["1"]
+
+
+def test_a_struct_with_the_same_first_fields_is_not_its_base():
+    """Leaves alone would match: bc asks the type's bases."""
+    with pytest.raises(LoweringError, match="not assignment-compatible"):
+        trace("struct a_s { bit[8] a; }\nstruct c_s { bit[8] a; bit[8] e; }\n"
+              "component pss_top { action T { exec body { "
+              "c_s c; a_s x; x = c; } } }\n")

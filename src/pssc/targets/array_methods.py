@@ -4,7 +4,8 @@ for every op-model target.
 A fixed-size array's methods mean expressions every target already renders:
 `a.size()` is the constant N, and `a.sum()` -- an `int` for an array of
 integers (Table 8) -- is `(int)a[0] + ... + (int)a[N-1]`, each addition an
-`int` one that wraps at 32 bits as any other (8.7). So `lower` rewrites the
+`int` one that wraps at 32 bits as any other (8.7); of floats, a `float64`
+sum of the elements cast to `float64`. So `lower` rewrites the
 IR in place, before the call gate runs, rather than each emitter growing its
 own spelling of both (E15).
 
@@ -32,6 +33,7 @@ from .ir_walk import NON_CHILD_FIELDS
 __all__ = ["lower"]
 
 _INT = ir.DataTypeInt(bits=32, signed=True)
+_FLOAT64 = ir.DataTypeFloat(bits=64)
 
 
 def lower(ctx) -> None:
@@ -104,8 +106,9 @@ def _method(e, types, fn):
     if f.attr == "size":
         return ir.ExprConstant(value=n)
     et = types.of_datatype(dt.element_type)
-    if et is None or et.kind != "int":
+    if et is None or et.kind not in ("int", "float"):
         return None
+    st = _INT if et.kind == "int" else _FLOAT64
     if any(_dt_name(x) in ("ExprCall", "ExprMemberCall")
            for x in _nodes(f.value)):
         raise ValueError(
@@ -113,10 +116,10 @@ def _method(e, types, fn):
             f"per element, and the array's expression contains a call; read "
             f"it into a local first")
     if n == 0:
-        return ir.ExprConstant(value=0)
+        return ir.ExprConstant(value=0 if et.kind == "int" else 0.0)
     out = None
     for i in range(n):
-        term = ir.ExprCast(target_type=_INT, value=ir.ExprSubscript(
+        term = ir.ExprCast(target_type=st, value=ir.ExprSubscript(
             value=f.value, slice=ir.ExprConstant(value=i)))
         out = term if out is None else ir.ExprBin(lhs=out, op=ir.BinOp.Add,
                                                   rhs=term)

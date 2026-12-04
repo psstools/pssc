@@ -90,16 +90,16 @@ def test_dist_under_if_in_a_with_block_is_still_an_error():
     ctx = _translate("component pss_top { action B { rand bit[4] x; } "
                      "action A { B b1; activity { b1 with { "
                      "if (x > 1) { dist x in [0..3]; } }; } } }")
-    assert any("'if' inside an inline 'with' constraint" in e
+    assert any("'dist' under 'if' inside an inline 'with' constraint" in e
                for e in ctx.errors), ctx.errors
 
 
-@pytest.mark.parametrize("body,kind", [("if (x > 1) { soft x == 3; }", "soft"),
-                                       ("if (x > 1) { dist x in [0..3 := 1]; }", "dist")])
+@pytest.mark.parametrize("body,kind", [("if (x > 1) { dist x in [0..3 := 1]; }", "dist"),
+                                       ("foreach (a[i]) { dist x in [0..3]; }", "dist")])
 def test_the_solver_lowering_refuses_them_by_name(body, kind):
     from zuspec.ir.core.xf import PSSToScenarioPass
     from zuspec.ir.core.xf.validate import UnsupportedConstructError
-    ctx = _translate("component pss_top { action A { rand bit[8] x; "
+    ctx = _translate("component pss_top { action A { rand bit[8] x; rand bit[4] a[2]; "
                      "constraint c1 { x < 10; %s } } }" % body)
     assert not ctx.errors, ctx.errors
     with pytest.raises(UnsupportedConstructError,

@@ -11,6 +11,9 @@ runs, the way `action_override` hands consumers plain types:
 * each `super;` (``ActivitySuper``) is replaced, in its statement list, by
   the statements of the base's (completed) activity -- none when the base
   has no activity. `super;` in a type with no base is an error.
+* `super.L` in a derived type, for a label `L` of the base's activity (a
+  named sub-activity, LRM 11.8.3), is `self.L`: the base's statements, and
+  so its labels, are the derived type's once inherited or run by `super;`.
 
 The base's statements are shared, not copied: an IR activity node is never
 edited in place once built (`action_override` and the dispatch copy what
@@ -103,6 +106,7 @@ def _complete(ctx, tm, dt, done: Set[int], stack: Set[int]) -> None:
             inh = ir.ActivitySequenceBlock(stmts=base_stmts)
             inh.loc = getattr(base_act, "loc", None)
             dt.activity_ir = inh
+            _super_labels(ctx, dt, base_act)
         return
     state = {"seen": False}
     new = _expand(act, base_stmts, state)
@@ -113,6 +117,74 @@ def _complete(ctx, tm, dt, done: Set[int], stack: Set[int]) -> None:
         return
     if new is not act:
         dt.activity_ir = new
+    _super_labels(ctx, dt, base_act)
+
+
+def _labels(node, out: Set[str]) -> Set[str]:
+    """The labels of the statements in *node* (an activity), at any depth."""
+    if isinstance(node, (list, tuple)):
+        for n in node:
+            _labels(n, out)
+        return out
+    if not isinstance(node, (ir.ActivityStmt, ir.SelectBranch, ir.MatchCase)):
+        return out
+    for attr in ("label", "stmt_label"):
+        lab = getattr(node, attr, None)
+        if isinstance(lab, str) and lab:
+            out.add(lab)
+    for fd in dc.fields(node):
+        v = getattr(node, fd.name)
+        if isinstance(v, (list, tuple, ir.ActivityStmt, ir.SelectBranch, ir.MatchCase)):
+            _labels(v, out)
+    return out
+
+
+def _super_label_uses(x, labs, out: list) -> list:
+    """Each ``super.<l>`` in *x* for a label *l* in *labs*."""
+    if isinstance(x, ir.ExprAttribute) and isinstance(x.value, ir.TypeExprRefSuper):
+        if x.attr in labs:
+            out.append(x)
+        return out
+    if isinstance(x, (list, tuple)):
+        for y in x:
+            _super_label_uses(y, labs, out)
+    elif dc.is_dataclass(x) and not isinstance(x, (type, ir.DataType)):
+        for fd in dc.fields(x):
+            if fd.init and fd.name != "loc":
+                _super_label_uses(getattr(x, fd.name), labs, out)
+    return out
+
+
+def _super_labels(ctx, dt, base_act) -> None:
+    """`super.L` is `self.L` in *dt*'s activity and constraints, for each
+    label `L` of *base_act* that is not a field (`super.f` of a field is
+    the base's field, renamed where the layout is built). An activity that
+    shadows the base's without `super;` has none of its labels: a
+    `super.L` then is an error."""
+    if base_act is None:
+        return
+    fields = {f.name for f in getattr(dt, "fields", None) or ()}
+    base_labs = {l for l in _labels(base_act, set()) if l not in fields}
+    if not base_labs:
+        return
+    fns = getattr(dt, "functions", None) or []
+    own = _labels(dt.activity_ir, set()) if dt.activity_ir is not None else set()
+    for e in _super_label_uses([dt.activity_ir, fns], base_labs - own, []):
+        line = getattr(getattr(e, "loc", None), "line", None)
+        where = f"line {line}: " if line and line > 0 else _where(dt)
+        ctx.add_error(
+            f"{where}`super.{e.attr}` in '{getattr(dt, 'name', '?')}' names a "
+            f"sub-activity of the base's activity, which this action's "
+            f"activity shadows without running it (LRM 17.1); add `super;` "
+            f"to the activity")
+    labs = {l: l for l in base_labs & own}
+    if not labs:
+        return
+    from zuspec.ir.core.xf.pss_lower.layout import rename_members
+    if dt.activity_ir is not None:
+        dt.activity_ir = rename_members(dt.activity_ir, {}, labs)
+    if fns:
+        dt.functions[:] = [rename_members(f, {}, labs) for f in fns]
 
 
 def _body_of(tm, dt):

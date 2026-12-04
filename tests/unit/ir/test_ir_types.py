@@ -18,9 +18,24 @@ struct p_s { bit[8] x; }
 package k { static const int M = 2; typedef bit[8] byte_t; }
 """
 
+#: After the component: a call folds whatever the order of the sources.
+_FNS = """
+package k {
+  pure function int sq(int x) { return x * x; }
+  pure function int tri(int n) {
+    int s = 0;
+    while (n > 0) { s += n; n -= 1; }
+    return s;
+  }
+  pure function int twice_sq(int x) { return 2 * sq(x); }
+  function int impure(int x) { return x; }
+}
+"""
+
 
 def _fields(tmp_path, body, comp="pss_top"):
-    ctx = translate(tmp_path, _PRE + f"component {comp} {{\n{body}\n}}\n")
+    ctx = translate(tmp_path, _PRE + f"component {comp} {{\n{body}\n}}\n"
+                    + _FNS)
     assert ctx.errors == [], ctx.errors
     return {f.name: f for f in ctx.type_map[comp].fields}
 
@@ -58,12 +73,22 @@ ROWS = {
     "int[k::M * 3 + 1] a;": "int[7]",
     "bit[(int)e_e::C] a;": "bit[7]",
     "bit[(bit[2])k::M] a;": "bit[2]",
+    # 8.2: a call of a `pure` function with constant arguments is constant
+    # (I18); its body runs over constants -- locals, loops, other calls.
+    "bit[k::sq(2)] a;": "bit[4]",
+    "int[k::tri(3) + 1] a;": "int[7]",
+    "bit[k::twice_sq(2)] a;": "bit[8]",
 }
 
 
 @pytest.mark.parametrize("decl", list(ROWS))
 def test_field_type(tmp_path, decl):
     assert shape(_fields(tmp_path, "  " + decl)["a"].datatype) == ROWS[decl]
+
+
+def test_a_constant_from_a_pure_call(tmp_path):
+    f = _fields(tmp_path, "  static const int W = k::sq(3) - 4;\n  bit[W] a;")
+    assert shape(f["a"].datatype) == "bit[5]"
 
 
 def test_a_width_from_a_component_constant(tmp_path):
@@ -76,12 +101,14 @@ def test_a_width_from_a_component_constant(tmp_path):
 # test_a_non_positive_constant_width_is_a_front_end_error.)
 @pytest.mark.parametrize("decl, msg", [
     ("int n = 3; bit[n] a;", "does not fold"),
+    # not `pure`: no constant expression (8.2)
+    ("bit[k::impure(3)] a;", "does not fold"),
 ])
 def test_a_width_that_is_not_a_positive_constant_is_refused(tmp_path, decl,
                                                            msg):
     """Never a silent `bit[32]`: the error has the declaration's line."""
     ctx = translate(tmp_path, _PRE + "component pss_top {\n  " + decl
-                    + "\n}\n")
+                    + "\n}\n" + _FNS)
     errs = [e for e in ctx.errors if "width" in str(e)]
     assert len(errs) == 1 and msg in str(errs[0]), ctx.errors
     assert ".pss:" in str(errs[0]).split(" ", 1)[0], errs

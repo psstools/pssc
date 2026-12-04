@@ -261,8 +261,8 @@ def test_an_unpaired_stream_is_partnered_through_shapes(seed):
 
 def test_a_stream_of_an_action_traversed_twice():
     # each traversal gets a partner; the second Y reads the object Z
-    # left in the pool
-    got = _trace(_streams(_XYZ, "X x; activity { x; x; }"))
+    # left in the pool (the second in a block of its own: 11.3.1.1 c)
+    got = _trace(_streams(_XYZ, "X x; activity { x; { x; } }"))
     assert got == ["Z 8", "X 7", "Y 7 8", "X 7", "Y 7 8"], got
 
 

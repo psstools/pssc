@@ -33,6 +33,21 @@ component pss_top {""" + ONE + """
         refused=on(("c", "cpp"), Refused([r": a string", r"ruling R3"])),
         covers=("DT-STR", "DT-STR.1", "EX-EQ.2", "ST-VAR.5")),
 
+    # A string may be rand (7.1); a body never solves, so a struct's rand
+    # string is a plain field there, with its constraint not in force.
+    "a rand string field of a struct": Case("""
+struct s_s { rand string n; rand int a; constraint { n in ["x", "yz"]; } }
+component pss_top {""" + ONE + """
+  target function void run() {
+    s_s s;
+    if (s.n == "") { a.STS.write_val(1); }
+    s.n = "abc";
+    a.STS.write_val(s.n.size());
+  }
+}""", ["write 32 0x1004 0x1", "write 32 0x1004 0x3"],
+        refused=on(("c", "cpp"), Refused([r": a string", r"ruling R3"])),
+        covers=("DT-STR", "DT-STR.15")),
+
     # The methods that return a scalar or a string (7.6.3): `find` counts from
     # its start position, `find_last` backwards from its; an empty sub-string
     # is found at 0 and at the size respectively.

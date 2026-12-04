@@ -22,6 +22,7 @@ component pss_top {
     action A2 : A { }
     action Z { rand bit[3] val; exec body { message(NONE, "Z %%u", val); } }
     action C { A inner; Z z; activity { inner; z; } }
+    action D { activity { do A; } }
     action B {
         rand S s1; rand S s2; rand bit[3] w;
         %s
@@ -90,12 +91,88 @@ def test_struct_fields_of_the_type():
     assert len({v[2] for v in _vals(runs, "B")}) > 1
 
 
-def test_an_anonymous_traversal_is_refused():
+def test_an_anonymous_traversal_is_covered():
+    # LRM 13.1.9 d: `do A` is an instance of A in the scope like `a1`.
+    runs = _runs("", "A a1; activity { a1; do A; do A2; } "
+                     "constraint { forall (it: A) it.val == 5; }")
+    assert all(v == [5, 5, 5] for v in _vals(runs, "A"))
+
+
+def test_an_anonymous_traversal_in_a_loop_and_with_its_own_with():
+    runs = _runs("", "rand bit[3] lo; activity { repeat (3) { do A with { val != 7; val != 5; }; } "
+                     "do Z; } constraint { lo == 5; forall (it: A) it.val >= lo; }")
+    for v in _vals(runs, "A"):
+        assert len(v) == 3 and all(x == 6 for x in v), v
+    assert len({tuple(v) for v in _vals(runs, "Z")}) > 1
+
+
+def test_an_anonymous_traversal_in_a_sub_action_is_refused():
     with pytest.raises(AssertionError, match="anonymous traversal"):
-        _runs("", "A a1; activity { a1; do A; } "
+        _runs("", "D d; activity { d; } "
                   "constraint { forall (it: A) it.val == 5; }")
 
 
-def test_in_a_with_block_is_refused():
-    with pytest.raises(AssertionError, match="inside a 'with' block"):
-        _runs("", "activity { do C with { forall (it: A) it.val == 1; }; }")
+def test_in_a_with_block_covers_the_traversed_action():
+    # LRM 13.1.9 in a `with` (13.1.4): the handles under the traversed C.
+    runs = _runs("", "activity { do C with { forall (it: A) it.val == 1; }; }")
+    assert all(v == [1] for v in _vals(runs, "A"))
+    assert len({tuple(v) for v in _vals(runs, "Z")}) > 1
+
+
+def test_in_a_handle_traversal_with_block():
+    runs = _runs("", "C c; activity { c with { forall (it: A in inner) "
+                     "it.val == 3; }; }")
+    assert all(v == [3] for v in _vals(runs, "A"))
+
+
+def test_struct_fields_in_a_with_block():
+    runs = _runs("", "activity { do B with { forall (s: S) s.x == 4; }; }")
+    for v in _vals(runs, "B"):
+        assert v[:2] == [4, 4], v
+    assert len({v[2] for v in _vals(runs, "B")}) > 1
+
+
+_FLOW = """\
+import std_pkg::*;
+component pss_top {
+    buffer buf_t { rand bit[3] v; }
+    state st_t { rand bit[3] v; }
+    resource r_t { rand bit[3] v; }
+    pool buf_t bp; bind bp *;
+    pool st_t sp; bind sp *;
+    pool [2] r_t rp; bind rp *;
+    action P { output buf_t o; lock r_t r;
+        exec body { message(NONE, "P %%u %%u", o.v, r.v); } }
+    action Q { input buf_t i; exec body { message(NONE, "Q %%u", i.v); } }
+    action W { output st_t s; exec body { message(NONE, "W %%u", s.v); } }
+    action T { P p; Q q; W w; activity { p; q; w; } %s }
+}
+"""
+
+
+def _flow_runs(con, seeds=range(8)):
+    model = _lower(_FLOW % con)
+    out = []
+    for seed in seeds:
+        lines = []
+        run_model(model, seed=seed, solve_backend=NativeBlobBackend(), out=lines.append)
+        out.append([(ln.split()[0], [int(v) for v in ln.split()[1:]]) for ln in lines])
+    return out
+
+
+def test_a_buffer_type():
+    # CS.22: every buf_t under T (p.o and q.i, the same object) is fixed.
+    runs = _flow_runs("constraint { forall (b: buf_t) b.v == 3; }")
+    assert all(v[0] == 3 for v in _vals(runs, "P")) and all(v == [3] for v in _vals(runs, "Q"))
+    assert len({tuple(v) for v in _vals(runs, "W")}) > 1
+
+
+def test_a_state_type():
+    runs = _flow_runs("constraint { forall (s: st_t) s.v == 6; }")
+    assert all(v == [6] for v in _vals(runs, "W"))
+    assert len({v[0] for v in _vals(runs, "P")}) > 1
+
+
+def test_a_resource_type():
+    runs = _flow_runs("constraint { forall (r: r_t) r.v == 2; }")
+    assert all(v[1] == 2 for v in _vals(runs, "P"))

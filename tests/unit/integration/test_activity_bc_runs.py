@@ -70,7 +70,7 @@ def test_two_handles_same_type():
 
 
 def test_handles_of_different_types_in_order():
-    assert trace(_ACTIONS % "action T { C c1; B b1; activity { c1; b1; c1; } }") \
+    assert trace(_ACTIONS % "action T { C c1; B b1; C c2; activity { c1; b1; c2; } }") \
         == ["C", "B", "C"]
 
 
@@ -548,16 +548,6 @@ def test_stream_partners_share_a_component_instance():
         assert lines[0][2:] == lines[1][2:], lines
         seen.add(lines[0][2:])
     assert seen == {"0", "1"}
-
-
-@pytest.mark.parametrize("kind", ["parallel", "schedule"])
-def test_replicate_directly_in_parallel_rejected(kind):
-    """There `replicate` expands into branches (LRM 11.5.1); a loop would be
-    one branch, which changes what a join waits for."""
-    src = _ACTIONS % ("action T { activity { %s { replicate (2) do B; do C; } } }"
-                      % kind)
-    with pytest.raises(UnsupportedConstructError, match="replicate"):
-        _lower(src)
 
 
 # --- M8b5a: select skips branches that can never run ---------------------------

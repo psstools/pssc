@@ -57,6 +57,7 @@ def cmd_run(args) -> int:
             f"PSS translation failed with {len(ctx.errors)} error(s)",
             ctx.errors)
     image = runner._build_image(ctx, comp, debug=args.debug)
+    runner.print_warnings(image)
     if image.error is not None:
         where = runner.loc_text(image.error)
         print(f"pssc: error: {where + ': ' if where else ''}{comp} did not "

@@ -5,7 +5,6 @@ See `_matrix` for what a case is and how it is run.
 from __future__ import annotations
 
 from ._matrix import ALL, Case, define_tests, on, ONE, Refused
-from ._matrix import pyvm_xfail, BC_DOMAIN
 
 
 
@@ -342,8 +341,5 @@ component pss_top {""" + ONE + """
   target function void run() { go(true, false, false, 0xFF, 1, 0); }
 }""", ["t", "f", "1 1"], covers=("EX-LOG.4", "EX-LOG.5", "EX-LOG.1")),
 }
-
-pyvm_xfail(CASES, BC_DOMAIN,
-           'an enum domain on a field')
 
 test_construct = define_tests(CASES)

@@ -81,7 +81,16 @@ def test_parallel_locks_take_different_instances():
         assert sorted(int(x[1]) for x in r) == [0, 1]
 
 
-_NO_LOOKAHEAD_IN_C = "C deals footprints branch by branch, without the bug 27 retry"
+def test_an_unsized_resource_pool_has_one_instance():
+    """POOL.2, LRM 12.4: ``pool r_s rp;`` holds a single resource."""
+    src = _pool(1, "action T { activity { repeat (4) { do L; do S; } } }")
+    got = _runs(_model(src.replace("pool [1] r_s rp;", "pool r_s rp;")),
+                seeds=range(10))
+    for r in got:
+        assert len(r) == 8 and {x[1] for x in r} == {"0"}, r
+
+
+_NO_LOOKAHEAD_IN_C ="C deals footprints branch by branch, without the bug 27 retry"
 
 
 @pytest.mark.parametrize("branches", [

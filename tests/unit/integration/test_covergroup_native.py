@@ -204,8 +204,9 @@ def test_covergroup_corpus_cases_reach_ir(case):
         assert [(c.name, c.coverpoints) for c in cg.crosses] == [("ab", ["cp_a", "cp_b"])]
 
 
-def test_covergroup_sampled_after_post_solve_on_bc():
-    """F4.4: the action samples its covergroup once, after post_solve; the
+def test_covergroup_sampled_after_the_body_on_bc():
+    """F4.4: the action samples its covergroup once, when it completes (after
+    post_solve and its body); the
     image's COVG section describes the bins and round-trips."""
     import pathlib
     import sys

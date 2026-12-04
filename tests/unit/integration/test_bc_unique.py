@@ -67,3 +67,32 @@ def test_across_actions_in_an_activity_constraint():
     t = ("A a1; A a2; A a3; activity { a1; a2; a3; } "
          "constraint { unique {a1.val, a2.val, a3.val}; }")
     _distinct(_runs("", t), (0, 1, 2))
+
+
+_SLICE = """\
+import std_pkg::*;
+component pss_top {
+    action T {
+        rand array<bit[2],4> arr;
+        constraint { %s }
+        exec body { message(NONE, "%%u %%u %%u %%u", arr[0], arr[1], arr[2], arr[3]); }
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("con", ["unique arr[0..2];", "unique {arr[0..2]};"])
+def test_unique_over_a_constant_slice_holds_for_its_elements_only(con):
+    # Calibrated: before 1a the slice was accepted and not enforced (seed 1
+    # gave 2 2 1 0).
+    model = _lower(_SLICE % con, "pss_top::T")
+    rows = []
+    for seed in range(1, 21):
+        lines = []
+        run_model(model, seed=seed, solve_backend=NativeBlobBackend(), out=lines.append)
+        rows.append([int(v) for v in lines[-1].split()])
+    for r in rows:
+        assert len(set(r[:3])) == 3, rows
+    # arr[3] is free: it repeats one of the slice's values in some seed.
+    assert any(r[3] in r[:3] for r in rows), rows
+

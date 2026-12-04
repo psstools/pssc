@@ -160,9 +160,12 @@ def test_a_labeled_replicate_runs_each_iteration_on_its_own_node():
     assert got == [[4, 5, 6]] * 3
 
 
-def test_a_handle_traversed_again_in_its_scope_with_a_with_is_refused():
-    """O-P1-3: `a; a with {...};` in one block is a located error; in a
-    block of its own (a new scope entry, 13.4.8) it is not."""
+@pytest.mark.parametrize("again", ["a with { val == 1; };", "a;"])
+def test_a_handle_traversed_again_in_its_scope_is_refused(again):
+    """O-P1-3, 11.3.1.1 c (plan step 1h, ACT-TRAV.12): `a; a;` in one
+    block is a located error, with or without a `with`; in a block of its
+    own (a new scope entry, 13.4.8) and in a repeat's iterations it is not.
+    Calibrated: before 1h, `a; a;` ran `a` twice."""
     from zuspec.ir.core.xf.validate import UnsupportedConstructError
     from .test_activity_bc_runs import _lower
     src = """
@@ -173,7 +176,7 @@ component pss_top {
 }
 """
     with pytest.raises(UnsupportedConstructError, match="traversed again") as ei:
-        _lower(src % "a with { val == 1; };")
+        _lower(src % again)
     assert ei.value.loc is not None and ei.value.loc.line == 5
-    _lower(src % "{ a with { val == 1; }; }")
-    _lower(src % "a;")
+    _lower(src % ("{ %s }" % again))
+    _lower(src % ("repeat (2) { %s }" % again))
