@@ -349,3 +349,28 @@ def test_register_groups_name_their_constructor_parameter(c_manifest):
     root = next(c for c in doc["components"] if c["is_root"])
     assert root["groups"] == [{"name": "regs", "param": "base",
                                "implicit": True}]
+
+
+@pytest.mark.parametrize("model", ["bundled", "wb_dma"])
+@pytest.mark.parametrize("await_style", ["sync", "async"])
+def test_the_python_package_writes_exactly_the_manifest_files(
+        tmp_path, model, await_style):
+    """Plan 7.3: every file the package layout writes is in the manifest, and
+    every one of them is inside `<out>/<package>/`."""
+    from pathlib import Path
+    kw = ({"sources": wb_dma_sources(), "root": "wb_dma_c"}
+          if model == "wb_dma" else {})
+    out = tmp_path / "out"
+    manifest = tmp_path / "manifest.json"
+    with compile_op_model("op-model-py", output_dir=str(out),
+                          py_await=await_style, progseq_manifest=str(manifest),
+                          **kw):
+        doc = json.loads(manifest.read_text())
+        named = {f["name"] for f in doc["files"]}
+        written = {p.relative_to(out).as_posix() for p in out.rglob("*")
+                   if p.is_file() and "__pycache__" not in p.parts}
+        assert written == named
+        tops = {Path(n).parts[0] for n in named}
+        assert len(tops) == 1 and all(len(Path(n).parts) > 1 for n in named), \
+            sorted(named)
+        assert (out / tops.pop() / "__init__.py").is_file()

@@ -28,7 +28,7 @@ handles push and release mechanics.
 | 4 | PY3: `reg_layout.group_layout` / `reachable_group_types` | **done**: `GroupChild`, `group_layout` (memoised per dtype by weak reference; wider-than-64 refused naming `<group>.<reg>`), `reachable_group_types` (children first, once each); `collect_accessors` is now a path walk over the same per-type layout (`_layout`, `_comp_groups`), goldens unchanged. Q4: an offset is a function of the group type, instance name and index (`_OffsetEval` sees nothing else), stated on `GroupChild`. Tests `tests/unit/test_group_layout.py` (equivalence over wb_dma, the small model, `py_two_groups`, `offset_fold`, the HAL fixture; the compliance corpus is not in the sweep). One behaviour change: with several unfoldable offsets, the first reported may now be an outer sibling rather than the first in depth-first order |
 | 5 | PY4: register object model in `_rt`; generated group classes | not started |
 | 6 | PY5 + PY6 + PY7: lowering to objects, constructors, import demand; `--py-reg-api` | 6.1-6.4 done (6.4: `ImportDemand`, cross-checked against the text scan) |
-| 7 | Acceptance: traffic differential, two-package coexistence, perf bench, compliance in both forms | 7.1, 7.2 done (`test_op_model_py_traffic_equiv.py`; compliance parametrised over layout; v0.4.1 worktree run not done) |
+| 7 | Acceptance: traffic differential, two-package coexistence, perf bench, compliance in both forms | 7.1-7.3 done (`test_op_model_py_traffic_equiv.py`; compliance parametrised over layout; files == manifest in test_manifest; v0.4.1 worktree run not done) |
 | 8 | Docs, release notes, 0.5.0 version bump (no tag or push) | not started |
 | 9 | Reply to the requester (`request-reply.md`, repo root, untracked) | not started |
 
