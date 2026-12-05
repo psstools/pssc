@@ -28,6 +28,9 @@ shadow = "pssc_fixture_plugin.shadow:ShadowTarget"
 # published override surface is usable from another distribution -- and, by
 # its length, that it is the right surface (P6b.T6).
 acme-c = "pssc_fixture_plugin.backend:AcmeCTarget"
+# The same for op-model-py: one module added to the generated package, and one
+# name re-exported from it.
+acme-py = "pssc_fixture_plugin.py_backend:AcmePyTarget"
 # A tier-3 target: its own output shape, over pssc's elaborated model. Proves
 # `OpModelTarget` is subclassable from another distribution -- the tier-B
 # extension above subclasses a built-in TARGET, which is a different claim.

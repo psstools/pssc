@@ -663,6 +663,62 @@ def test_the_trace_sees_what_a_snapshot_cannot(hal, tmp_path, mutate):
     assert got != want
 ```
 
+### Adding a module to the generated package
+
+`op-model-py` writes a package (`<pkg>/__init__.py`, `api.py`, `types.py`, one
+module per component, `regs/`, and the runtime in `_rt/`). The list of files is
+one published method, `package_modules`, so adding a file is an override of it;
+`init_exports` is the list of names the package's `__init__.py` re-exports.
+Both are `provisional` (`pssc targets --overrides op-model-py`).
+
+```python
+# tests/plugins/pssc_fixture_plugin/pssc_fixture_plugin/py_backend.py
+class AcmePyBackend(PyOpModelBackend):
+    """The two overrides: a file in the package, and an export from it."""
+
+    def package_modules(self, model):
+        return self.insert_module(
+            super().package_modules(model), "api.py", "acme_trace.py",
+            [("acme_trace", lambda m: _TRACE)])
+
+    def init_exports(self, model):
+        return super().init_exports(model) + [("acme_trace.py", "AcmeTrace")]
+```
+
+`insert_module` places `(relpath, [(section, emit)])` right after the named
+file. It raises if that file is not in the package, naming the ones that are,
+and if *relpath* is already there, so a renamed upstream file cannot make the
+override silently stop taking effect. Each `emit` is called with the model and
+returns the section's text. An added file gets no docstring or imports of its
+own, so its sections write them; `_TRACE` here is a complete module. Each
+`init_exports` pair becomes `from .<module> import <name>` in `__init__.py`,
+and the name goes into `__all__`.
+
+The target is the same four lines as the C one:
+
+```python
+# tests/plugins/pssc_fixture_plugin/pssc_fixture_plugin/py_backend.py
+class AcmePyTarget(PyProgSeqTarget):
+    """Everything not stated here comes from `op-model-py`."""
+
+    name = "op-model-acme-py"
+    description = "ACME house Python package (tier-B extension of op-model-py)"
+    derives_from = "op-model-py"
+    backend_cls = AcmePyBackend
+```
+
+Section keys of a package are full paths inside the output folder, so the
+differential check names the added file's section and the exports it changed:
+
+```python
+# tests/unit/test_plugin_integration.py
+    diffs = testing.assert_differs_from_baseline(
+        "op-model-acme-py", "op-model-py",
+        expect_changed=["dma_engine/acme_trace.py:acme_trace",
+                        "dma_engine/__init__.py:exports"])
+    assert diffs["dma_engine/acme_trace.py:acme_trace"] == "added"
+```
+
 ---
 
 ## Level 3 — a new emitter over pssc's model

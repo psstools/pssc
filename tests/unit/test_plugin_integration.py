@@ -411,7 +411,41 @@ def test_tier_b_extension_reaches_past_nothing_unmarked():
         "the extension reaches for a private name")
 
 
-# -- the tier-3 target (PD.T4) -----------------------------------------------
+# -- the tier-B extension of op-model-py --------------------------------------
+#
+# The guide's "Adding a module to the generated package": one file inserted
+# into the package and one name re-exported from it, from an installed plugin.
+
+def test_py_extension_adds_a_module_and_re_exports_a_name(discovered):
+    from pssc import testing
+    from pssc.testing.py_model import load_py_model
+
+    with testing.compile_op_model("op-model-acme-py") as out:
+        assert out.out_dir / "dma_engine" / "acme_trace.py" in out.outputs
+        pkg = load_py_model(out.out_dir)
+        assert "AcmeTrace" in pkg.__all__
+
+        class Api:
+            def write32(self, addr, val):
+                return None
+        traced = pkg.AcmeTrace(Api())
+        traced.write32(0x10, 1)
+        assert traced.log == [("write32", (0x10, 1))]
+
+
+def test_py_extension_differs_from_its_baseline_only_where_intended(discovered):
+    """The added file, and the `__init__.py` exports that name it; nothing
+    else in the package moves."""
+    from pssc import testing
+
+    diffs = testing.assert_differs_from_baseline(
+        "op-model-acme-py", "op-model-py",
+        expect_changed=["dma_engine/acme_trace.py:acme_trace",
+                        "dma_engine/__init__.py:exports"])
+    assert diffs["dma_engine/acme_trace.py:acme_trace"] == "added"
+
+
+# -- the tier-3 target (PD.T4)-----------------------------------------------
 #
 # The guide's Level 3 example, and the claim it makes: a plugin can bring its
 # own output shape while pssc keeps the elaboration. Nothing else in this file
