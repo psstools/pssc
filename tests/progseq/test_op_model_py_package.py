@@ -307,3 +307,49 @@ def test_insert_module_refuses_an_unknown_anchor_and_a_duplicate_path():
         be.insert_module(mods, "__init__.py", "api.py", [])
     assert [r for r, _ in be.insert_module(mods, "__init__.py", "x.py", [])] \
         == ["__init__.py", "x.py", "api.py"]
+
+
+# --- 3.6: files an earlier run left in the package ---------------------------
+
+def test_a_recompile_removes_files_the_run_did_not_write(tmp_path,
+                                                         monkeypatch):
+    pkg, _ = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top")
+    (pkg / "old.py").write_text("STALE = 1\n")
+    (pkg / "gone" / "deeper").mkdir(parents=True)
+    (pkg / "gone" / "deeper" / "x.py").write_text("")
+    (pkg / "_rt" / "old.py").write_text("")
+    (pkg / "_rt" / "old.py").chmod(0o444)
+    (pkg / "__pycache__").mkdir(exist_ok=True)
+    (pkg / "__pycache__" / "old.cpython-312.pyc").write_bytes(b"")
+    (tmp_path / "beside.py").write_text("")
+    pkg, outs = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top")
+    assert not (pkg / "old.py").exists()
+    assert not (pkg / "_rt" / "old.py").exists()
+    assert not (pkg / "gone").exists()
+    assert (pkg / "__pycache__" / "old.cpython-312.pyc").exists()
+    assert (tmp_path / "beside.py").exists()
+    left = {p for p in pkg.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts}
+    assert left == {Path(p) for p in outs}
+
+
+def test_the_module_layout_removes_nothing(tmp_path, monkeypatch):
+    (tmp_path / "other.py").write_text("")
+    _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top",
+             ["--py-layout", "module"])
+    assert (tmp_path / "other.py").exists()
+
+
+# --- 3.7: section keys in the package layout --------------------------------
+
+def test_package_section_keys_name_every_written_file_by_path(tmp_path,
+                                                              monkeypatch):
+    pkg, outs = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top")
+    keys = PyProgSeqTarget().sections(_model(tmp_path),
+                                      _opts(progseq_root="pss_top"))
+    files = {k.rsplit(":", 1)[0] for k in keys}
+    assert all(f.startswith("pss_top/") for f in files)
+    written = {Path(p).relative_to(tmp_path).as_posix() for p in outs
+               if "_rt" not in Path(p).parts}
+    assert written <= files
+    assert "pss_top/api.py" in files and "pss_top/__init__.py" in files

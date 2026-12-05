@@ -26,6 +26,41 @@ from .call_legality import _FLOAT_BITS, _MATH
 from .op_model import OpModelTarget
 
 
+def remove_stale(pkg: Path, written) -> List[Path]:
+    """Delete regular files under `pkg` this run did not write; then the
+    directories that left empty. Returns the files removed.
+
+    The package is the generator's: a module an earlier run wrote for a
+    component since renamed would otherwise still import, and still be
+    found by `rglob`. `__pycache__/` is left alone (stale bytecode is
+    ignored by Python). Nothing outside `pkg` is touched. A read-only
+    leftover is removed all the same: unlinking needs the directory's
+    permission, not the file's.
+    """
+    import os
+    import stat
+    ours = {Path(p).resolve() for p in written}
+    removed: List[Path] = []
+    for p in sorted(pkg.rglob("*")):
+        rel = p.relative_to(pkg).parts
+        if "__pycache__" in rel:
+            continue
+        if p.is_symlink() or not p.is_file() or p.resolve() in ours:
+            continue
+        try:
+            os.chmod(p, stat.S_IMODE(p.stat().st_mode) | stat.S_IWUSR)
+        except OSError:
+            pass
+        p.unlink()
+        removed.append(p)
+    for d in sorted((d for d in pkg.rglob("*") if d.is_dir()
+                     and not d.is_symlink()), key=lambda d: -len(d.parts)):
+        if "__pycache__" not in d.relative_to(pkg).parts and \
+                not any(d.iterdir()):
+            d.rmdir()
+    return removed
+
+
 def _e(name, disp, contexts, lrm="", unsupported=""):
     return Entry(name, disp, contexts, lrm, unsupported)
 
@@ -333,7 +368,10 @@ class PyProgSeqTarget(OpModelTarget):
         # -- it is a reading order, and the generated file is what a reader
         # opens.
         be = self.backend_for(opts)
-        return be.generate(model) + self.install_core(model, opts)
+        written = be.generate(model) + self.install_core(model, opts)
+        if be.layout == "package":
+            remove_stale(Path(be.output_dir(model)), written)
+        return written
 
     def enum_item_symbol(self, enum_dtype, item, opts):
         """`E.ITEM`: an attribute of the enum's namespace class."""
