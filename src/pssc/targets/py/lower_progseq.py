@@ -362,9 +362,8 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         #: The base component type `super` reaches, when there is one.
         self.super_base = None
         #: Set by the backend under `reg_api == "objects"`: each register
-        #: group is an object (`self.<g>`, a generated `RegGroup` class).
-        #: Until the flat accessors leave the package output, its base is
-        #: kept beside it, and `set_handle` moves both.
+        #: group is an object (`self.<g>`, a generated `RegGroup` class) that
+        #: holds its own base; `set_handle` moves it.
         self.reg_objects = False
         #: Set by the backend: the `lower_import_api.ImportDemand` each seam
         #: call this emitter renders is recorded in. None records nothing.
@@ -2381,15 +2380,13 @@ class _CtorMixin:
 
 
     def _set_handle(self, target: str, group: str, handle) -> str:
-        """`<target>.g.set_handle(h)` for a register group object; with the
-        flat accessors still beside it, its folded base is set too (one
-        statement line: `set_handle` is only ever a statement)."""
+        """`<target>.g.set_handle(h)` for a register group object, or
+        setting the group's folded base under the flat accessors (an
+        assignment: `set_handle` is only ever a statement)."""
         h = self.expr(handle)
-        base = f"{target}.{group_base(group)} = {h}"
-        if not self.reg_objects:
-            return base
-        return (f"{base}; {target}.{mangle(group)}.set_handle("
-                f"{target}.{group_base(group)})")
+        if self.reg_objects:
+            return f"{target}.{mangle(group)}.set_handle({h})"
+        return f"{target}.{group_base(group)} = {h}"
 
 
 class _CtorEmitter(_CtorMixin, _BodyEmitter):

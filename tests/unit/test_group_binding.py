@@ -251,7 +251,7 @@ def test_a_group_its_parent_binds_is_not_bound_implicitly(tmp_path):
 
 @pytest.mark.parametrize("target,ext,implicit,parent", [
     ("op-model-c", ".c", "= at;", "_self->l.base_regs = p"),
-    ("op-model-py", ".py", "_pss_base_regs = at", "self.l._pss_base_regs = p"),
+    ("op-model-py", ".py", "g_c(self._imports, at)", "self.l.regs.set_handle(p)"),
 ])
 def test_the_emitters_agree_with_the_gate(tmp_path, target, ext, implicit,
                                           parent):

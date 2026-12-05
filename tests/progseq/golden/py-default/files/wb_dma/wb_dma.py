@@ -5,18 +5,7 @@ from __future__ import annotations
 
 from ._rt import pss_error as _pss_error
 from .types import wb_dma_int_bank_e, wb_dma_desc_s
-from .regs.wb_dma_regs_pkg import (
-    wb_dma_csr_s,
-    wb_dma_sz_s,
-    wb_dma_addr_s,
-    wb_dma_amask_s,
-    wb_dma_descptr_s,
-    wb_dma_swptr_s,
-    wb_dma_gcsr_s,
-    wb_dma_intmsk_s,
-    wb_dma_intsrc_s,
-    wb_dma_regs_c,
-)
+from .regs.wb_dma_regs_pkg import wb_dma_gcsr_s, wb_dma_intmsk_s, wb_dma_regs_c
 from .api import WbDmaImportApi
 from .wb_dma_ch import WbDmaCh
 
@@ -49,197 +38,13 @@ class WbDma(object):
 
     def __init__(self, imports: WbDmaImportApi, base):
         self._imports = imports
-        self._pss_base_regs = 0
-        self.regs = wb_dma_regs_c(self._imports, self._pss_base_regs)
+        self.regs = wb_dma_regs_c(self._imports, 0)
         self.num_ch = 4
         self.pri_levels = 4
         self.ch = [None] * 4
-        self._pss_base_regs = base; self.regs.set_handle(self._pss_base_regs)
+        self.regs.set_handle(base)
         for i in range(4):
             self.ch[i] = WbDmaCh(self._imports, i, (base + (0x20 + 0x20 * i)))
-
-    # ----- Register accessors, offsets folded. -----
-    def regs_csr_addr(self):
-        """Address of `regs.csr`."""
-        return self._pss_base_regs + 0x0
-    def regs_csr_read_val(self):
-        return self._imports.read32(self.regs_csr_addr())
-    def regs_csr_write_val(self, value):
-        self._imports.write32(self.regs_csr_addr(), value)
-    def regs_csr_read(self):
-        raw = self.regs_csr_read_val()
-        return wb_dma_gcsr_s.unpack(raw)
-    def regs_csr_write(self, value):
-        self.regs_csr_write_val(value.pack())
-    def regs_csr_write_val_masked(self, mask, val):
-        cur = self.regs_csr_read_val()
-        self.regs_csr_write_val((cur & ~mask) | (val & mask))
-    def regs_int_msk_a_addr(self):
-        """Address of `regs.int_msk_a`."""
-        return self._pss_base_regs + 0x4
-    def regs_int_msk_a_read_val(self):
-        return self._imports.read32(self.regs_int_msk_a_addr())
-    def regs_int_msk_a_write_val(self, value):
-        self._imports.write32(self.regs_int_msk_a_addr(), value)
-    def regs_int_msk_a_read(self):
-        raw = self.regs_int_msk_a_read_val()
-        return wb_dma_intmsk_s.unpack(raw)
-    def regs_int_msk_a_write(self, value):
-        self.regs_int_msk_a_write_val(value.pack())
-    def regs_int_msk_a_write_val_masked(self, mask, val):
-        cur = self.regs_int_msk_a_read_val()
-        self.regs_int_msk_a_write_val((cur & ~mask) | (val & mask))
-    def regs_int_msk_b_addr(self):
-        """Address of `regs.int_msk_b`."""
-        return self._pss_base_regs + 0x8
-    def regs_int_msk_b_read_val(self):
-        return self._imports.read32(self.regs_int_msk_b_addr())
-    def regs_int_msk_b_write_val(self, value):
-        self._imports.write32(self.regs_int_msk_b_addr(), value)
-    def regs_int_msk_b_read(self):
-        raw = self.regs_int_msk_b_read_val()
-        return wb_dma_intmsk_s.unpack(raw)
-    def regs_int_msk_b_write(self, value):
-        self.regs_int_msk_b_write_val(value.pack())
-    def regs_int_msk_b_write_val_masked(self, mask, val):
-        cur = self.regs_int_msk_b_read_val()
-        self.regs_int_msk_b_write_val((cur & ~mask) | (val & mask))
-    def regs_int_src_a_addr(self):
-        """Address of `regs.int_src_a`."""
-        return self._pss_base_regs + 0xc
-    def regs_int_src_a_read_val(self):
-        return self._imports.read32(self.regs_int_src_a_addr())
-    def regs_int_src_a_read(self):
-        raw = self.regs_int_src_a_read_val()
-        return wb_dma_intsrc_s.unpack(raw)
-    def regs_int_src_b_addr(self):
-        """Address of `regs.int_src_b`."""
-        return self._pss_base_regs + 0x10
-    def regs_int_src_b_read_val(self):
-        return self._imports.read32(self.regs_int_src_b_addr())
-    def regs_int_src_b_read(self):
-        raw = self.regs_int_src_b_read_val()
-        return wb_dma_intsrc_s.unpack(raw)
-    def regs_bank_csr_addr(self, i0):
-        """Address of `regs.bank.csr`."""
-        return self._pss_base_regs + 0x20 + i0 * 0x20
-    def regs_bank_csr_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_csr_addr(i0))
-    def regs_bank_csr_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_csr_addr(i0), value)
-    def regs_bank_csr_read(self, i0):
-        raw = self.regs_bank_csr_read_val(i0)
-        return wb_dma_csr_s.unpack(raw)
-    def regs_bank_csr_write(self, i0, value):
-        self.regs_bank_csr_write_val(i0, value.pack())
-    def regs_bank_csr_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_csr_read_val(i0)
-        self.regs_bank_csr_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_sz_addr(self, i0):
-        """Address of `regs.bank.sz`."""
-        return self._pss_base_regs + 0x24 + i0 * 0x20
-    def regs_bank_sz_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_sz_addr(i0))
-    def regs_bank_sz_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_sz_addr(i0), value)
-    def regs_bank_sz_read(self, i0):
-        raw = self.regs_bank_sz_read_val(i0)
-        return wb_dma_sz_s.unpack(raw)
-    def regs_bank_sz_write(self, i0, value):
-        self.regs_bank_sz_write_val(i0, value.pack())
-    def regs_bank_sz_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_sz_read_val(i0)
-        self.regs_bank_sz_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_adr0_addr(self, i0):
-        """Address of `regs.bank.adr0`."""
-        return self._pss_base_regs + 0x28 + i0 * 0x20
-    def regs_bank_adr0_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_adr0_addr(i0))
-    def regs_bank_adr0_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_adr0_addr(i0), value)
-    def regs_bank_adr0_read(self, i0):
-        raw = self.regs_bank_adr0_read_val(i0)
-        return wb_dma_addr_s.unpack(raw)
-    def regs_bank_adr0_write(self, i0, value):
-        self.regs_bank_adr0_write_val(i0, value.pack())
-    def regs_bank_adr0_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_adr0_read_val(i0)
-        self.regs_bank_adr0_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_am0_addr(self, i0):
-        """Address of `regs.bank.am0`."""
-        return self._pss_base_regs + 0x2c + i0 * 0x20
-    def regs_bank_am0_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_am0_addr(i0))
-    def regs_bank_am0_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_am0_addr(i0), value)
-    def regs_bank_am0_read(self, i0):
-        raw = self.regs_bank_am0_read_val(i0)
-        return wb_dma_amask_s.unpack(raw)
-    def regs_bank_am0_write(self, i0, value):
-        self.regs_bank_am0_write_val(i0, value.pack())
-    def regs_bank_am0_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_am0_read_val(i0)
-        self.regs_bank_am0_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_adr1_addr(self, i0):
-        """Address of `regs.bank.adr1`."""
-        return self._pss_base_regs + 0x30 + i0 * 0x20
-    def regs_bank_adr1_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_adr1_addr(i0))
-    def regs_bank_adr1_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_adr1_addr(i0), value)
-    def regs_bank_adr1_read(self, i0):
-        raw = self.regs_bank_adr1_read_val(i0)
-        return wb_dma_addr_s.unpack(raw)
-    def regs_bank_adr1_write(self, i0, value):
-        self.regs_bank_adr1_write_val(i0, value.pack())
-    def regs_bank_adr1_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_adr1_read_val(i0)
-        self.regs_bank_adr1_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_am1_addr(self, i0):
-        """Address of `regs.bank.am1`."""
-        return self._pss_base_regs + 0x34 + i0 * 0x20
-    def regs_bank_am1_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_am1_addr(i0))
-    def regs_bank_am1_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_am1_addr(i0), value)
-    def regs_bank_am1_read(self, i0):
-        raw = self.regs_bank_am1_read_val(i0)
-        return wb_dma_amask_s.unpack(raw)
-    def regs_bank_am1_write(self, i0, value):
-        self.regs_bank_am1_write_val(i0, value.pack())
-    def regs_bank_am1_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_am1_read_val(i0)
-        self.regs_bank_am1_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_desc_addr(self, i0):
-        """Address of `regs.bank.desc`."""
-        return self._pss_base_regs + 0x38 + i0 * 0x20
-    def regs_bank_desc_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_desc_addr(i0))
-    def regs_bank_desc_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_desc_addr(i0), value)
-    def regs_bank_desc_read(self, i0):
-        raw = self.regs_bank_desc_read_val(i0)
-        return wb_dma_descptr_s.unpack(raw)
-    def regs_bank_desc_write(self, i0, value):
-        self.regs_bank_desc_write_val(i0, value.pack())
-    def regs_bank_desc_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_desc_read_val(i0)
-        self.regs_bank_desc_write_val(i0, (cur & ~mask) | (val & mask))
-    def regs_bank_swptr_addr(self, i0):
-        """Address of `regs.bank.swptr`."""
-        return self._pss_base_regs + 0x3c + i0 * 0x20
-    def regs_bank_swptr_read_val(self, i0):
-        return self._imports.read32(self.regs_bank_swptr_addr(i0))
-    def regs_bank_swptr_write_val(self, i0, value):
-        self._imports.write32(self.regs_bank_swptr_addr(i0), value)
-    def regs_bank_swptr_read(self, i0):
-        raw = self.regs_bank_swptr_read_val(i0)
-        return wb_dma_swptr_s.unpack(raw)
-    def regs_bank_swptr_write(self, i0, value):
-        self.regs_bank_swptr_write_val(i0, value.pack())
-    def regs_bank_swptr_write_val_masked(self, i0, mask, val):
-        cur = self.regs_bank_swptr_read_val(i0)
-        self.regs_bank_swptr_write_val(i0, (cur & ~mask) | (val & mask))
 
     # ----- Sub-component access. -----
     def ch_size(self):

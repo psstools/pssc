@@ -35,6 +35,12 @@ def test_module_with_register_objects_is_refused():
             _opts(py_layout="module", py_reg_api="objects"))
 
 
+def test_package_with_flat_register_methods_is_refused():
+    with pytest.raises(CompileError, match="needs --py-layout module"):
+        PyProgSeqTarget().layout_for(
+            _opts(py_layout="package", py_reg_api="methods"))
+
+
 def test_no_core_copy_with_the_package_layout_is_refused():
     with pytest.raises(CompileError, match="--no-core-copy"):
         PyProgSeqTarget().layout_for(

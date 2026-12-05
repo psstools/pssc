@@ -369,22 +369,19 @@ def test_a_group_type_named_like_a_runtime_class_gets_a_trailing_underscore(
 # -- components hold their group objects (plan 6.1, 6.2) ----------------------
 
 def _group_objects(obj, pkg, regs_base, path="top"):
-    """`[(path, folded base, group object)]` for *obj* and every component
-    under it: each `_pss_base_<g>` beside the object `<g>` it moves."""
+    """`[(path, group object)]` for *obj* and every component under it: each
+    attribute that is a root register group object."""
     out = []
     for name, val in sorted(vars(obj).items()):
-        if name.startswith("_pss_base_"):
-            g = name[len("_pss_base_"):]
-            out.append((f"{path}.{g}", val, getattr(obj, g)))
-        elif name.startswith("_"):
+        if name.startswith("_"):
             continue
-        else:
-            for i, v in enumerate(val if isinstance(val, list) else [val]):
-                if (type(v).__module__.startswith(pkg.__name__ + ".")
-                        and hasattr(v, "__dict__")
-                        and not isinstance(v, regs_base)):
-                    out += _group_objects(v, pkg, regs_base,
-                                          f"{path}.{name}[{i}]")
+        for i, v in enumerate(val if isinstance(val, list) else [val]):
+            if isinstance(v, regs_base):
+                out.append((f"{path}.{name}", v))
+            elif (type(v).__module__.startswith(pkg.__name__ + ".")
+                    and hasattr(v, "__dict__")):
+                out += _group_objects(v, pkg, regs_base,
+                                      f"{path}.{name}[{i}]")
     return out
 
 
@@ -399,10 +396,9 @@ def test_components_build_group_objects_at_their_bound_base(
     top = getattr(pkg, pkg.__all__[0])(bus, *args)
     found = _group_objects(top, pkg, _rt_group_base(pkg))
     assert len(found) >= len(args)
-    for path, base, grp in found:
-        assert grp._pss_addr() == base, path
+    for path, grp in found:
         assert grp._pss_port is bus, path
-    assert {b for _p, b, _g in found} >= set(args)
+    assert {g._pss_addr() for _p, g in found} >= set(args)
 
 
 def _rt_group_base(pkg):
@@ -414,17 +410,13 @@ def test_group_object_set_handle_follows_initialize(tmp_path):
     bus = load_py_runtime(model=pkg).MemoryBus()
     top = pkg.PssTop(bus, 0x100, 0x200)
     top.ctrl.CTRL.write_val(5)
-    assert top.ctrl.CTRL.addr == top.ctrl_CTRL_addr() == 0x100
-    assert top.stat.STAT.addr == top.stat_STAT_addr() == 0x204
+    assert top.ctrl.CTRL.addr == 0x100
+    assert top.stat.STAT.addr == 0x204
     assert [e for e in bus.log if e[0] == "write"] == [("write", 32, 0x100, 5)]
 
 
-def test_methods_register_api_builds_no_group_objects(tmp_path):
-    srcs = MODELS["py_two_groups"][0]()
-    ns = cli.build_parser().parse_args(
-        ["compile", *srcs, "-t", "op-model-py", "-o", str(tmp_path),
-         "--root", "pss_top", "--py-reg-api", "methods"])
-    driver.compile(srcs, target="op-model-py", opts=ns)
+def test_the_package_keeps_no_flat_accessors_or_bases(tmp_path):
+    pkg, _regs = _generate(tmp_path, "py_two_groups")
     text = (tmp_path / "pss_top" / "pss_top.py").read_text()
-    assert "self._pss_base_ctrl = ctrl_h" in text
-    assert "ctrl_regs_c(" not in text and "set_handle" not in text
+    assert "_pss_base_" not in text and "_CTRL_addr" not in text
+    assert "ctrl_regs_c(" in text

@@ -1062,8 +1062,9 @@ class PyOpModelBackend(object):
         if bind:
             lines.append("")
             lines += bind
-        accs = reg.lower_accessors(comp, self.await_style,
-                                   desc=self._delegated_desc(model))
+        # Under `reg_api == "objects"` bodies call the group objects instead.
+        accs = [] if self.reg_api == "objects" else reg.lower_accessors(
+            comp, self.await_style, desc=self._delegated_desc(model))
         if accs:
             lines.append("")
             lines.append("    # ----- Register accessors, offsets folded. -----")
@@ -1268,9 +1269,9 @@ class PyOpModelBackend(object):
 
         # -- register accessors and sub-component access: its own ----------
         groups = {f.name for f in own_fields if field_is_reg_group(f)}
-        accs = reg.lower_accessors(comp, self.await_style,
-                                   desc=self._delegated_desc(model),
-                                   groups=groups)
+        accs = [] if self.reg_api == "objects" else reg.lower_accessors(
+            comp, self.await_style, desc=self._delegated_desc(model),
+            groups=groups)
         if accs:
             lines += ["", "    # ----- Register accessors, offsets folded. -----"]
             lines += accs
@@ -1592,10 +1593,11 @@ class PyOpModelBackend(object):
         or skipped when *others* is false. A group nothing binds never gets
         here: `OpModelTarget.check` refused it.
 
-        Under `reg_api == "objects"` each group is also an object of its
+        Under `reg_api == "objects"` each group is instead an object of its
         generated class, `self.<g> = <cls>(<port>, <base>)` when *build*, or
         moved by `set_handle` when not (a constructor of the native-
-        inheritance path, after `_pss_construct` built it).
+        inheritance path, after `_pss_construct` built it); it holds its own
+        base, so no `_pss_base_<g>` attribute is kept.
         """
         implicit = None
         if ctor is not None:
@@ -1611,17 +1613,14 @@ class PyOpModelBackend(object):
                 val = "0"
             else:
                 continue
-            base = group_base(f.name)
-            out.append(f"        self.{base} = {val}")
             if not objects:
-                continue
-            if build:
+                out.append(f"        self.{group_base(f.name)} = {val}")
+            elif build:
                 out.append(f"        self.{mangle(f.name)} = "
                            f"{reg.group_class_name(f.datatype)}("
-                           f"{self._group_port(model)}, self.{base})")
+                           f"{self._group_port(model)}, {val})")
             else:
-                out.append(f"        self.{mangle(f.name)}.set_handle("
-                           f"self.{base})")
+                out.append(f"        self.{mangle(f.name)}.set_handle({val})")
         return out
 
     def _group_port(self, model) -> str:

@@ -272,8 +272,8 @@ class PyProgSeqTarget(OpModelTarget):
         Exactly two combinations are supported: `package+objects` and the
         legacy `module+methods`. `module+objects` is refused: it would need the
         runtime beside the module under a top-level name, the collision the
-        package layout removes. `package+methods` is accepted until register
-        objects are generated (plan phase 6), when it is refused too.
+        package layout removes. `package+methods` is refused: the package's
+        bodies call register objects, and its flat accessors are gone.
         `--no-core-copy` under `package` is refused: the runtime is part of
         the package, and an import that cannot work should not be produced.
         """
@@ -285,6 +285,10 @@ class PyProgSeqTarget(OpModelTarget):
                 "op-model-py: --py-reg-api objects needs --py-layout package; "
                 "the module layout has flat register methods only")
         if layout == "package":
+            if reg_api == "methods":
+                raise CompileError(
+                    "op-model-py: --py-reg-api methods needs --py-layout "
+                    "module; the package layout has register objects only")
             if not getattr(opts, "progseq_core_copy", True):
                 raise CompileError(
                     "op-model-py: --no-core-copy cannot be used with "

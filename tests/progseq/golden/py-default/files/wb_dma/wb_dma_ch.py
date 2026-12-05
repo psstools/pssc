@@ -8,9 +8,6 @@ from .types import wb_dma_status_e, wb_dma_ch_caps_s
 from .regs.wb_dma_regs_pkg import (
     wb_dma_csr_s,
     wb_dma_sz_s,
-    wb_dma_addr_s,
-    wb_dma_amask_s,
-    wb_dma_descptr_s,
     wb_dma_swptr_s,
     wb_dma_ch_regs_c,
 )
@@ -56,136 +53,13 @@ class WbDmaCh(object):
 
     def __init__(self, imports: WbDmaImportApi, id, bank):
         self._imports = imports
-        self._pss_base_regs = 0
-        self.regs = wb_dma_ch_regs_c(self._imports, self._pss_base_regs)
+        self.regs = wb_dma_ch_regs_c(self._imports, 0)
         self.inflight = Chan1()
         self.wake = Chan1()
         self.chan = 0
         self.caps = wb_dma_ch_caps_s()
         self.chan = id
-        self._pss_base_regs = bank; self.regs.set_handle(self._pss_base_regs)
-
-    # ----- Register accessors, offsets folded. -----
-    def regs_csr_addr(self):
-        """Address of `regs.csr`."""
-        return self._pss_base_regs + 0x0
-    def regs_csr_read_val(self):
-        return self._imports.read32(self.regs_csr_addr())
-    def regs_csr_write_val(self, value):
-        self._imports.write32(self.regs_csr_addr(), value)
-    def regs_csr_read(self):
-        raw = self.regs_csr_read_val()
-        return wb_dma_csr_s.unpack(raw)
-    def regs_csr_write(self, value):
-        self.regs_csr_write_val(value.pack())
-    def regs_csr_write_val_masked(self, mask, val):
-        cur = self.regs_csr_read_val()
-        self.regs_csr_write_val((cur & ~mask) | (val & mask))
-    def regs_sz_addr(self):
-        """Address of `regs.sz`."""
-        return self._pss_base_regs + 0x4
-    def regs_sz_read_val(self):
-        return self._imports.read32(self.regs_sz_addr())
-    def regs_sz_write_val(self, value):
-        self._imports.write32(self.regs_sz_addr(), value)
-    def regs_sz_read(self):
-        raw = self.regs_sz_read_val()
-        return wb_dma_sz_s.unpack(raw)
-    def regs_sz_write(self, value):
-        self.regs_sz_write_val(value.pack())
-    def regs_sz_write_val_masked(self, mask, val):
-        cur = self.regs_sz_read_val()
-        self.regs_sz_write_val((cur & ~mask) | (val & mask))
-    def regs_adr0_addr(self):
-        """Address of `regs.adr0`."""
-        return self._pss_base_regs + 0x8
-    def regs_adr0_read_val(self):
-        return self._imports.read32(self.regs_adr0_addr())
-    def regs_adr0_write_val(self, value):
-        self._imports.write32(self.regs_adr0_addr(), value)
-    def regs_adr0_read(self):
-        raw = self.regs_adr0_read_val()
-        return wb_dma_addr_s.unpack(raw)
-    def regs_adr0_write(self, value):
-        self.regs_adr0_write_val(value.pack())
-    def regs_adr0_write_val_masked(self, mask, val):
-        cur = self.regs_adr0_read_val()
-        self.regs_adr0_write_val((cur & ~mask) | (val & mask))
-    def regs_am0_addr(self):
-        """Address of `regs.am0`."""
-        return self._pss_base_regs + 0xc
-    def regs_am0_read_val(self):
-        return self._imports.read32(self.regs_am0_addr())
-    def regs_am0_write_val(self, value):
-        self._imports.write32(self.regs_am0_addr(), value)
-    def regs_am0_read(self):
-        raw = self.regs_am0_read_val()
-        return wb_dma_amask_s.unpack(raw)
-    def regs_am0_write(self, value):
-        self.regs_am0_write_val(value.pack())
-    def regs_am0_write_val_masked(self, mask, val):
-        cur = self.regs_am0_read_val()
-        self.regs_am0_write_val((cur & ~mask) | (val & mask))
-    def regs_adr1_addr(self):
-        """Address of `regs.adr1`."""
-        return self._pss_base_regs + 0x10
-    def regs_adr1_read_val(self):
-        return self._imports.read32(self.regs_adr1_addr())
-    def regs_adr1_write_val(self, value):
-        self._imports.write32(self.regs_adr1_addr(), value)
-    def regs_adr1_read(self):
-        raw = self.regs_adr1_read_val()
-        return wb_dma_addr_s.unpack(raw)
-    def regs_adr1_write(self, value):
-        self.regs_adr1_write_val(value.pack())
-    def regs_adr1_write_val_masked(self, mask, val):
-        cur = self.regs_adr1_read_val()
-        self.regs_adr1_write_val((cur & ~mask) | (val & mask))
-    def regs_am1_addr(self):
-        """Address of `regs.am1`."""
-        return self._pss_base_regs + 0x14
-    def regs_am1_read_val(self):
-        return self._imports.read32(self.regs_am1_addr())
-    def regs_am1_write_val(self, value):
-        self._imports.write32(self.regs_am1_addr(), value)
-    def regs_am1_read(self):
-        raw = self.regs_am1_read_val()
-        return wb_dma_amask_s.unpack(raw)
-    def regs_am1_write(self, value):
-        self.regs_am1_write_val(value.pack())
-    def regs_am1_write_val_masked(self, mask, val):
-        cur = self.regs_am1_read_val()
-        self.regs_am1_write_val((cur & ~mask) | (val & mask))
-    def regs_desc_addr(self):
-        """Address of `regs.desc`."""
-        return self._pss_base_regs + 0x18
-    def regs_desc_read_val(self):
-        return self._imports.read32(self.regs_desc_addr())
-    def regs_desc_write_val(self, value):
-        self._imports.write32(self.regs_desc_addr(), value)
-    def regs_desc_read(self):
-        raw = self.regs_desc_read_val()
-        return wb_dma_descptr_s.unpack(raw)
-    def regs_desc_write(self, value):
-        self.regs_desc_write_val(value.pack())
-    def regs_desc_write_val_masked(self, mask, val):
-        cur = self.regs_desc_read_val()
-        self.regs_desc_write_val((cur & ~mask) | (val & mask))
-    def regs_swptr_addr(self):
-        """Address of `regs.swptr`."""
-        return self._pss_base_regs + 0x1c
-    def regs_swptr_read_val(self):
-        return self._imports.read32(self.regs_swptr_addr())
-    def regs_swptr_write_val(self, value):
-        self._imports.write32(self.regs_swptr_addr(), value)
-    def regs_swptr_read(self):
-        raw = self.regs_swptr_read_val()
-        return wb_dma_swptr_s.unpack(raw)
-    def regs_swptr_write(self, value):
-        self.regs_swptr_write_val(value.pack())
-    def regs_swptr_write_val_masked(self, mask, val):
-        cur = self.regs_swptr_read_val()
-        self.regs_swptr_write_val((cur & ~mask) | (val & mask))
+        self.regs.set_handle(bank)
 
     def wait_completion(self):
         """Block until the operation running on this channel reaches a terminal state.
