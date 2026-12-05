@@ -14,11 +14,16 @@ so a type checker can see it and `pssc_rt.check_import_api()` can report on it.
 
 WHERE THE MEMBER LIST COMES FROM, and why it is two sources rather than one:
 
-* **What the bodies call** is read back off the generated component text
-  (`imports_used`). Deriving the demand from the OUTPUT rather than re-deriving
-  it from the model is the point: a Protocol computed from a second walk can
-  disagree with the accessors, and the failure mode of that disagreement is a
-  platform that implements the declared set and still gets an AttributeError.
+* **What the bodies call.** In the package layout (`reg_api == "objects"`)
+  it is recorded while the code is rendered (`ImportDemand`,
+  `PyOpModelBackend.import_demand`): each seam call a body lowers, and the
+  primitives each reachable register needs. The legacy module layout still
+  reads it back off the generated component text (`imports_used`);
+  `tests/unit/test_py_import_demand.py` holds the two in step. Either way the
+  demand comes from what is EMITTED, not from a second walk of the model: a
+  Protocol computed separately can disagree with the code, and the failure
+  mode of that disagreement is a platform that implements the declared set
+  and still gets an AttributeError.
 * **Every DECLARED import**, called or not. That is the C++ emitter's rule
   (`cpp/lower_progseq.emit_import_api`) and the reason is unchanged: the set is
   the platform's CONTRACT, and a platform implementing one function too many
@@ -161,13 +166,17 @@ def _member(name: str, params: List[str], ret: str, *, coloured: bool,
 
 
 def lower_import_api(model, *, await_style: str = "sync",
-                     used: Optional[Set[str]] = None) -> List[str]:
+                     used: Optional[Set[str]] = None,
+                     rt: str = "pssc_rt") -> List[str]:
     """The `<Root>ImportApi` Protocol for *model*.
 
     *used* is the set of members the generated bodies call, normally obtained by
     running `imports_used` over the components section. It is a parameter rather
     than something computed here so that the backend passes the text it is
     actually going to emit, not a second rendering of it.
+
+    *rt* is the runtime module the docstring names: `pssc_rt` for the module
+    layout, `<pkg>._rt` for the package.
     """
     coloured_ok = await_style == "async"
     used = set(used or ())
@@ -222,7 +231,7 @@ def lower_import_api(model, *, await_style: str = "sync",
     lines = ["# ----- Supplied by the PLATFORM. -----",
              "@runtime_checkable",
              f"class {name}(Protocol):"]
-    lines += _docstring(_api_docstring(model, name, bool(members)), "    ")
+    lines += _docstring(_api_docstring(model, name, bool(members), rt), "    ")
     if not members:
         # A Protocol with no members is satisfied by anything, which is the
         # true statement about a model that crosses the seam nowhere. `pass`
@@ -235,7 +244,8 @@ def lower_import_api(model, *, await_style: str = "sync",
     return lines
 
 
-def _api_docstring(model, name: str, any_members: bool) -> str:
+def _api_docstring(model, name: str, any_members: bool,
+                   rt: str = "pssc_rt") -> str:
     root = (getattr(model.root, "name", "") or "").split("::")[-1]
     if not any_members:
         return (f"What `{root}` requires of the platform: nothing.\n\n"
@@ -250,6 +260,6 @@ def _api_docstring(model, name: str, any_members: bool) -> str:
         f"the model, so it lists exactly what these bodies call plus every\n"
         f"import the model declares.\n"
         f"\n"
-        f"`pssc_rt.MemoryBus` is one implementation, enough to bring the model\n"
-        f"up. `pssc_rt.check_import_api(obj, {name})`\n"
+        f"`{rt}.MemoryBus` is one implementation, enough to bring the model\n"
+        f"up. `{rt}.check_import_api(obj, {name})`\n"
         f"reports what an object is missing, which `isinstance` cannot do.")

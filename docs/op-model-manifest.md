@@ -113,6 +113,20 @@ beside a generated `dma_engine.h`), and comparing bytes against the shipped copy
 would answer a different question: whether the file happens to match today,
 rather than where it came from.
 
+`name` is a path relative to the output folder, with `/` separators. A target
+that writes a folder lists every file in it: op-model-py's package layout
+gives
+
+```json
+{"name": "wb_dma/__init__.py",            "role": "generated"},
+{"name": "wb_dma/wb_dma.py",              "role": "generated"},
+{"name": "wb_dma/regs/wb_dma_regs_pkg.py", "role": "generated"},
+{"name": "wb_dma/_rt/regs.py",            "role": "runtime"}
+```
+
+(abridged), and nothing outside `wb_dma/`. Before 0.5.0 `name` was a bare
+file name.
+
 A file another generated file includes carries `"include": true`, and is not a
 compilation unit: op-model-sv writes one `.svh` per class, which its package
 file `` `include ``s, so a build compiles the package and passes its directory

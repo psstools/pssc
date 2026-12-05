@@ -2271,9 +2271,10 @@ class _CtorMixin:
 
     Not a separate emitter: a constructor assigns attributes, loops and calls
     built-ins exactly as an operation does, so all of that is inherited. What is
-    added is the part with no runtime representation -- binding a register group
-    and folding a group offset both become constants here, which is why a
-    generated model carries no register objects at all.
+    added is binding a register group and folding a group offset. A folded
+    offset is a constant in either layout. Binding moves the group object's
+    handle in the package layout (`reg_objects`), and sets the group's folded
+    base in the legacy module layout, which carries no register objects.
     """
 
     #: A constructor body is a SOLVE context. The registry refuses a target-only
@@ -2341,7 +2342,8 @@ class _CtorMixin:
         return dt
 
     #: A group offset is folded at generation time, by the same method: both are
-    #: calls on a register GROUP, which has no object in the generated Python.
+    #: calls on a register GROUP. The fold is a constant even in the package
+    #: layout, where the group is an object: its offsets never change.
     call_fold = call_structural
 
     def _group_call(self, call) -> Optional[str]:
@@ -2365,10 +2367,11 @@ class _CtorMixin:
         m = func.attr
         args = call.args
         if m == "set_handle":
-            # The group has no object: binding it IS setting its base, and
-            # every accessor into it folds its offset from there. An
-            # ASSIGNMENT, like `_sub_ctor_call`'s -- `set_handle` returns void,
-            # so it can only ever appear as a statement.
+            # Module layout: the group has no object, so binding it IS setting
+            # its base. Package layout: the group object's handle moves
+            # (`_set_handle`). Either way, like `_sub_ctor_call`'s, a
+            # statement -- `set_handle` returns void, so it can only ever
+            # appear as one.
             return self._set_handle("self", chain[0][0], args[0])
         folded = self.call_offset_fold(call)
         if folded is not None:

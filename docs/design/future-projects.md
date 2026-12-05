@@ -187,6 +187,21 @@ not release blockers.
   import sibling modules (`from pipeline import ...`) that are not on the
   path. The PSS end-to-end tests skip on `zuspec.fe.pss` (see above).
 
+## op-model-py package follow-ups (`py-package-reg-objects-plan.md`)
+
+- **Component-level group arrays** (R-PY7): a component field that is an
+  array of register groups is still refused; the `_rt` objects
+  (`GroupArray`) would carry it, the binding analysis does not.
+- **Remove the legacy single-module form in 0.6**: `--py-layout module`,
+  `--py-reg-api methods`, `share/py/pssc_rt*.py` and the `py-legacy*`
+  goldens, and the text scan `lower_import_api.imports_used`.
+- **Refuse a direction-forbidden register call at the gate**: writing a
+  read-only register (or reading a write-only one) is an `AttributeError`
+  only when the generated code runs; it could be a located diagnostic at
+  compile time on every target.
+- **Bounds checks in the module form**: the package form checks register
+  array indices, the module form does not; moot once it is removed.
+
 ## Release hygiene
 
 - zuspec-ir-core's head commit (18f0065) is titled `XX`, as are be-fv's last

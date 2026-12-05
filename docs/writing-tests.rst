@@ -393,7 +393,8 @@ test runs twice:
 1. on the Python VM, as with ``--engine py``: the reference run. Its
    register bases and its bus accesses are kept;
 2. as the generated code, on a fresh fake with the same doubles:
-   ``gen-py`` imports the ``op-model-py`` module of the test's action;
+   ``gen-py`` imports the ``op-model-py`` package of the test's action
+   (through ``pssc.testing.load_py_model``, with its own ``_rt``);
    ``gen-sv`` builds the ``op-model-sv`` code with a small testbench under
    Verilator and replays its accesses and imports into the fake.
 
@@ -408,6 +409,12 @@ failure names the first such access:
 When the generated code stops early, the "got" side reads ``nothing (the
 run ended)``.
 
+To load generated Python in a test of your own, use
+``pssc.testing.load_py_model(out_dir)``: it imports the package (or a
+``--py-layout module`` file) as a fresh copy, so two outputs can be loaded
+side by side, and ``load_py_runtime(model)`` gives the ``_rt`` that copy
+uses.
+
 Otherwise the generated run's own checks decide, with the same cards as
 on the VM. Coverage and ``--trace`` are of the reference run.
 
@@ -419,7 +426,7 @@ the engine and the reason (``gen-py: a test function is not exported to
 generated code``). The engines run on ``--platform fake`` only.
 
 ``gen-sv`` needs ``verilator`` on ``PATH``. It builds once per root
-component, in ``.pssunit/gen-sv/<root>``; ``gen-py`` writes its modules
+component, in ``.pssunit/gen-sv/<root>``; ``gen-py`` writes its package
 to ``.pssunit/gen-py/<root>``. The SV code cannot call back into Python
 during the run, so it is served what the reference read, and the outputs
 of its imports come from a ``gen-py`` run of the same test; a test the

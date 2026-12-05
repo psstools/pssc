@@ -66,8 +66,9 @@ same for each, so one test can run on all three and compare:
 ``py`` (default)
    The Python VM: every feature on this page.
 ``gen-py``
-   The op-model-py module generated from the same model, passed as
-   ``module=`` (a module or the path of its ``.py``). It has no solver, so
+   The op-model-py package generated from the same model, passed as
+   ``module=``: the imported package, or the path of its folder or of a file
+   inside it (a ``--py-layout module`` file works too). It has no solver, so
    overrides and ``comp=`` are refused.
 ``c``
    The C engine. It lags the Python VM: the image's own root, built with no

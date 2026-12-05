@@ -111,6 +111,7 @@ def test_the_archived_notes_say_they_are_archived():
                "large-offset-match-report.md",
                "if-chain-plan.md",
                "py-package-reg-objects-plan.md",
+               "py-package-reg-objects-bench.md",
                "effect-sequencing.md",
                "activity-p1-plan.md",
                "bc-procedural-gaps-plan.md",

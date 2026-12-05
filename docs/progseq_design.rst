@@ -129,20 +129,31 @@ The Python backend
 ------------------
 
 ``op-model-py`` (``pssc.targets.py_progseq_tgt``, emitters in
-``pssc.targets.py``) generates a Python module driving a structurally-typed
+``pssc.targets.py``) generates a Python package (by default; ``--py-layout
+module`` keeps the 0.4.1 single module) driving a structurally-typed
 platform object — what a cocotb bring-up, a socket-attached debugger or a
 pure-Python device model already has. Its seam is the ``imports`` object passed
-to the constructor, and the module GENERATES the declaration of that seam:
+to the constructor, and the package GENERATES the declaration of that seam:
 ``lower_import_api.py`` emits a ``@runtime_checkable`` ``Protocol`` listing
 exactly what the bodies call plus every declared import, the same rule the C++
-target's ``<ns>_import_if`` follows. Deriving the member list from the emitted
-TEXT rather than from a second walk of the model is deliberate — a Protocol
+target's ``<ns>_import_if`` follows. The package layout records the member
+list while it renders the code (``ImportDemand``); the module layout reads it
+back off the emitted text. Deriving it from what is EMITTED rather than from a
+second walk of the model is deliberate — a Protocol
 computed independently can disagree with the accessors, and the failure mode of
 that disagreement is a platform that implements the declared set and still gets
 an ``AttributeError``.
 
-Outside the standard library the module imports nothing unless the model has
-channels, in which case it imports the bundled ``share/py/pssc_rt.py`` — or
+In the package layout the runtime ``share/py/_rt/`` is copied into the
+package as ``_rt``: register objects (``_rt/regs.py``, async forms in
+``_rt/aio.py``), ``MemoryBus``, channels, errors and formatting. Each
+register group type gets a generated subclass of ``_rt.RegGroup`` whose class
+attributes are ``Reg``/``RegArray``/``Group``/``GroupArray`` descriptors laid
+out per group type (``reg_layout.group_layout``); a bound register is kept
+per group instance and its ``addr`` is a property. The file list is
+``PyOpModelBackend.package_modules``. In the module layout the module imports
+nothing outside the standard library unless the model has channels, in which
+case it imports the bundled ``share/py/pssc_rt.py`` — or
 ``share/py/pssc_rt_async.py``, whose ``Chan1`` actually suspends.
 
 ``--py-await`` chooses the form. Three things it changes that are not local to
@@ -204,4 +215,5 @@ Per-target modules
 - ``pssc.targets.cpp.lower_reg_model`` / ``cpp.lower_progseq`` — C++ value unions,
   ``reg<T>`` group classes, the pure-virtual APIs, and the component class.
 - ``pssc.targets.py_progseq_tgt`` and ``pssc.targets.py.*`` — the Python target:
-  value classes, accessors, API types, the module assembly and the body emitter.
+  value classes, register group classes (or, in the module layout, flat
+  accessors), API types, the package assembly and the body emitter.

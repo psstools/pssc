@@ -433,21 +433,56 @@ Backend           Typical use
 ``op-model-py``    cocotb bring-up (``--py-await async``), debuggers, scripts
 ================  ================================================================
 
-``op-model-py`` generates one module. The platform seam is a ``typing.Protocol``
-the module GENERATES for itself -- ``<Root>ImportApi``, listing exactly what its
-bodies call plus every import the model declares -- so nothing has to inherit
-anything and a type checker can still see the requirement. Outside the standard
-library the module imports nothing unless the model has channels, so a generated
-driver runs wherever it is copied.
+``op-model-py`` generates a Python **package** with its runtime inside. For a
+root ``pss_top``, ``-o out`` writes::
+
+   out/pss_top/
+       __init__.py      re-exports the root class, the Protocol and the value types
+       pss_top.py       one module per component, importing only what it uses
+       api.py           the import Protocol, <Root>ImportApi
+       types.py         register value classes, structs, enums
+       regs/            the register group classes, one module per PSS package
+       _rt/             the runtime: MemoryBus, register objects, errors
+       py.typed
+
+Put ``out`` on ``sys.path`` and use it::
+
+   from pss_top import PssTop
+   from pss_top._rt import MemoryBus
+
+   hal = PssTop(MemoryBus(), 0x4000_0000)
+   hal.dma.regs.CSR.write(1)
+   v = hal.dma.regs.CH[2].SZ.read()     # a register in a group array
+   a = hal.dma.regs.CH[2].SZ.addr       # an int; never awaited
+   n = len(hal.dma.regs.CH)             # arrays have len() and iterate
+
+Each register group field of a component is an object of the group's
+generated class; a register under it has ``read()``/``write(v)`` and an
+``addr`` property, a register array is indexed (an index out of range raises
+``IndexError``), and a sub-group is an attribute. A read-only register has no
+``write`` and a write-only one no ``read``: calling it raises
+``AttributeError`` naming the access. A PSS ``set_handle`` moves the group
+object's base; a group the constructor does not bind is bound implicitly at
+the constructor's address, decided per component type as for the other
+targets.
+
+The platform seam is a ``typing.Protocol`` the package GENERATES for itself --
+``<Root>ImportApi``, listing exactly the primitives the generated code calls
+plus every import the model declares -- so nothing has to inherit anything and
+a type checker can still see the requirement. ``_rt.MemoryBus`` is one
+implementation; ``_rt.check_import_api(obj, PssTopImportApi)`` lists what an
+object is missing. Outside the standard library the package imports nothing
+but itself, so a generated driver runs wherever the folder is copied.
 
 ``--py-await async`` generates ``async def`` throughout: every operation, every
-register accessor except ``_addr``, and a matching async import API. It is the
+register ``read``/``write`` (``addr`` is not awaited), and a matching async
+import API. It is the
 form for a cocotb bring-up, and it is **not** a restyling of the sync one --
 only an async model can suspend until another party posts an event, so the
 target publishes ``HAVE_EVENT_WAIT: true`` and a model that branches on that
 compiles a different body. In that form a PSS ``yield`` becomes
 ``await imports.yield_()`` and a blocking ``channel_c.get()`` becomes a real
-suspension on ``pssc_rt_async.Chan1``; in the sync form ``yield`` is a comment
+suspension on the runtime's async ``Chan1``; in the sync form ``yield`` is a comment
 and ``get()`` is refused with a diagnostic naming this option.
 
 Awaited calls are **hoisted to statements of their own** rather than placed
@@ -455,8 +490,17 @@ inside expressions -- ``val = await regs.CSR.read()`` and then ``val & mask``,
 never ``await regs.CSR.read() & mask``. That second form is legal Python and
 means ``await (read() & mask)``: a wrong VALUE, not a syntax error.
 
-Options: ``--py-module NAME`` (default: the root name without a trailing ``_c``)
-and ``--py-await {sync,async}`` (default ``sync``).
+Options: ``--py-module NAME``, the package name (default: the root name
+without a trailing ``_c``; a name that shadows the standard library or a
+keyword is changed), ``--py-await {sync,async}`` (default ``sync``), and
+``--py-layout {package,module}`` with ``--py-reg-api {objects,methods}``.
+``--py-layout module`` writes the 0.4.1 single module beside ``pssc_rt.py``,
+with one flat accessor per register (``dut.g_R_read()``); it is kept for one
+release and will be removed in 0.6. ``package`` goes with ``objects`` and
+``module`` with ``methods``: the other pairings are refused, as is
+``--no-core-copy`` under the package layout (the runtime is part of it).
+For size and speed of the two forms see
+``docs/design/py-package-reg-objects-bench.md``.
 
 Limitations (this phase)
 ------------------------

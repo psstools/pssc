@@ -154,8 +154,11 @@ The Python API: ``pssc.testing.vm``
 
 The methods are those of the ``<Root>ImportApi`` Protocol that op-model-py
 generates, so one Python model can drive both a VM run and generated
-op-model-py code. ``pssc_rt.check_import_api(platform, <Root>ImportApi)``
-lists the methods a platform lacks.
+op-model-py code. The Protocol lists every primitive the generated code
+calls -- for each register any body can reach, its ``read<N>``/``write<N>``
+as its access allows -- plus every import the model declares.
+``<pkg>._rt.check_import_api(platform, <Root>ImportApi)`` (``pssc_rt`` for
+a ``--py-layout module`` output) lists the methods a platform lacks.
 
 For this model:
 

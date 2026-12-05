@@ -1,5 +1,92 @@
 # pssc release notes
 
+## 0.5.0
+
+op-model-py now writes a Python **package** with register objects, instead
+of one module with a flat accessor method per register. The runtime is
+vendored inside the package, so the output still needs nothing installed.
+The 0.4.1 single-module output stays available for one release behind
+`--py-layout module --py-reg-api methods`. Other targets are unchanged.
+
+### Output changes
+
+- **op-model-py writes a package.** For a root `pss_top`, `-o out` gives:
+
+  ```text
+  out/pss_top/
+      __init__.py      re-exports the root class (and the other public names)
+      pss_top.py       one module per component, importing only what it uses
+      api.py           the import Protocol (`<Root>ImportApi`)
+      types.py         register value classes, structs, enums
+      regs/            the register group classes, one module per PSS package
+      _rt/             the runtime: MemoryBus, register objects, errors, fmt
+      py.typed
+  ```
+
+  The package name is the root component's name with a trailing `_c`
+  stripped, or `--py-module NAME`. A name that would shadow the standard
+  library or a keyword is changed, and two components that would map to one
+  module are refused before anything is written. Files an earlier run left
+  inside the package folder are removed.
+
+- **Registers are objects.** A component holds one object per register
+  group; a body reaches a register through it:
+
+  | 0.4.1 | 0.5.0 |
+  |---|---|
+  | `dut.g_R_read()` | `dut.g.R.read()` |
+  | `dut.g_R_write(v)` | `dut.g.R.write(v)` |
+  | `dut.g_R_addr(i)` | `dut.g.R[i].addr` |
+  | `dut.g_sub_R_read(i)` | `dut.g.sub.R[i].read()` |
+  | `from pssc_rt import MemoryBus` | `from pss_top._rt import MemoryBus` |
+  | `import wb_dma` (a module) | `import wb_dma` (a package; `from wb_dma import WbDma`) |
+
+  A register array has `len()` and can be iterated; an index out of range
+  raises `IndexError` (the 0.4.1 accessors did not check). A read-only
+  register has no `write` and a write-only one no `read`: calling it raises
+  `AttributeError` naming the register's access. In the async form every
+  `read`/`write` is awaited; `addr` is a plain property. A `set_handle` in
+  PSS moves the group object's base. Implicit binding is unchanged and
+  decided per component type: a component's only group, when its constructor
+  binds none, takes the constructor's address parameter.
+
+- **The import Protocol** lists exactly the primitives the code calls,
+  recorded while it is generated rather than read back off the text. Its
+  docstring names `<pkg>._rt.MemoryBus` and `<pkg>._rt.check_import_api`.
+
+- **The escape hatch.** `--py-layout module` (implies `--py-reg-api
+  methods`) writes the 0.4.1 module beside `pssc_rt.py`, byte for byte.
+  It will be removed in 0.6. `--py-layout package --py-reg-api methods` and
+  `--py-layout module --py-reg-api objects` are refused.
+
+- **`--no-core-copy` is refused under the package layout**: the runtime
+  (`_rt`) is part of the package. Use `--py-layout module` to share one
+  `pssc_rt.py` between models.
+
+- **Manifest:** `files[].name` is a path relative to the output folder
+  (`pss_top/regs/dma.py`), not a bare file name.
+
+Bus traffic is identical between the two forms for every model in the
+test suite, sync and async, with and without executors. The package form
+costs about 90 ns more per scalar register access and 200 ns more per
+indexed access than the flat methods; the generated root module drops from
+3,751 lines to 36 and imports faster (see
+[the benchmark](design/py-package-reg-objects-bench.md)).
+
+### Additions
+
+- `_rt` register objects: `Reg`, `RegArray`, `Group`, `GroupArray`,
+  `RegGroup` (and their async forms in `_rt.aio`). A bound register is kept
+  per group instance, so `g.R` is the same object each time.
+- Register arrays support `len()` and iteration.
+- A derived target can add a module to the generated package and re-export
+  names from it (`PyOpModelBackend.insert_module`, `package_modules`,
+  `init_exports`); see `docs/custom-generator-styles.md`.
+- `pssc.testing.load_py_model(out_dir)` imports what op-model-py wrote,
+  package or module, as a fresh copy.
+- The compliance adapter for op-model-py takes `layout=` and the suite runs
+  in both layouts.
+
 ## 0.4.1
 
 0.4.1 is 0.4.0, published: the v0.4.0 tag failed CI's version check

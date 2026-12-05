@@ -1,4 +1,5 @@
-"""Assemble a PSS operation model into one Python module.
+"""Assemble a PSS operation model into a Python package (or, in the legacy
+`module` layout, one Python module).
 
 Built as a class, and for the same two reasons `c/backend.py` is:
 
@@ -9,18 +10,24 @@ Built as a class, and for the same two reasons `c/backend.py` is:
   its own trailing blank -- so a subclass changes one by name
   (`targets/sections.py`) rather than by re-deriving the whole file.
 
-ONE FILE, unlike C's header/implementation pair. Python has no separate
-declaration to keep in step, and splitting a generated model across modules
-would buy nothing but an import cycle between a component and its parent.
+TWO LAYOUTS (`layout`). The default `package` writes a folder: `__init__.py`
+re-exporting the root, one module per component, the shared parts (value
+types, register group classes, the import `Protocol`) in their own files, and
+the runtime vendored as `_rt/`. `package_modules` lists every file in one
+place; a derived target adds one with `insert_module` and re-exports names
+with `init_exports`. Each component module imports only what it uses
+(`emit_file_imports`), which is how a component and its parent avoid an
+import cycle. The legacy `module` layout is ONE FILE, byte-identical to 0.4.1,
+kept for one release behind `--py-layout module --py-reg-api methods`.
 
-WHAT THE GENERATED MODULE IMPORTS: nothing outside the STANDARD LIBRARY,
-unless the model has channels. That is a property worth keeping rather than an
-accident -- a generated driver gets copied onto a lab machine, and a single
-file needing no install is one that still runs there. The platform seam is
-structural: the module generates its own `Protocol` for it and requires nothing
-to inherit that, and the base classes the generated code needs are emitted into
-the module itself. A model with channels needs the runtime's `Chan1` and says
-so with an import at the top -- the one exception, and it is visible.
+WHAT THE GENERATED CODE IMPORTS: nothing outside the STANDARD LIBRARY and
+its own package. That is a property worth keeping rather than an accident --
+a generated driver gets copied onto a lab machine, and a folder needing no
+install is one that still runs there. The platform seam is structural: the
+package generates its own `Protocol` for it and requires nothing to inherit
+that. In the module layout the base classes are emitted into the module
+itself, and a model with channels imports the runtime's `Chan1` from
+`pssc_rt` -- the one exception, and it is visible.
 """
 from __future__ import annotations
 
@@ -729,8 +736,10 @@ class PyOpModelBackend(object):
             used = self.import_demand(model)
         else:
             used = impapi.imports_used(self._bodies_text(model))
+        rt = ("pssc_rt" if self.layout == "module"
+              else f"{self.module_name(model)}._rt")
         return "\n".join(impapi.lower_import_api(
-            model, await_style=self.await_style, used=used))
+            model, await_style=self.await_style, used=used, rt=rt))
 
     def emit_api_types(self, model) -> str:
         return "\n".join(api.lower_api_types(
@@ -1636,10 +1645,11 @@ class PyOpModelBackend(object):
     def _data_members(comp) -> List[Any]:
         """Component fields that become instance attributes.
 
-        Register groups are excluded because they have no runtime
+        Register groups are excluded because the constructor builds them
+        itself too: in the package layout each is a register group object
+        (`_bind_groups`); in the legacy module layout a group has no runtime
         representation -- an access folds to a constant offset from its
-        group's base (`naming.group_base`), which is the whole reason a
-        generated model carries no register objects.
+        group's base (`naming.group_base`).
         Channels and sub-components are excluded because the constructor builds
         them itself, above.
 

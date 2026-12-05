@@ -16,8 +16,8 @@ class WbDmaImportApi(Protocol):
     the model, so it lists exactly what these bodies call plus every
     import the model declares.
 
-    `pssc_rt.MemoryBus` is one implementation, enough to bring the model
-    up. `pssc_rt.check_import_api(obj, WbDmaImportApi)`
+    `wb_dma._rt.MemoryBus` is one implementation, enough to bring the model
+    up. `wb_dma._rt.check_import_api(obj, WbDmaImportApi)`
     reports what an object is missing, which `isinstance` cannot do.
     """
 
