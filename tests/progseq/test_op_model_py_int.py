@@ -26,7 +26,7 @@ from .conftest import assert_refused_at
 def _compile(tmp_path, pss, target="op-model-py", **kw):
     src = tmp_path / "m.pss"
     src.write_text("import std_pkg::*;\nimport addr_reg_pkg::*;\n" + pss)
-    ns = argparse.Namespace(progseq_root="pss_top",
+    ns = argparse.Namespace(py_layout="module", progseq_root="pss_top",
                             output_dir=str(tmp_path / "out"), **kw)
     driver.compile([str(src)], target=target, opts=ns)
     return tmp_path / "out"

@@ -143,7 +143,7 @@ _PY_LINE = re.compile(r'^\s*# (/\S+\.pss):(\d+)$', re.M)
 
 def _py_module(tmp_path, **opts):
     out = tmp_path / ("on" if opts else "off")
-    ns = argparse.Namespace(progseq_root="wb_dma_c", output_dir=str(out),
+    ns = argparse.Namespace(py_layout="module", progseq_root="wb_dma_c", output_dir=str(out),
                             **opts)
     driver.compile(_sources(), target="op-model-py", opts=ns)
     return out / "wb_dma.py"

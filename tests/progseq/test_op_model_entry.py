@@ -77,7 +77,7 @@ def src(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def gen(src):
-    with compile_op_model("op-model-py", sources=[src], root="pss_top",
+    with compile_op_model("op-model-py", py_layout="module", sources=[src], root="pss_top",
                           export_actions=["pss_top::A", "B"]) as outcome:
         mod, rt = _load(outcome, "pss_top")
         yield mod, rt, outcome
@@ -125,7 +125,7 @@ def test_an_entry_takes_no_parameters_and_returns_nothing(gen):
 
 def test_the_manifest_lists_entries_apart_from_operations(src, tmp_path):
     man = tmp_path / "m.json"
-    with compile_op_model("op-model-py", sources=[src], root="pss_top",
+    with compile_op_model("op-model-py", py_layout="module", sources=[src], root="pss_top",
                           export_actions=["pss_top::A"],
                           progseq_manifest=str(man)):
         doc = json.loads(man.read_text())
@@ -135,7 +135,7 @@ def test_the_manifest_lists_entries_apart_from_operations(src, tmp_path):
 
 
 def test_root_defaults_to_the_component_the_entry_runs_in(src, tmp_path):
-    ns = argparse.Namespace(progseq_root=None, output_dir=str(tmp_path),
+    ns = argparse.Namespace(py_layout="module", progseq_root=None, output_dir=str(tmp_path),
                             export_actions=["pss_top::A"])
     driver.compile([src], target="op-model-py", opts=ns)
     assert "def A(self):" in (tmp_path / "pss_top.py").read_text()
@@ -253,7 +253,7 @@ def test_a_test_action_derived_from_a_package_marker_exports(tmp_path):
     fixture's setup binding its device) constructs it anew."""
     p = tmp_path / "m.pss"
     p.write_text(_MARKED)
-    with compile_op_model("op-model-py", sources=[str(p)], root="pss_top",
+    with compile_op_model("op-model-py", py_layout="module", sources=[str(p)], root="pss_top",
                           export_actions=["pss_top::t_a"]) as outcome:
         mod, rt = _load(outcome, "pss_top")
         bus = rt.MemoryBus()
@@ -264,7 +264,7 @@ def test_a_test_action_derived_from_a_package_marker_exports(tmp_path):
 def test_a_package_base_that_is_not_empty_is_a_user_error(tmp_path):
     p = tmp_path / "m.pss"
     p.write_text(_MARKED)
-    ns = argparse.Namespace(progseq_root="pss_top", output_dir=str(tmp_path),
+    ns = argparse.Namespace(py_layout="module", progseq_root="pss_top", output_dir=str(tmp_path),
                             export_actions=["pss_top::u_a"])
     with pytest.raises(driver.CompileError,
                        match="inherits from 'mark_pkg::busy_a', which is not "
@@ -309,7 +309,7 @@ def af_src(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def af_gen(af_src):
-    with compile_op_model("op-model-py", sources=[af_src], root="pss_top",
+    with compile_op_model("op-model-py", py_layout="module", sources=[af_src], root="pss_top",
                           export_actions=["pss_top::d_a", "pss_top::r_a"]) as outcome:
         mod, rt = _load(outcome, "pss_top")
         yield mod, rt
@@ -384,7 +384,7 @@ def test_action_functions_run_on_op_model_sv(tmp_path):
 # --- patterns (pssc.qnames; docs/design/pssvm-in-practice.md §3.0.7) ------
 
 def test_an_export_pattern_expands_to_the_actions_it_matches(src, tmp_path):
-    ns = argparse.Namespace(progseq_root=None, output_dir=str(tmp_path),
+    ns = argparse.Namespace(py_layout="module", progseq_root=None, output_dir=str(tmp_path),
                             export_actions=["pss_top::*"])
     driver.compile([src], target="op-model-py", opts=ns)
     text = (tmp_path / "pss_top.py").read_text()
@@ -394,7 +394,7 @@ def test_an_export_pattern_expands_to_the_actions_it_matches(src, tmp_path):
 
 
 def test_an_export_pattern_that_matches_nothing_is_an_error(src, tmp_path):
-    ns = argparse.Namespace(progseq_root=None, output_dir=str(tmp_path),
+    ns = argparse.Namespace(py_layout="module", progseq_root=None, output_dir=str(tmp_path),
                             export_actions=["nope_c::*"])
     with pytest.raises(driver.CompileError,
                        match=r"'nope_c::\*' matches no action"):

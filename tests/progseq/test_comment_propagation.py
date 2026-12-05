@@ -97,7 +97,7 @@ def _write(tmp_path):
 def _gen(tmp_path, target, no_comments=False, **extra):
     out = tmp_path / ("nc" if no_comments else "c")
     out.mkdir()
-    ns = argparse.Namespace(progseq_root="pss_top", output_dir=str(out),
+    ns = argparse.Namespace(py_layout="module", progseq_root="pss_top", output_dir=str(out),
                             no_comments=no_comments, **extra)
     driver.compile(_write(tmp_path), target=target, opts=ns)
     return out

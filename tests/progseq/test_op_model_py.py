@@ -51,7 +51,7 @@ def _load(outcome, module: str):
 @pytest.fixture(scope="module")
 def bundled():
     """The bundled model, generated, imported and ready to drive."""
-    with compile_op_model("op-model-py") as outcome:
+    with compile_op_model("op-model-py", py_layout="module") as outcome:
         mod, rt = _load(outcome, "dma_engine")
         yield mod, rt, outcome
 
@@ -59,7 +59,7 @@ def bundled():
 @pytest.fixture(scope="module")
 def wb_dma():
     """The real WB DMA operation model: a tree, channels, imports, `yield`."""
-    with compile_op_model("op-model-py", sources=wb_dma_sources(),
+    with compile_op_model("op-model-py", py_layout="module", sources=wb_dma_sources(),
                           root=WB_DMA_ROOT) as outcome:
         mod, rt = _load(outcome, "wb_dma")
         yield mod, rt, outcome
@@ -212,7 +212,7 @@ component imp_c {
 def imports_model(tmp_path_factory):
     src = tmp_path_factory.mktemp("imp") / "imp.pss"
     src.write_text(_IMPORTS_MODEL)
-    with compile_op_model("op-model-py", sources=[str(src)],
+    with compile_op_model("op-model-py", py_layout="module", sources=[str(src)],
                           root="imp_c") as outcome:
         yield outcome
 
@@ -252,13 +252,13 @@ def test_a_model_with_channels_imports_the_channel_and_says_why(wb_dma):
 
 
 def test_no_core_copy_leaves_the_module_alone(tmp_path):
-    with compile_op_model("op-model-py", output_dir=str(tmp_path),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(tmp_path),
                           progseq_core_copy=False) as outcome:
         assert outcome.names == ["dma_engine.py"]
 
 
 def test_py_module_renames_the_module(tmp_path):
-    with compile_op_model("op-model-py", output_dir=str(tmp_path),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(tmp_path),
                           py_module="acme_dma") as outcome:
         assert "acme_dma.py" in outcome.names
         assert "from acme_dma import DmaEngine" in outcome.read("acme_dma.py")
@@ -549,7 +549,8 @@ def _gen_both(tmp_path, order=("sync", "async"), **kw):
     out = {}
     for style in order:
         with compile_op_model(
-                "op-model-py", output_dir=str(tmp_path / f"{style}-{order[0]}"),
+                "op-model-py", py_layout="module",
+                output_dir=str(tmp_path / f"{style}-{order[0]}"),
                 py_await=style, **kw) as o:
             out[style] = o.read("dma_engine.py")
     return out
@@ -600,7 +601,7 @@ def wb_dma_async(tmp_path_factory):
     and it is where the blocking channel gets exercised at all.
     """
     out = tmp_path_factory.mktemp("wb-async")
-    with compile_op_model("op-model-py", sources=wb_dma_sources(),
+    with compile_op_model("op-model-py", py_layout="module", sources=wb_dma_sources(),
                           root=WB_DMA_ROOT, output_dir=str(out),
                           py_await="async") as outcome:
         mod = load_py_model(outcome.out_dir)
@@ -615,7 +616,7 @@ def wb_dma_async(tmp_path_factory):
 def bundled_async(tmp_path_factory):
     """The bundled model in its async form, imported and ready to await."""
     out = tmp_path_factory.mktemp("async")
-    with compile_op_model("op-model-py", output_dir=str(out),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(out),
                           py_await="async") as outcome:
         mod = load_py_model(outcome.out_dir)
         rt = load_py_runtime(model=mod, which="async")
@@ -795,7 +796,7 @@ def test_a_mis_coloured_platform_is_a_static_error(tmp_path, form, body,
     mypy = pytest.importorskip("mypy.api",
                                reason="mypy is a `test` extra; CI installs it")
     out = tmp_path / form
-    with compile_op_model("op-model-py", output_dir=str(out),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(out),
                           py_await=form) as outcome:
         cls = "DmaEngine"
         (out / "_check.py").write_text("\n".join(
@@ -834,7 +835,7 @@ def test_the_banner_snippet_runs(tmp_path, form):
     aspirational.
     """
     out = tmp_path / form
-    with compile_op_model("op-model-py", output_dir=str(out),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(out),
                           py_await=form) as outcome:
         snippet = _banner_snippet(outcome.read("dma_engine.py"))
         (out / "_snippet.py").write_text(snippet)
@@ -967,7 +968,7 @@ component sparse_c {
 def sparse(tmp_path_factory):
     src = tmp_path_factory.mktemp("sparse") / "sparse.pss"
     src.write_text(_SPARSE_MODEL)
-    with compile_op_model("op-model-py", sources=[str(src)],
+    with compile_op_model("op-model-py", py_layout="module", sources=[str(src)],
                           root="sparse_c") as outcome:
         mod, rt = _load(outcome, "sparse")
         yield mod, rt, outcome

@@ -66,6 +66,9 @@ def compile_model(tmp_path, pss, target, **opts):
         # only the vtable seam takes.
         if not hasattr(opts, "c_link_style"):
             opts.c_link_style = "vtable"
+    if target == "py" and not hasattr(opts, "py_layout"):
+        # The harness imports the single module with `pssc_rt` beside it.
+        opts.py_layout = "module"
     driver.compile([str(p)], target=f"op-model-{target}", opts=opts)
     return out
 

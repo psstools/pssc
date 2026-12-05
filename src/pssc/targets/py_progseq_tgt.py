@@ -208,8 +208,9 @@ class PyProgSeqTarget(OpModelTarget):
             "--py-layout", dest="py_layout", choices=("package", "module"),
             default=None,
             help="op-model-py: output form. `package` writes a Python "
-                 "package with its runtime inside (`<pkg>/_rt`); `module` "
-                 "writes the legacy single module beside `pssc_rt.py`",
+                 "package with its runtime inside (`<pkg>/_rt`), the "
+                 "default; `module` writes the legacy single module beside "
+                 "`pssc_rt.py`",
         )
         parser.add_argument(
             "--py-reg-api", dest="py_reg_api", choices=("objects", "methods"),
@@ -222,10 +223,9 @@ class PyProgSeqTarget(OpModelTarget):
 
     # -- layout and register API ---------------------------------------------
 
-    #: `--py-layout` when the command line names none.
-    #: TRANSITIONAL: `module` until the tests and goldens follow (plan 3.5b),
-    #: then `package`.
-    default_py_layout = "module"
+    #: `--py-layout` when the command line names none. The legacy single
+    #: module stays available as `--py-layout module`.
+    default_py_layout = "package"
 
     #: The layout each register API goes with. These two pairs are the only
     #: supported combinations.

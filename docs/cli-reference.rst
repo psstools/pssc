@@ -144,6 +144,12 @@ compile PSS sources to a target
 ``--py-await PY_AWAIT``
    op-model-py: API form. ``sync`` (default) generates plain methods; ``async`` generates ``async def`` throughout and requires an async import API to match. Not a style: it changes what the generated model can do (HAVE_EVENT_WAIT) (one of ``sync``, ``async``)
 
+``--py-layout PY_LAYOUT``
+   op-model-py: output form. ``package`` writes a Python package with its runtime inside (``<pkg>/_rt``), the default; ``module`` writes the legacy single module beside ``pssc_rt.py`` (one of ``package``, ``module``)
+
+``--py-reg-api PY_REG_API``
+   op-model-py: register API. ``objects`` (with --py-layout package) gives each register an object; ``methods`` (with --py-layout module) gives flat accessor methods. Default: the one that goes with the layout (one of ``objects``, ``methods``)
+
 ``--package NAME``
    sv-progseq: generated package name (default: <root>_pkg)
 

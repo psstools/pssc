@@ -136,10 +136,13 @@ CONFIGS: Tuple[Config, ...] = (
            "shift/mask register access instead of bitfields, plus the stub file"),
     Config("cpp-virtual", "op-model-cpp", (),
            "C++ defaults: single header, virtual dispatch"),
-    Config("py-default", "op-model-py", (),
-           "Python defaults: one module, generated import-API Protocol, "
-           "folded accessors"),
-    Config("py-async", "op-model-py", ("--py-await", "async"),
+    Config("py-legacy", "op-model-py",
+           ("--py-layout", "module", "--py-reg-api", "methods"),
+           "the legacy Python layout: one module with `pssc_rt` beside it, "
+           "generated import-API Protocol, folded accessors"),
+    Config("py-legacy-async", "op-model-py",
+           ("--py-layout", "module", "--py-reg-api", "methods",
+            "--py-await", "async"),
            "the async form: async def throughout, awaited seam, yield_() and a "
            "blocking channel -- and HAVE_EVENT_WAIT true, so this is a "
            "different model, not a restyling of the one above"),

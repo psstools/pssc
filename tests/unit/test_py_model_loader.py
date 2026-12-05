@@ -12,7 +12,7 @@ from pssc.testing import (compile_op_model, load_py_model, load_py_runtime,
 @pytest.fixture
 def outcome(tmp_path):
     out = tmp_path / "a"
-    with compile_op_model("op-model-py", output_dir=out) as o:
+    with compile_op_model("op-model-py", output_dir=out, py_layout="module") as o:
         yield o
 
 
@@ -27,7 +27,8 @@ def test_the_generated_module_loads_with_the_runtime_beside_it(outcome):
 
 
 def test_two_outputs_load_side_by_side_each_with_its_own_runtime(outcome, tmp_path):
-    with compile_op_model("op-model-py", output_dir=tmp_path / "b") as other:
+    with compile_op_model("op-model-py", output_dir=tmp_path / "b",
+                          py_layout="module") as other:
         a, b = load_py_model(outcome.out_dir), load_py_model(other.out_dir)
         assert a is not b and a.__name__ != b.__name__
         ra, rb = load_py_runtime(model=a), load_py_runtime(model=b)

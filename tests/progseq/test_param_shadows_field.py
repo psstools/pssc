@@ -36,7 +36,7 @@ def _compile(tmp_path, target):
     p.write_text(_MODEL)
     out = tmp_path / "out"
     driver.compile([str(p)], target=target, opts=argparse.Namespace(
-        progseq_root="pss_top", output_dir=str(out)))
+        py_layout="module", progseq_root="pss_top", output_dir=str(out)))
     return out
 
 

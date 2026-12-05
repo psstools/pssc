@@ -25,6 +25,10 @@ def test_the_reg_api_defaults_to_the_one_that_goes_with_the_layout():
     assert tgt.layout_for(_opts(py_layout="module")) == ("module", "methods")
 
 
+def test_the_package_layout_is_the_default():
+    assert PyProgSeqTarget().layout_for(_opts()) == ("package", "objects")
+
+
 def test_module_with_register_objects_is_refused():
     with pytest.raises(CompileError, match="needs --py-layout package"):
         PyProgSeqTarget().layout_for(

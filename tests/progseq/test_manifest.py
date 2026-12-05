@@ -203,7 +203,7 @@ def test_a_target_with_no_abi_options_declares_none(tmp_path):
 
 def test_the_python_target_records_layout_reg_api_and_await(tmp_path):
     """Each of the three changes what a caller imports or calls."""
-    with compile_op_model("op-model-py", output_dir=str(tmp_path),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(tmp_path),
                           py_await="async",
                           progseq_manifest=str(tmp_path / "m.json")):
         doc = json.loads((tmp_path / "m.json").read_text())
@@ -243,7 +243,7 @@ def test_every_offset_matches_a_live_python_accessor(tmp_path):
     returns, so an error anywhere between the fold and the emitted expression
     fails here.
     """
-    with compile_op_model("op-model-py", output_dir=str(tmp_path),
+    with compile_op_model("op-model-py", py_layout="module", output_dir=str(tmp_path),
                           progseq_manifest=str(tmp_path / "m.json")) as o:
         doc = json.loads((tmp_path / "m.json").read_text())
         mod = load_py_model(o.out_dir, manifest=doc)

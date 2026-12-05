@@ -101,8 +101,12 @@ def _run(sources, root, lines, gen_dir, diags):
         return "compile_error", "generation produced no module"
     rt = load_py_runtime(model=mod)
     entry = root.rsplit("::", 1)[-1]
+    # The legacy module defines the classes; a package re-exports them from
+    # its component modules.
+    ours = mod.__name__ + "."
     cls = next((v for v in vars(mod).values()
-                if isinstance(v, type) and getattr(v, "__module__", "") == mod.__name__
+                if isinstance(v, type)
+                and (getattr(v, "__module__", "") + ".").startswith(ours)
                 and callable(getattr(v, entry, None))), None)
     if cls is None:
         return "compile_error", f"no generated class has the entry {entry}()"

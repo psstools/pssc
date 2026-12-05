@@ -29,7 +29,7 @@ def _src(tmp_path, pss):
 
 
 def _compile(tmp_path, pss, target="op-model-py", **kw):
-    ns = argparse.Namespace(progseq_root="pss_top",
+    ns = argparse.Namespace(py_layout="module", progseq_root="pss_top",
                             output_dir=str(tmp_path / "out"), **kw)
     driver.compile([_src(tmp_path, pss)], target=target, opts=ns)
     return tmp_path / "out"

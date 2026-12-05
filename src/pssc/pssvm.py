@@ -72,7 +72,8 @@ def load(image, *, engine: str = "py", seed: int = 0,
     (default) gives the n-th action call after the first its own seed forked
     from ``seed``, so repeated calls differ yet repeat with ``seed``; "root"
     gives every action call ``seed``. ``module``: for ``gen-py``, the
-    generated op-model-py module (or the path of its ``.py``). ``out``
+    generated op-model-py module (or the path of its ``.py``, or of its
+    package). ``out``
     takes each line the model prints (default: ``print``)."""
     if engine not in ENGINES:
         raise PssvmError(f"no engine '{engine}' (engines: {', '.join(ENGINES)})")
@@ -712,6 +713,18 @@ class _GenPyEngine:
 def _import_path(path: str):
     import importlib.util
     import sys
+    # Package layout: a file inside the package (or the package folder)
+    # loads the package, whose `__init__` exports the component classes.
+    pkg = path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
+    init = os.path.join(pkg, "__init__.py")
+    if os.path.isfile(init):
+        name = os.path.basename(os.path.abspath(pkg))
+        spec = importlib.util.spec_from_file_location(
+            name, init, submodule_search_locations=[pkg])
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
     d = os.path.dirname(os.path.abspath(path))
     if d not in sys.path:
         sys.path.insert(0, d)     # the module imports pssc_rt beside it

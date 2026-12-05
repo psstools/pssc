@@ -68,7 +68,7 @@ _LANGS = {"op-model-c": "c", "op-model-cpp": "cpp", "op-model-py": "py",
 def _compile(tmp_path, target, out):
     src = tmp_path / "root.pss"
     src.write_text(_MODEL)
-    ns = argparse.Namespace(progseq_root="root_c", output_dir=str(out))
+    ns = argparse.Namespace(py_layout="module", progseq_root="root_c", output_dir=str(out))
     return driver.compile([str(src)], target=target, opts=ns)
 
 
