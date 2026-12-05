@@ -134,6 +134,60 @@ def module_name(root_name: str) -> str:
     return mangle(strip_suffix(root_name))
 
 
+#: Module names the package layout uses for itself; a component module that
+#: would take one of them gets a trailing `_` instead.
+PACKAGE_RESERVED = frozenset({"api", "types", "functions", "executors", "regs",
+                              "_rt", "__init__"})
+
+
+def _stdlib_names() -> frozenset:
+    """Top-level standard-library module names (`sys.stdlib_module_names`,
+    Python >= 3.10)."""
+    import sys
+    return frozenset(getattr(sys, "stdlib_module_names", ()))
+
+
+def package_name(root_name: str, py_module: str = "") -> str:
+    """The generated package's name: `--py-module`, else `module_name` of the
+    root. A standard-library name gets a trailing `_` (`types_c` ->
+    `types_`), so the package never shadows a module its own code imports."""
+    name = mangle(py_module or module_name(root_name.split("::")[-1]))
+    return name + "_" if name in _stdlib_names() else name
+
+
+def component_module(comp_name: str) -> str:
+    """The module, in the package, holding the class of component
+    *comp_name*: `module_name`, with a trailing `_` if that is one of the
+    package's own modules (`api_c` -> `api_`) or a keyword."""
+    name = module_name(comp_name.split("::")[-1])
+    return name + "_" if name in PACKAGE_RESERVED else name
+
+
+def component_modules(comp_names: Sequence[str]) -> dict:
+    """`{comp_name: module}` for every component, or a `CompileError` when two
+    components map to one module. Raised before anything is written."""
+    from ...driver import CompileError
+    out: dict = {}
+    seen: dict = {}
+    for comp in comp_names:
+        mod = component_module(comp)
+        if mod in seen and seen[mod] != comp:
+            raise CompileError(
+                f"op-model-py: components '{seen[mod]}' and '{comp}' both "
+                f"map to module '{mod}.py' in the package; rename one")
+        seen[mod] = comp
+        out[comp] = mod
+    return out
+
+
+def regs_module(pss_pkg: str) -> str:
+    """The `regs/` module for register types of PSS package *pss_pkg*
+    (`a::b` -> `a__b`); global scope is `_global`."""
+    if not pss_pkg:
+        return "_global"
+    return mangle("__".join(pss_pkg.split("::")))
+
+
 def is_async(await_style: str) -> bool:
     """Is *await_style* the coloured form? `--py-await` has exactly two values."""
     return await_style == "async"

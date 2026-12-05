@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from pssc.driver import CompileError
+from pssc.targets.py import naming
 from pssc.targets.py.backend import PyOpModelBackend
 from pssc.targets.py_progseq_tgt import PyProgSeqTarget
 
@@ -97,3 +98,31 @@ def test_a_file_outside_the_output_is_refused_before_writing(tmp_path, rel):
     with pytest.raises(ValueError, match="must be relative"):
         _ExtraFile(rel).generate(model)
     assert not (tmp_path / "out" / "pss_top.py").exists()
+
+
+# --- 3.3: names -------------------------------------------------------------
+
+def test_a_package_named_like_a_stdlib_module_gets_an_underscore():
+    assert naming.package_name("types_c") == "types_"
+    assert naming.package_name("wb_dma_c") == "wb_dma"
+    assert naming.package_name("x_c", py_module="json") == "json_"
+    assert naming.package_name("pkg::class_c") == "class_"
+
+
+def test_a_component_named_like_a_package_module_gets_an_underscore():
+    assert naming.component_module("api_c") == "api_"
+    assert naming.component_module("regs") == "regs_"
+    assert naming.component_module("dma_c") == "dma"
+    assert naming.component_module("p::import_c") == "import_"
+
+
+def test_two_components_in_one_module_is_a_compile_error():
+    assert naming.component_modules(["a_c", "b_c"]) == {"a_c": "a", "b_c": "b"}
+    with pytest.raises(CompileError, match="'p::dma_c' and 'q::dma_c'"):
+        naming.component_modules(["p::dma_c", "q::dma_c"])
+
+
+def test_regs_modules_are_keyed_by_pss_package():
+    assert naming.regs_module("") == "_global"
+    assert naming.regs_module("a::b") == "a__b"
+    assert naming.regs_module("class") == "class_"
