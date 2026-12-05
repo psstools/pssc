@@ -17,12 +17,17 @@ is satisfied by `asyncio.Event` and by `cocotb.triggers.Event` alike. That
 compatibility is the entire reason the type is left unnamed: a generated model
 should run under a cocotb simulation and under `asyncio.run()` without being
 regenerated, and naming either scheduler here would decide which.
+
+REGISTER OBJECTS are the other async half: `RegGroup` here is `regs.RegGroup`
+with coroutine bound registers, so `await regs.csr.read_val()` makes the same
+bus traffic as the sync form. `addr` stays a plain attribute.
 """
 from __future__ import annotations
 
-__all__ = ["AsyncMemoryBus", "AsyncChan1"]
+__all__ = ["AsyncMemoryBus", "AsyncChan1", "RegGroup"]
 
 from ._chan import ChannelEmpty, ChannelFull
+from . import regs as _regs
 
 
 def _default_event():
@@ -174,3 +179,50 @@ class AsyncChan1(object):
         out = [0]
         self.try_get(out)
         return out[0]
+
+
+# --- register objects --------------------------------------------------------
+
+class _AsyncRead(object):
+    __slots__ = ()
+
+    async def read_val(self):
+        return await getattr(self._group._pss_port, self._spec._rd)(self.addr)
+
+    async def read(self):
+        raw = await self.read_val()
+        vt = self._spec.value_type
+        return raw if vt is None else vt.unpack(raw)
+
+
+class _AsyncWrite(object):
+    __slots__ = ()
+
+    async def write_val(self, value):
+        await getattr(self._group._pss_port, self._spec._wr)(self.addr, value)
+
+    async def write(self, value):
+        await self.write_val(value if self._spec.value_type is None
+                             else value.pack())
+
+
+class _AsyncRO(_AsyncRead, _regs.BoundReg):
+    __slots__ = ()
+
+
+class _AsyncWO(_AsyncWrite, _regs.BoundReg):
+    __slots__ = ()
+
+
+class _AsyncRW(_AsyncRead, _AsyncWrite, _regs.BoundReg):
+    __slots__ = ()
+
+    async def write_val_masked(self, mask, val):
+        cur = await self.read_val()
+        await self.write_val((cur & ~mask) | (val & mask))
+
+
+class RegGroup(_regs.RegGroup):
+    """`regs.RegGroup` whose registers' accesses are coroutines."""
+
+    _pss_bound = (_AsyncRO, _AsyncWO, _AsyncRW)

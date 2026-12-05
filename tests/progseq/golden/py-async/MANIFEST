@@ -13,5 +13,6 @@ wb_dma/_rt/aio.py -> share/py/_rt/aio.py
 wb_dma/_rt/errors.py -> share/py/_rt/errors.py
 wb_dma/_rt/fmt.py -> share/py/_rt/fmt.py
 wb_dma/_rt/ints.py -> share/py/_rt/ints.py
+wb_dma/_rt/regs.py -> share/py/_rt/regs.py
 wb_dma/_rt/strs.py -> share/py/_rt/strs.py
 wb_dma/_rt/values.py -> share/py/_rt/values.py

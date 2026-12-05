@@ -329,7 +329,7 @@ class PyProgSeqTarget(OpModelTarget):
     #: runtime's `__init__` imports it, and one runtime for both forms means a
     #: package never differs from another by which half it carries.
     RT_FILES = ("__init__.py", "_bus.py", "_chan.py", "aio.py", "errors.py",
-                "fmt.py", "ints.py", "strs.py", "values.py")
+                "fmt.py", "ints.py", "regs.py", "strs.py", "values.py")
 
     def core_source(self, dest: str, opts) -> str:
         """`<pkg>/_rt/x.py` comes from `share/py/_rt/x.py`."""
