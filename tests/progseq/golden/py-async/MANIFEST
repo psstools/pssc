@@ -1,0 +1,17 @@
+wb_dma/__init__.py
+wb_dma/py.typed
+wb_dma/types.py
+wb_dma/regs/wb_dma_regs_pkg.py
+wb_dma/regs/__init__.py
+wb_dma/api.py
+wb_dma/wb_dma_ch.py
+wb_dma/wb_dma.py
+wb_dma/_rt/__init__.py -> share/py/_rt/__init__.py
+wb_dma/_rt/_bus.py -> share/py/_rt/_bus.py
+wb_dma/_rt/_chan.py -> share/py/_rt/_chan.py
+wb_dma/_rt/aio.py -> share/py/_rt/aio.py
+wb_dma/_rt/errors.py -> share/py/_rt/errors.py
+wb_dma/_rt/fmt.py -> share/py/_rt/fmt.py
+wb_dma/_rt/ints.py -> share/py/_rt/ints.py
+wb_dma/_rt/strs.py -> share/py/_rt/strs.py
+wb_dma/_rt/values.py -> share/py/_rt/values.py

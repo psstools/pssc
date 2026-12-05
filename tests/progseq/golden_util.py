@@ -146,6 +146,12 @@ CONFIGS: Tuple[Config, ...] = (
            "the async form: async def throughout, awaited seam, yield_() and a "
            "blocking channel -- and HAVE_EVENT_WAIT true, so this is a "
            "different model, not a restyling of the one above"),
+    Config("py-default", "op-model-py", (),
+           "Python defaults: a package `wb_dma/` with the runtime vendored "
+           "in `_rt/`, one module per component, shared parts in their own "
+           "files"),
+    Config("py-async", "op-model-py", ("--py-await", "async"),
+           "the package layout in its async form"),
 )
 
 CONFIG_BY_NAME: Dict[str, Config] = {c.name: c for c in CONFIGS}
@@ -187,10 +193,22 @@ def _normalise(text: str) -> str:
 
 # -- manifest ---------------------------------------------------------------
 
-def _share_origin(path: Path) -> str:
-    """`share/...` if *path* is a byte-identical copy of a shipped file, else ""."""
+def _share_origin(path: Path, rel: str) -> str:
+    """`share/...` if *path* is a byte-identical copy of a shipped file, else "".
+
+    Matched by path, not basename: *rel* is where the file sits in the output
+    folder. A top-level file (`pssc_rt.py`, `pssc_mem.h`) matches by name; one
+    inside a generated package (`wb_dma/_rt/fmt.py`) matches with the package
+    folder dropped (`share/py/_rt/fmt.py`), so the package's own `__init__.py`
+    can never be taken for `_rt/__init__.py`.
+    """
+    parts = rel.split("/")
+    tail = parts[1:] if len(parts) > 1 else parts
     data = path.read_bytes()
-    for candidate in SHARE_ROOT.rglob(path.name):
+    for candidate in sorted(SHARE_ROOT.rglob(path.name)):
+        cparts = candidate.relative_to(SHARE_ROOT).parts
+        if len(cparts) <= len(tail) or list(cparts[-len(tail):]) != tail:
+            continue
         if candidate.read_bytes() == data:
             return "share/" + candidate.relative_to(SHARE_ROOT).as_posix()
     return ""
@@ -202,7 +220,7 @@ def build_manifest(paths: Sequence[Path], out_dir) -> List[str]:
     lines = []
     for p in paths:
         rel = Path(p).resolve().relative_to(out_dir).as_posix()
-        origin = _share_origin(Path(p))
+        origin = _share_origin(Path(p), rel)
         lines.append(f"{rel}{_PTR}{origin}" if origin else rel)
     return lines
 
