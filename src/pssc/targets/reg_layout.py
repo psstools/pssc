@@ -24,6 +24,7 @@ Design: docs/design/generator-style-extensions-design.md; plan P8.T1.
 from __future__ import annotations
 
 import dataclasses as dc
+import weakref
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..diag import Refusal
@@ -33,7 +34,8 @@ from .progseq_model import (OffsetFoldError, _dt_name, array_element_type,
                             field_is_reg_group,
                             field_is_register, scalar_offset)
 
-__all__ = ["RegAccess", "RegAccessor", "access_path", "collect_accessors",
+__all__ = ["GroupChild", "RegAccess", "RegAccessor", "access_path",
+           "collect_accessors", "group_layout", "reachable_group_types",
            "is_reserved", "resolve_access",
            "is_reserved_name", "is_strided_reg_array", "prim_bits",
            "value_bits", "value_struct"]
@@ -191,6 +193,157 @@ class RegAccessor:
         return tuple(struct_layout(self.value_struct))
 
 
+@dc.dataclass(frozen=True)
+class GroupChild:
+    """One member of a register group type: a register or a sub-group,
+    scalar or array, at its offset from the GROUP's base.
+
+    A function of the group TYPE alone. `progseq_model._OffsetEval` folds an
+    offset from the type's fields and the instance name and index it is asked
+    about -- nothing on the path that reached the type takes part -- so a group
+    type reached through two paths has one layout, and a backend can generate
+    one class per group type rather than one per instance
+    (`tests/unit/test_group_layout.py` checks it against `collect_accessors`
+    for every model the tests compile).
+    """
+
+    #: The field name, verbatim.
+    name: str
+    #: ``"reg"`` or ``"group"``.
+    kind: str
+    #: The `DataTypeRegister`, or the sub-group's type (element type for an array).
+    dtype: Any
+    #: Byte offset from the group's base; an array's first element.
+    offset: int
+    #: Array length and stride; ``None`` for a scalar member.
+    count: Optional[int] = None
+    stride: Optional[int] = None
+    #: The field, for annotations (`annotations.of(child.decl, q)`).
+    decl: Any = dc.field(default=None, compare=False, repr=False)
+    # registers only:
+    value_struct: Optional[Any] = None
+    value_bits: int = 0
+    prim_bits: int = 0
+    #: ``READWRITE`` / ``READONLY`` / ``WRITEONLY``.
+    access: str = ""
+
+
+#: `_layout` results by dtype identity; an entry goes when its dtype does.
+_LAYOUTS: Dict[int, Tuple[Any, List[GroupChild]]] = {}
+
+
+def group_layout(group_dtype) -> List[GroupChild]:
+    """The members of *group_dtype*, one level, in declaration order.
+
+    Reserved fields are skipped (`is_reserved`). An offset that does not fold
+    raises `OffsetFoldError` with ``node`` set to the field, as
+    `collect_accessors` does; a register wider than 64 bits is refused with a
+    `CompileError`. Memoised per dtype identity -- treat the list as read-only.
+    """
+    children = _layout(group_dtype)
+    for c in children:
+        if c.kind == "reg" and c.value_bits > 64:
+            _mk((getattr(group_dtype, "name", None) or "?",), c.name, c.dtype, 0, (), c.decl)
+    return children
+
+
+def _layout(group_dt) -> List[GroupChild]:
+    """`group_layout` without the width check, which `_mk` makes with the
+    register's full path (`collect_accessors`)."""
+    key = id(group_dt)
+    hit = _LAYOUTS.get(key)
+    if hit is not None and hit[0]() is group_dt:
+        return hit[1]
+    out: List[GroupChild] = []
+    for f in group_dt.fields:
+        try:
+            c = _child(group_dt, f)
+        except OffsetFoldError as e:
+            # The innermost declaration whose offset failed: where a
+            # refusal points (`OpModelTarget.check_register_offsets`).
+            if getattr(e, "node", None) is None:
+                e.node = f
+            raise
+        if c is not None:
+            out.append(c)
+    try:
+        ref = weakref.ref(group_dt, lambda _r, k=key: _LAYOUTS.pop(k, None))
+    except TypeError:
+        return out          # not weak-referenceable: no memo
+    _LAYOUTS[key] = (ref, out)
+    return out
+
+
+def _child(group_dt, f) -> Optional[GroupChild]:
+    if is_reserved(f):
+        return None
+    if field_is_register(f):
+        return _reg_child(f, f.datatype, scalar_offset(group_dt, f.name))
+    if field_is_reg_group(f):
+        return GroupChild(f.name, "group", f.datatype,
+                          scalar_offset(group_dt, f.name), decl=f)
+    if field_is_array(f):
+        elem = array_element_type(f)
+        base, stride = array_base_stride(group_dt, f.name)
+        if _dt_name(elem) == _DT_REGISTER:
+            return _reg_child(f, elem, base, array_size(f), stride)
+        if _dt_name(elem) == _DT_REGISTER_GROUP:
+            return GroupChild(f.name, "group", elem, base, array_size(f),
+                              stride, decl=f)
+    return None
+
+
+def _reg_child(f, reg_dtype, offset, count=None, stride=None) -> GroupChild:
+    bits = value_bits(reg_dtype)
+    return GroupChild(
+        f.name, "reg", reg_dtype, offset, count, stride, decl=f,
+        value_struct=value_struct(reg_dtype), value_bits=bits,
+        # Wider than 64: no primitive; refused by `_mk` / `group_layout`.
+        prim_bits=prim_bits(bits) if bits <= 64 else 0,
+        access=getattr(reg_dtype, "access_mode", "READWRITE") or "READWRITE")
+
+
+def _comp_groups(comp_dtype):
+    """``(field, group type, offset, count, stride)`` for each group field of a
+    component; ``count``/``stride`` are ``None`` for a scalar one. A scalar
+    group's offset is 0: it is reached through its own handle."""
+    for f in getattr(comp_dtype, "fields", []) or []:
+        try:
+            if field_is_reg_group(f):
+                yield f, f.datatype, 0, None, None
+            elif (field_is_array(f)
+                    and _dt_name(array_element_type(f)) == _DT_REGISTER_GROUP):
+                base, stride = array_base_stride(comp_dtype, f.name)
+                yield f, array_element_type(f), base, array_size(f), stride
+        except OffsetFoldError as e:
+            if getattr(e, "node", None) is None:
+                e.node = f
+            raise
+
+
+def reachable_group_types(comp_dtype) -> List[Any]:
+    """Every register group type under *comp_dtype*'s group fields, each once
+    (by identity), children before parents.
+
+    Sub-components are not descended into, as `collect_accessors` does not.
+    """
+    seen: Dict[int, Any] = {}
+    order: List[Any] = []
+
+    def visit(g):
+        if id(g) in seen:
+            return
+        seen[id(g)] = g
+        for c in group_layout(g):
+            if c.kind == "group":
+                visit(c.dtype)
+        order.append(g)
+
+    for _f, g, _off, _n, _st in _comp_groups(comp_dtype):
+        visit(g)
+    return order
+
+
 def collect_accessors(comp_dtype) -> List[RegAccessor]:
     """Every register reachable from *comp_dtype*, in declaration order.
 
@@ -203,56 +356,33 @@ def collect_accessors(comp_dtype) -> List[RegAccessor]:
     REGISTERS is one accessor with a stride. Both cases exist in the worked
     example (`channels[31]` is the first, and models with `reg_c ... [n]` are
     the second).
+
+    A path-accumulating walk over `group_layout`, so each offset is folded in
+    one place, per group type.
     """
     accs: List[RegAccessor] = []
 
     def visit(group_dt, segs: List[str], const_off: int, strides: List[int],
               counts: List[int]):
-        for f in group_dt.fields:
-            try:
-                field(group_dt, f, segs, const_off, strides, counts)
-            except OffsetFoldError as e:
-                # The innermost declaration whose offset failed: where a
-                # refusal points (`OpModelTarget.check_register_offsets`).
-                if getattr(e, "node", None) is None:
-                    e.node = f
-                raise
+        for c in _layout(group_dt):
+            off = const_off + c.offset
+            if c.count is None:
+                st, n, elem_stride = strides, counts, None
+            else:
+                st = strides + [c.stride]
+                n = counts + [(len(segs), c.count)]
+                elem_stride = c.stride
+            if c.kind == "reg":
+                accs.append(_mk(segs, c.name, c.dtype, off, st, c.decl,
+                                elem_stride=elem_stride, counts=n))
+            else:
+                visit(c.dtype, segs + [c.name], off, st, n)
 
-    def field(group_dt, f, segs, const_off, strides, counts):
-        if is_reserved(f):
-            return
-        if field_is_register(f):
-            accs.append(_mk(segs, f.name, f.datatype,
-                            const_off + scalar_offset(group_dt, f.name),
-                            strides, f, counts=counts))
-        elif field_is_reg_group(f):
-            visit(f.datatype, segs + [f.name],
-                  const_off + scalar_offset(group_dt, f.name), strides, counts)
-        elif field_is_array(f):
-            elem = array_element_type(f)
-            base, stride = array_base_stride(group_dt, f.name)
-            n = counts + [(len(segs), array_size(f))]
-            if _dt_name(elem) == _DT_REGISTER:
-                accs.append(_mk(segs, f.name, elem, const_off + base,
-                                strides + [stride], f, elem_stride=stride,
-                                counts=n))
-            elif _dt_name(elem) == _DT_REGISTER_GROUP:
-                visit(elem, segs + [f.name], const_off + base,
-                      strides + [stride], n)
-
-    for f in getattr(comp_dtype, "fields", []) or []:
-        try:
-            if field_is_reg_group(f):
-                visit(f.datatype, [f.name], 0, [], [])
-            elif (field_is_array(f)
-                    and _dt_name(array_element_type(f)) == _DT_REGISTER_GROUP):
-                base, stride = array_base_stride(comp_dtype, f.name)
-                visit(array_element_type(f), [f.name], base, [stride],
-                      [(0, array_size(f))])
-        except OffsetFoldError as e:
-            if getattr(e, "node", None) is None:
-                e.node = f
-            raise
+    for f, g, off, count, stride in _comp_groups(comp_dtype):
+        if count is None:
+            visit(g, [f.name], off, [], [])
+        else:
+            visit(g, [f.name], off, [stride], [(0, count)])
     return accs
 
 
