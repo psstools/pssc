@@ -145,20 +145,33 @@ print(sorted(p.__all__))
 
 
 def _package(tmp_path, monkeypatch, sources, root, argv=()):
-    """Generate through the driver with the package layout forced (the CLI
-    refuses it until plan 3.5), with `_rt` copied in, as 3.5 will do."""
-    import shutil
+    """Generate a package through the driver: `(package dir, outputs)`."""
     from pssc import cli, driver
-    monkeypatch.setattr(PyProgSeqTarget, "layout_for",
-                        lambda self, o: ("package", "methods"))
     ns = cli.build_parser().parse_args(
         ["compile", *sources, "-t", "op-model-py", "-o", str(tmp_path),
-         "--root", root, *argv])
+         "--root", root, "--py-layout", "package", *argv])
     res = driver.compile(sources, target="op-model-py", opts=ns)
     pkg = Path(res.outputs[0]).parent
-    shutil.copytree(_RT, pkg / "_rt",
-                    ignore=shutil.ignore_patterns("__pycache__"))
     return pkg, res.outputs
+
+
+# --- 3.5: the runtime inside the package ------------------------------------
+
+def test_rt_files_lists_every_runtime_file():
+    assert sorted(PyProgSeqTarget.RT_FILES) == sorted(
+        p.name for p in _RT.glob("*.py"))
+
+
+@pytest.mark.parametrize("await_style", ["sync", "async"])
+def test_generate_copies_the_runtime_into_the_package(tmp_path, monkeypatch,
+                                                      await_style):
+    pkg, outs = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top",
+                         ["--py-await", await_style])
+    rt = [Path(p) for p in outs if Path(p).parent == pkg / "_rt"]
+    assert [p.name for p in rt] == list(PyProgSeqTarget.RT_FILES)
+    for p in rt:
+        assert p.read_bytes() == (_RT / p.name).read_bytes()
+    assert not list(tmp_path.glob("pssc_rt*.py"))
 
 
 def _import_all(pkg):

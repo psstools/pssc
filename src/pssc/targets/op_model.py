@@ -1354,11 +1354,24 @@ class OpModelTarget(Target):
                         opts: argparse.Namespace) -> List[str]:
         """Which runtime files this generation needs, in copy order.
 
+        Each is a destination relative to `out_dir`; `core_source` names the
+        file it is copied from (by default, the same path).
+
         Content-dependent by design: the C++ backend copies the channel header
         only for a model that has channels, and a directory carrying headers
         nothing includes invites the reader to wonder what is missing.
         """
         return []
+
+    def core_source(self, dest: str, opts: argparse.Namespace) -> str:
+        """The file under `share/<core_lang>/` that `dest` is copied from.
+
+        `dest` is one of `core_file_names`, a path relative to `out_dir`. A
+        flat target installs each file under its own name, so the default is
+        `dest` itself; a target that places its runtime in a subfolder (the
+        Python package's `<pkg>/_rt/`) maps the destination back here.
+        """
+        return dest
 
     def install_core(self, model: OpModel,
                      opts: argparse.Namespace) -> List[Path]:
@@ -1380,12 +1393,16 @@ class OpModelTarget(Target):
         names = self.core_file_names(model, opts)
         if not names:
             return []
-        from ..resources import core_files as _resolve
+        from ..resources import core_file as _resolve
         lang = self.core_lang or self.name
+        # Every source resolved before anything is copied: a file missing
+        # from the wheel should not leave half a runtime behind.
+        srcs = [_resolve(self.core_source(d, opts), self.core_package, lang)
+                for d in names]
         written: List[Path] = []
-        model.out_dir.mkdir(parents=True, exist_ok=True)
-        for src in _resolve(names, self.core_package, lang):
-            dst = model.out_dir / src.name
+        for dest, src in zip(names, srcs):
+            dst = Path(model.out_dir) / dest
+            dst.parent.mkdir(parents=True, exist_ok=True)
             _install_copy(src, dst)
             written.append(dst)
         return written

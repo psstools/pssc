@@ -223,8 +223,8 @@ class PyProgSeqTarget(OpModelTarget):
     # -- layout and register API ---------------------------------------------
 
     #: `--py-layout` when the command line names none.
-    #: TRANSITIONAL: `module` until the package writer lands (plan 3.5), then
-    #: `package`.
+    #: TRANSITIONAL: `module` until the tests and goldens follow (plan 3.5b),
+    #: then `package`.
     default_py_layout = "module"
 
     #: The layout each register API goes with. These two pairs are the only
@@ -256,9 +256,6 @@ class PyProgSeqTarget(OpModelTarget):
                     "--py-layout package: the runtime (`_rt`) is part of the "
                     "generated package. Use --py-layout module to keep the "
                     "runtime outside")
-            # TRANSITIONAL: removed when the package writer lands (plan 3.2).
-            raise CompileError(
-                "op-model-py: --py-layout package is not implemented yet")
         return layout, reg_api
 
     def abi_settings(self, opts: argparse.Namespace) -> Dict[str, str]:
@@ -272,7 +269,8 @@ class PyProgSeqTarget(OpModelTarget):
     core_lang = "py"
 
     def core_file_names(self, model, opts) -> List[str]:
-        """`pssc_rt.py`, plus the async half when that is the form.
+        """`<pkg>/_rt/*` in the package layout (`RT_FILES`). In the module
+        layout, `pssc_rt.py`, plus the async half when that is the form.
 
         Content-dependent, as the C++ backend's channel header is: the runtime
         is REQUIRED only by a model with channels, and copying it beside a model
@@ -284,9 +282,24 @@ class PyProgSeqTarget(OpModelTarget):
         and the sparse memory `AsyncMemoryBus` wraps live there, and the async
         runtime imports them.
         """
+        if self.layout_for(opts)[0] == "package":
+            pkg = self.backend_for(opts).module_name(model)
+            return [f"{pkg}/_rt/{f}" for f in self.RT_FILES]
         if self._await_style(opts) == "async":
             return ["pssc_rt.py", "pssc_rt_async.py"]
         return ["pssc_rt.py"]
+
+    #: The runtime package's files (`share/py/_rt/`), copied whole into every
+    #: generated package as `<pkg>/_rt/`. `aio.py` in the sync form too: the
+    #: runtime's `__init__` imports it, and one runtime for both forms means a
+    #: package never differs from another by which half it carries.
+    RT_FILES = ("__init__.py", "_bus.py", "_chan.py", "aio.py", "errors.py",
+                "fmt.py", "ints.py", "strs.py", "values.py")
+
+    def core_source(self, dest: str, opts) -> str:
+        """`<pkg>/_rt/x.py` comes from `share/py/_rt/x.py`."""
+        parts = dest.split("/")
+        return "/".join(parts[1:]) if len(parts) > 1 else dest
 
     # -- entry point ---------------------------------------------------------
 
