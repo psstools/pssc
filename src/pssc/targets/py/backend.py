@@ -24,7 +24,7 @@ so with an import at the top -- the one exception, and it is visible.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Sequence, Tuple
 
 from ...diag import Refusal
@@ -175,14 +175,41 @@ class PyOpModelBackend(object):
             ("components", self.emit_components),
         ]
 
-    def emit_module(self, model) -> str:
-        """The whole module: its sections, in order, each with its own blank."""
+    def package_modules(self, model) -> List[Tuple[str, Sequence[Tuple[str, Any]]]]:
+        """`[(relpath, [(section, emit)])]` -- every file written, in order.
+
+        THE list of files, as `module_sections` is the list of one file's
+        sections: `generate` writes exactly these and `sections` reports
+        exactly these. *relpath* is relative to `output_dir(model)` and uses
+        `/`. The `module` layout is one entry, today's module, so the legacy
+        output is literally `module_sections`.
+
+        Entries are in file order, but an `emit` may be called in any order:
+        the components section is rendered first (memoised) whichever file
+        asks for it, because the Protocol and the helper demand are read off
+        its text.
+        """
+        if self.layout == "module":
+            return [(self.file_name(model), list(self.module_sections(model)))]
+        raise NotImplementedError("py layout 'package' is not implemented yet")
+
+    def output_dir(self, model) -> Path:
+        """Where `package_modules`' relpaths are rooted: `out_dir` for the
+        module layout."""
+        return model.out_dir
+
+    def emit_file(self, sections, model) -> str:
+        """One file: its sections, in order, each with its own blank."""
         out: List[str] = []
-        for _, emit in self.module_sections(model):
+        for _, emit in sections:
             text = emit(model)
             if text:
                 out.append(text.rstrip("\n"))
         return "\n\n\n".join(out) + "\n"
+
+    def emit_module(self, model) -> str:
+        """The whole module (`module` layout): `module_sections`, joined."""
+        return self.emit_file(self.module_sections(model), model)
 
     def sections(self, model) -> Dict[str, str]:
         """`{"<file>:<section>": text}`. Nothing is written.
@@ -190,11 +217,17 @@ class PyOpModelBackend(object):
         What the differential test helper compares. Attributing a change to the
         section that produced it turns "the module changed" into "the
         `components` section changed", which is a claim an extension author can
-        declare in advance.
+        declare in advance. *file* is the path relative to `out_dir`.
         """
-        name = self.file_name(model)
-        return {f"{name}:{sec}": emit(model)
-                for sec, emit in self.module_sections(model)}
+        base = self._out_prefix(model)
+        return {f"{base}{rel}:{sec}": emit(model)
+                for rel, secs in self.package_modules(model)
+                for sec, emit in secs}
+
+    def _out_prefix(self, model) -> str:
+        """`output_dir` relative to `out_dir`, as a `/`-ended prefix."""
+        rel = Path(self.output_dir(model)).relative_to(model.out_dir)
+        return "" if str(rel) == "." else rel.as_posix() + "/"
 
     def module_name(self, model) -> str:
         """The generated module's importable name. `--py-module` wins."""
@@ -1246,8 +1279,23 @@ class PyOpModelBackend(object):
     # -- disk ----------------------------------------------------------------
 
     def generate(self, model) -> List[Path]:
-        """Write the module. The ONE method here that touches disk."""
-        model.out_dir.mkdir(parents=True, exist_ok=True)
-        path = model.out_dir / self.file_name(model)
-        path.write_text(self.emit_module(model))
-        return [path]
+        """Write `package_modules`. The ONE method here that touches disk.
+
+        A relpath that is absolute or climbs out with `..` is refused before
+        anything is written: a derived target adds files INSIDE the output.
+        """
+        root = Path(self.output_dir(model))
+        files = self.package_modules(model)
+        for rel, _ in files:
+            p = PurePosixPath(rel)
+            if p.is_absolute() or ".." in p.parts or not p.parts:
+                raise ValueError(
+                    f"op-model-py: file path {rel!r} must be relative and "
+                    f"stay inside {root}")
+        paths: List[Path] = []
+        for rel, secs in files:
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.emit_file(secs, model))
+            paths.append(path)
+        return paths
