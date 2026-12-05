@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import sys
 
 import pytest
@@ -785,3 +786,41 @@ component pss_top {
     assert dut.regs.R.read_val() == v
     dut.regs.R.write_val(3)
     assert _log(bus) == [f"r32 0xa0000108 0x{v:x}", "w32 0xa0000108 0x3"]
+
+
+def _default_executor_methods(out_dir):
+    text = "".join(py_source_texts(out_dir).values())
+    m = re.search(r"^class _PssDefaultExecutor\b.*\n((?:    .*\n|\n)*)", text,
+                  re.M)
+    assert m, "no _PssDefaultExecutor"
+    return sorted(re.findall(r"^    (?:async )?def (\w+)", m.group(1), re.M))
+
+
+@pytest.mark.parametrize("await_style", ["sync", "async"])
+def test_the_default_executor_has_the_same_primitives_in_both_layouts(
+        tmp_path, await_style):
+    """Moving to the package layout and register objects keeps the default
+    executor's primitives (plan 6.6)."""
+    pss = _TAP + """
+pure component r_regs_c : reg_group_c {
+  reg_c<bit[16], READWRITE, 16> H;
+  reg_c<bit[32], READONLY, 32> R;
+  function bit[64] get_offset_of_instance(string name) {
+    match (name) { ["H"]: return 0x4; ["R"]: return 0x8; default: return -1; }
+  }
+}
+component pss_top {
+  tap_c tap;
+  r_regs_c regs;
+  exec init_down { set_executor(tap); }
+  solve function void initialize(addr_handle_t h) { regs.set_handle(h); }
+  target function bit[32] g() { regs.H.write_val(1); return regs.R.read_val(); }
+}"""
+    for layout in ("package", "module"):
+        (tmp_path / layout).mkdir()
+    got = [_default_executor_methods(
+               _compile(tmp_path / layout, pss, py_layout=layout,
+                        py_await=await_style))
+           for layout in ("package", "module")]
+    assert got[0] and got[0] == got[1]
+    assert "write16" in got[0]          # tap_c overrides only the 32-bit ones
