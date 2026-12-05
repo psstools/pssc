@@ -366,6 +366,9 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         #: Until the flat accessors leave the package output, its base is
         #: kept beside it, and `set_handle` moves both.
         self.reg_objects = False
+        #: Set by the backend: the `lower_import_api.ImportDemand` each seam
+        #: call this emitter renders is recorded in. None records nothing.
+        self.demand = None
         self.reg_fields = {f.name for f in comp.fields if field_is_reg_group(f)}
         self.reg_groups = {f.name: f.datatype for f in comp.fields
                            if field_is_reg_group(f)}
@@ -417,6 +420,12 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         return self.block(body, ind)
 
     # -- awaiting, and where the awaited value goes ---------------------------
+
+    def _need(self, name: str, where: str = "") -> None:
+        """Record a seam call in `demand`: on `self._imports` by default,
+        else in its `executor`/`super_` side set."""
+        if self.demand is not None:
+            (getattr(self.demand, where) if where else self.demand).add(name)
 
     def _awaited(self, text: str, node=None) -> str:
         """*text* is a call that crosses the seam. Render it for this form.
@@ -1448,6 +1457,7 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
                     f"function, and no executor in this model reads the "
                     f"argument -- ignoring it (LRM 21.13.9) would drop the "
                     f"call")
+            self._need(name)
             return self._awaited(
                 f"self.{IMPORTS_ATTR}.{name}(" + ", ".join(rendered) + ")",
                 call)
@@ -1464,8 +1474,10 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             # Python's `super()`: the class this body is declared in derives
             # from its base executor's class, or from the default
             # implementation, so method resolution finds the right one.
+            self._need(name, "super_")
             return self._awaited(
                 f"super().{name}(" + ", ".join(rendered) + ")", call)
+        self._need(name, "executor")
         return self._awaited(
             f"self.{EXECUTOR_ATTR}.{name}(" + ", ".join(rendered) + ")", call)
 
@@ -1502,6 +1514,7 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         HERE, against the LRM 21.1.1 rules, so a bad one is a build error.
         """
         rest = args[1:] if (name == "message" and len(args) >= 2) else args
+        self._need("message")
         return f"self.{IMPORTS_ATTR}.message({self._format_text(name, rest)})"
 
     def _format_text(self, name: str, rest) -> str:
@@ -1642,6 +1655,7 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
             # a solve function cannot consume time -- so colouring it would put
             # a suspension point where the model says there is none, and would
             # demand an `async def` the platform has no reason to write.
+            self._need(mangle(name))
             rendered = f"self.{IMPORTS_ATTR}.{mangle(name)}(" \
                        + ", ".join(args) + ")"
             fn = self.imports[name]
@@ -2213,6 +2227,7 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         pad = self.pad(ind)
         if self.awaits and self.await_style == "async":
             self.awaited_any = True
+            self._need("yield_")
             return [f"{pad}await self.{IMPORTS_ATTR}.yield_()"]
         return [f"{pad}# yield: nothing to yield to on this target"]
 

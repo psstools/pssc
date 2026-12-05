@@ -37,7 +37,8 @@ from .lower_api_types import py_annotation
 from .lower_reg_model import _docstring  # noqa: F401  (kept in one place)
 from .naming import IMPORTS_ATTR, class_name, mangle
 
-__all__ = ["lower_import_api", "import_api_name", "imports_used"]
+__all__ = ["lower_import_api", "import_api_name", "imports_used",
+           "ImportDemand"]
 
 #: Every `self._imports.<name>(` in a chunk of generated text. The seam has
 #: exactly one spelling (`naming.IMPORTS_ATTR`), which is what makes reading the
@@ -83,6 +84,40 @@ def import_api_name(model) -> str:
 def imports_used(text: str) -> Set[str]:
     """Every import-API member the generated *text* actually calls."""
     return set(_SEAM_CALL.findall(text))
+
+
+class ImportDemand(set):
+    """What the generated code calls on the platform, recorded while it is
+    rendered rather than read back off the text (`imports_used`).
+
+    The set itself holds the members called on `self._imports` directly: a
+    seam call a body lowers (`message`, a declared import, `yield_`, a memory
+    primitive with no executor), and the primitive each register reaches when
+    the model has no executor (`add_registers`). Two side sets hold what goes
+    through an executor instead: `executor`, the primitives called on
+    `self._executor` (a body, or a register in a model with executors), and
+    `super_`, the ones an executor body calls as `super().<p>(`. Those reach
+    the platform only through `_PssDefaultExecutor`, so the backend decides
+    which of them it defines and adds those (`PyOpModelBackend.emit_executors`).
+    """
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.executor: Set[str] = set()
+        self.super_: Set[str] = set()
+
+    def add_registers(self, layout, via_executor: bool = False) -> None:
+        """`read<prim>`/`write<prim>` for each register of a group *layout*
+        (`reg_layout.group_layout`) that is readable/writable: what its
+        register object (or flat accessor) calls."""
+        into = self.executor if via_executor else self
+        for c in layout:
+            if c.kind != "reg":
+                continue
+            if c.access != "WRITEONLY":
+                into.add(f"read{c.prim_bits}")
+            if c.access != "READONLY":
+                into.add(f"write{c.prim_bits}")
 
 
 def _is_solve_import(fn) -> bool:

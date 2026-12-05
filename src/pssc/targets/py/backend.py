@@ -720,11 +720,15 @@ class PyOpModelBackend(object):
     def emit_import_api(self, model) -> str:
         """The `<Root>ImportApi` Protocol -- what the platform must supply.
 
-        Derived from the components section's own text, which is why that
-        section is rendered here and memoised rather than walked twice; see
-        `lower_import_api` for why the demand is read off the OUTPUT.
+        Under `reg_api == "objects"` the members are what rendering recorded
+        (`import_demand`). The legacy `methods` output keeps reading them off
+        the components section's own text (`lower_import_api.imports_used`);
+        `tests/unit/test_py_import_demand.py` holds the two in step.
         """
-        used = impapi.imports_used(self._bodies_text(model))
+        if self.reg_api == "objects":
+            used = self.import_demand(model)
+        else:
+            used = impapi.imports_used(self._bodies_text(model))
         return "\n".join(impapi.lower_import_api(
             model, await_style=self.await_style, used=used))
 
@@ -744,11 +748,13 @@ class PyOpModelBackend(object):
 
     def _initializer_emitter(self, comp, model):
         """An emitter for constant initializers in the scope of *comp*."""
-        return self.ctor_emitter_cls(_INITIALIZERS, comp, model,
-                                     imports=model.imports,
-                                     ctor_names=model.ctor_names,
-                                     await_style=self.await_style,
-                                     pkg_async=self._pkg_async(model))
+        be = self.ctor_emitter_cls(_INITIALIZERS, comp, model,
+                                   imports=model.imports,
+                                   ctor_names=model.ctor_names,
+                                   await_style=self.await_style,
+                                   pkg_async=self._pkg_async(model))
+        be.demand = self._demand(model)
+        return be
 
     def emit_formatting(self, model) -> str:
         """`_pss_fmt`, the PSS string formatter -- only if a message uses it.
@@ -809,6 +815,47 @@ class PyOpModelBackend(object):
         """
         return self._components_text(model)
 
+    def _demand(self, model) -> "impapi.ImportDemand":
+        """The `ImportDemand` the emitters of *model* record into. Kept per
+        model for as long as its rendered text is (`_components_memo`): the
+        text is rendered once, so the demand is recorded once."""
+        memo = self.__dict__.setdefault("_demand_memo", {})
+        if id(model) not in memo:
+            memo[id(model)] = impapi.ImportDemand()
+        return memo[id(model)]
+
+    def import_demand(self, model) -> "impapi.ImportDemand":
+        """Every member the generated code calls on the import API, decided
+        from what was rendered rather than from its text (plan 6.4).
+
+        The bodies are rendered first (memoised), which records their seam
+        calls; then each register of every group type a component reaches
+        adds its primitive -- on the seam, or on the executor in a model with
+        executors -- and the primitives `_PssDefaultExecutor` defines are
+        added, since it calls the seam for them."""
+        d = self._demand(model)
+        self.emit_functions(model)
+        self._components_text(model)
+        via = xtr.has_executors(model)
+        seen = set()
+        for comp in model.comp_dtypes:
+            for g in reachable_group_types(comp):
+                if id(g) not in seen:
+                    seen.add(id(g))
+                    d.add_registers(group_layout(g), via_executor=via)
+        if via:
+            d.update(self._default_primitives(model))
+        return d
+
+    def _default_primitives(self, model) -> List[str]:
+        """The primitives `_PssDefaultExecutor` defines, from the demand: one
+        called through an executor that can reach the default
+        (`executors.default_reachable`), or called as `super().<p>(`."""
+        d = self._demand(model)
+        return [p for p in xtr.PRIMITIVES
+                if (p in d.executor and xtr.default_reachable(model, p))
+                or p in d.super_]
+
     def _bodies_text(self, model) -> str:
         """Everything that renders a PSS body: package functions, the default
         executor and components. What the import API and the formatter are
@@ -836,6 +883,16 @@ class PyOpModelBackend(object):
         """
         if not xtr.has_executors(model):
             return ""
+        if self.reg_api == "objects":
+            self.import_demand(model)
+            used = self._default_primitives(model)
+        else:
+            used = self._default_primitives_text(model)
+        return self._default_executor(model, used)
+
+    def _default_primitives_text(self, model) -> List[str]:
+        """`_default_primitives`, read off the generated text: the legacy
+        (`reg_api == "methods"`) rule."""
         text = self.emit_functions(model) + "\n" + self._components_text(model)
         # Called through an executor and able to reach the default
         # (`executors.default_reachable`), or called as the default outright.
@@ -847,6 +904,10 @@ class PyOpModelBackend(object):
                 # be this class (a user executor's base may be too, and then
                 # the method is simply not reached).
                 or f"super().{p}(" in text]
+        return used
+
+    def _default_executor(self, model, used) -> str:
+        """`_PssDefaultExecutor`, defining the primitives *used*."""
         d = def_kw(self.await_style)
         aw = "await " if is_async(self.await_style) else ""
         lines = [
@@ -900,6 +961,7 @@ class PyOpModelBackend(object):
                                    await_style=self.await_style,
                                    pkg_async=pkg_async)
         be.line_directives = self.line_directives
+        be.demand = self._demand(model)
         for i, a in enumerate(args):
             p = mangle(a.arg)
             if i >= first_dflt:
@@ -1325,6 +1387,7 @@ class PyOpModelBackend(object):
                                        pkg_async=self._pkg_async(model))
             be.line_directives = self.line_directives
             be.reg_objects = self.reg_api == "objects"
+            be.demand = self._demand(model)
             lines += be.stmts(ctor.body, 2)
         if model.is_root(comp) and model.initializes(comp):
             # The tree is built; initialize it (`emit_init`).
@@ -1470,6 +1533,7 @@ class PyOpModelBackend(object):
                  pkg_async=self._pkg_async(model))
         be.line_directives = self.line_directives
         be.reg_objects = self.reg_api == "objects"
+        be.demand = self._demand(model)
         if ci.in_hierarchy(model.ctx, comp):
             base = self._declared(model, comp)[0]
             be.native = True
