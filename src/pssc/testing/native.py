@@ -31,7 +31,7 @@ def _c_events() -> int:
 #: others (check, host events) are not in a C run's trace
 ENGINE_C_EVENTS = _c_events()
 
-#: ``pssvm_load``'s options for a test run: no per-frame step budget, as on
+#: ``zbrt_load``'s options for a test run: no per-frame step budget, as on
 #: the Python VM, which counts none -- the engine's default (10M steps, ~20 ms)
 #: stopped a test there that passes here. Runaway polls are the sanitizers'.
 ENGINE_OPTS = "step_limit=0"
@@ -199,10 +199,6 @@ def check_model(model) -> None:
             raise NativeUnsupported(
                 f"the C engine has no heap for import {name!r}'s string result "
                 f"yet: run this test on engine 'py'")
-    if getattr(getattr(model, "components", None), "run_hooks", False):
-        raise NativeUnsupported(
-            "the C engine does not run component exec run_start/run_end "
-            "blocks yet: run this test on engine 'py'")
     # rt-eng refuses the whole image (zbc_engine.c act_solve_supported) if any
     # activation's cones need what its SOLVE_NODE does not do yet.
     for coro, table in (getattr(model, "activations", None) or {}).items():
@@ -253,7 +249,7 @@ def engine_lib(solver: bool = False) -> str:
         link = ["-L", libdir, "-ldv_solve", "-Wl,-rpath," + libdir]
         h.update(libdir.encode())
     out = os.path.join(_cache_dir(), h.hexdigest()[:16],
-                       "libpssvm-solve.so" if solver else "libpssvm.so")
+                       "libzbrt-solve.so" if solver else "libzbrt.so")
     if not os.path.exists(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         tmp = f"{out}.{os.getpid()}.tmp"
@@ -321,6 +317,9 @@ def run_test(model, symbol: str, seed: int, memory=None,
                 call(sym)
             try:
                 call(symbol, nobj)
+                # exec run_end after the root action, before tear-down (the
+                # traversal ran run_start; pyvm runs both around the action)
+                call("$run_end")
             except BaseException:
                 for sym in teardown:
                     try:
@@ -434,6 +433,9 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
                 try:
                     run_sync(eng.call(sym, (), seed=seed), memory, imports,
                              on_stop=on_stop)
+                    # exec run_end, if sym was the traversal (else a no-op)
+                    run_sync(eng.call("$run_end", (), seed=seed), memory,
+                             imports, on_stop=on_stop)
                 except Exception as e:
                     explain_unsat(model, e)
                     raise

@@ -49,5 +49,19 @@ def check_expects(log: str) -> list:
     return missed
 
 
+class _NativeCaseRunner(UVMCaseRunner):
+    """The native build: no Python in the simulator, so the stock environment;
+    only the `PSSVM-EXPECT` check is added."""
+
+    async def exec_sim(self, cmd, logfile="sim.log", **kwargs):
+        status = await super().exec_sim(cmd, logfile=logfile, **kwargs)
+        check_expects(os.path.join(self.rundir, logfile))
+        return status
+
+
 async def SimUVMCaseVm(runner, input):
     return await _VmCaseRunner().run(runner, input)
+
+
+async def SimUVMCaseNative(runner, input):
+    return await _NativeCaseRunner().run(runner, input)

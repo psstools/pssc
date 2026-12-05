@@ -386,6 +386,128 @@ def test_verilator_dpi_native(tmp_path, image):
     assert "FRESH rc=0" in out, out
 
 
+# A1 (c-engine-catchup-plan): two C engines in one simulation, each with its
+# own platform, calls interleaved in time; one engine's error is its own
+TWO_DPI_TB = DPI_TB[:DPI_TB.index("  initial begin")] + """  initial begin
+    zsp_rt_bc e1, e2;
+    mem_plat p1 = new, p2 = new;
+    zsp_rt_bc_ctxt c1, c2;
+    longint unsigned r1, r2;
+    bit ok1, ok2;
+    longint unsigned no[$];
+    string im;
+    void'($value$plusargs("pssvm.img=%s", im));
+    e1 = zsp_rt_bc::load(im, "seed=1");
+    e2 = zsp_rt_bc::load(im, "seed=2");
+    $display("LOADED %0d %0d", e1 != null, e2 != null);
+    c1 = new(e1, p1);
+    c2 = new(e2, p2);
+    fork
+      c1.call("wb_dma_fx_c::bind_dma", "", no, r1, ok1);
+      begin #5; c2.call("wb_dma_fx_c::bind_dma", "", no, r2, ok2); end
+    join
+    fork
+      c1.call("wb_dma_fx_c::t_csr_prio_bits", "", no, r1, ok1);
+      begin #5; c2.call("wb_dma_fx_c::t_csr_prio_bits", "", no, r2, ok2); end
+    join
+    $display("TWO ok=%0d,%0d n=%0d,%0d t=%0t", ok1, ok2, p1.n, p2.n, $time);
+    c2.call("wb_dma_fx_c::nope", "", no, r2, ok2);
+    c1.call("wb_dma_fx_c::bind_dma", "", no, r1, ok1);
+    $display("ERR ok=%0d,%0d errors=%0d,%0d", ok1, ok2, c1.n_errors, c2.n_errors);
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_verilator_two_dpi_engines(tmp_path, image):
+    _build_dpi(tmp_path, TWO_DPI_TB)
+    out = _sim_dpi(tmp_path, f"+pssvm.img={image}")
+    assert "LOADED 1 1" in out, out
+    # each engine does its test's two accesses on its own platform, the
+    # second started 5 ns after the first: they overlap in time
+    assert "TWO ok=1,1 n=2,2 t=30" in out, out
+    assert len(re.findall(r"IMPORT check_capture", out)) == 2, out
+    assert "ERR ok=1,0 errors=0,1" in out, out
+
+
+# A2c: the catalog and API fingerprints through the C variant's DPI, the
+# same strings as pyvm's (test_c_engine_catalog checks them over ctypes)
+CAT_DPI_TB = DPI_TB[:DPI_TB.index("  initial begin")] + """  initial begin
+    zsp_rt_bc e;
+    string im, a0;
+    void'($value$plusargs("pssvm.img=%s", im));
+    e = zsp_rt_bc::load(im, "");
+    for (int i = 0; i < 64 && e.root_candidate(i) != ""; i++)
+      $display("Q root_candidate %0d %s", i, e.root_candidate(i));
+    for (int i = 0; i < 64 && e.action_name(i) != ""; i++)
+      $display("Q action_name %0d %s", i, e.action_name(i));
+    a0 = e.action_name(0);
+    for (int i = 0; i < 64 && e.action_field(a0, i) != ""; i++)
+      $display("Q action_field %0d %s", i, e.action_field(a0, i));
+    $display("Q action_field_unknown '%s'", e.action_field("nope", 0));
+    for (int i = 0; i < 64 && e.instance_type(i) != ""; i++)
+      $display("Q instance %0d '%s' %s", i, e.instance_path(i), e.instance_type(i));
+    $display("Q api_hash %s", e.api_hash());
+    $display("Q import_hash %s", e.import_hash());
+    $display("Q import_sigs %s", e.import_sigs());
+    $display("Q entry_hash %s", e.entry_hash("wb_dma_fx_c::bind_dma"));
+    $display("Q entry_hash_nope '%s'", e.entry_hash("nope"));
+    $display("Q api_id %0d %0d", e.api_id("*"), e.api_id("nope"));
+    $display("Q api_check '%s'", e.api_check("nope::f(a)"));
+    $finish;
+  end
+endmodule
+"""
+
+
+def _cat_lines(py):
+    """CAT_DPI_TB's lines, from pyvm."""
+    out = []
+
+    def upto(f):
+        r = []
+        for i in range(64):
+            v = f(i)
+            if not v:
+                break
+            r.append(v)
+        return r
+    out += [f"Q root_candidate {i} {v}" for i, v in enumerate(upto(py.root_candidate))]
+    names = upto(py.action_name)
+    out += [f"Q action_name {i} {v}" for i, v in enumerate(names)]
+    a0 = names[0] if names else ""
+    out += [f"Q action_field {i} {v}"
+            for i, v in enumerate(upto(lambda i: py.action_field(a0, i)))]
+    out.append(f"Q action_field_unknown '{py.action_field('nope', 0)}'")
+    out += [f"Q instance {i} '{py.instance_path(i)}' {t}"
+            for i, t in enumerate(upto(py.instance_type))]
+    out += [f"Q api_hash {py.api_hash()}", f"Q import_hash {py.import_hash()}",
+            f"Q import_sigs {py.import_sigs()}",
+            f"Q entry_hash {py.entry_hash('wb_dma_fx_c::bind_dma')}",
+            f"Q entry_hash_nope '{py.entry_hash('nope')}'",
+            f"Q api_id {py.api_id('*')} {py.api_id('nope')}",
+            f"Q api_check '{py.api_check('nope::f(a)')}'"]
+    return out
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_verilator_catalog_dpi_native(tmp_path, image):
+    _build_dpi(tmp_path, CAT_DPI_TB)
+    out = _sim_dpi(tmp_path, f"+pssvm.img={image}")
+    got = [ln for ln in out.splitlines() if ln.startswith("Q ")]
+    py = shim.Engine()
+    assert py.load(str(image), "platform=fake") == 0
+    want = _cat_lines(py)
+    # the WB fixture exports no actions; the small image's are in
+    # test_c_engine_catalog
+    assert "Q root_candidate 0 wb_dma_fx_c" in want
+    assert sum(ln.startswith("Q instance ") for ln in want) > 3, want
+    assert want[-7].startswith("Q api_hash ") and len(want[-7]) > 20, want
+    assert got == want
+
+
 # RUNNER_TB on the C engine: the image's test list and check ledger are read
 # from its plain-text META document (build_cmd.NATIVE)
 RUNNER_DPI_TB = RUNNER_TB
@@ -983,3 +1105,276 @@ def test_run_all_is_one_step_of_the_run_loop(tmp_path):
     assert st == 0 and reqs == () and res == eng.result(h1)
     eng.call_end(h1)
     assert eng.run_all(h2, -1)[0] == 1
+
+
+# A3b: object handles through the C variant's DPI. One op list, run as SV on
+# the C engine and on pyvm (the shim): the same handles, values, statuses and
+# refusal messages; the action objects' seeds follow the shim's _obj_seed.
+HANDLE_PSS = """\
+import function bit[32] rd(bit[32] a);
+component sub_c {
+    action go { rand bit[8] v; constraint v < 100; }
+    function bit[8] twice(bit[8] x) { return x + x; }
+}
+component pss_top {
+    sub_c s1, s2;
+    action xfer {
+        rand bit[16] sz;
+        rand bit[4] ch;
+        constraint sz > 10;
+    }
+    action hold {
+        rand bit[8] v;
+        exec body { v = rd(1); }
+    }
+}
+"""
+
+# (op, result var, operands...); "field!" expects a refusal; "pin" (A4b): obj, path, value
+HANDLE_OPS = [
+    ("new", "x", "nope", None), ("new", "r", "pss_top", None),
+    ("new", "x", "pss_top", None),
+    ("sub", "s1", "r", "s1"), ("sub", "s2", "r", "s2"), ("sub", "x", "r", "s9"),
+    ("new", "x", "pss_top::nope", "r"),        # refused: still takes a seed
+    ("new", "a", "pss_top::xfer", "r"),
+    ("pin", "a", "nope", "1"), ("pin", "a", "ch", "zz"), ("pin", "a", "sz", "64"),
+    ("field!", "a", "sz"), ("call", "c", "a", "", ()),
+    ("release", "a"), ("call", "x", "a", "", ()), ("release", "r"),
+    ("run", "c"), ("field", "a", "sz"), ("field", "a", "ch"),
+    ("field!", "a", "nope"), ("end", "c"), ("field", "a", "sz"),
+    ("release", "a"), ("field!", "a", "sz"), ("pin", "a", "sz", "5"), ("field!", "s2", "sz"),
+    ("new", "g", "sub_c::go", "s2"), ("call", "c", "g", "", ()), ("run", "c"),
+    ("field", "g", "v"), ("end", "c"),
+    ("new", "g2", "sub_c::go", "s1"), ("call", "c", "g2", "", ()), ("run", "c"),
+    ("field", "g2", "v"), ("end", "c"),
+    ("call", "x", "s2", "twice", (1, 2)), ("call", "c", "s2", "twice", (21,)),
+    ("run", "c"), ("result", "c"), ("end", "c"),
+    ("release", "s2"), ("sub", "x", "s2", "x"), ("release", "r"),
+    ("field!", "g", "v"), ("new", "r", "pss_top", None),
+    # A5c: a second traversal waits its TURN; one started inside the active
+    # one's request ends in ERROR (self-wait); progress moves (prog: moved
+    # since the last prog/prog0)
+    ("new", "h", "pss_top::hold", "r"), ("new", "h2", "pss_top::hold", "r"),
+    ("new", "h3", "pss_top::hold", "r"), ("prog0", "p"),
+    ("call", "c", "h", "", ()), ("run", "c"), ("prog", "p"), ("take", "q", "c"),
+    ("call", "d", "h2", "", ()), ("run", "d"), ("on", "d"), ("prog", "p"),
+    ("call", "f", "h3", "", ()), ("inside", "f", "c", "q"), ("run", "f"),
+    ("err", "f"), ("end", "f"), ("complete", "c", "q", 7), ("run", "c"),
+    ("prog", "p"), ("run", "d"), ("end", "d"), ("end", "c"),
+    # link check: SV's links ("api:ctx;...") against the reachable imports;
+    # error(0) names the APIs and imports left without a handler
+    ("links", "lk", ""), ("links", "lk", "-1:-2"), ("links", "lk", "-1:-2;-1:0"),
+    ("links", "lk", "-1:-1"),
+    # A8b: step runs every call that can (budget 0: no limit), pending's
+    # flags and the earliest timer follow; the requests wait for take
+    ("new", "h4", "pss_top::hold", "r"), ("new", "h5", "pss_top::hold", "r"),
+    ("pend", "pf"), ("nt", "t"),
+    ("call", "c", "h4", "", ()), ("call", "d", "h5", "", ()),
+    ("pend", "pf"), ("nt", "t"), ("step", "n", 1), ("pend", "pf"),
+    ("step", "n", 0), ("pend", "pf"), ("step", "n", 0), ("take", "q", "c"),
+    ("complete", "c", "q", 7), ("pend", "pf"), ("step", "n", 0), ("pend", "pf"),
+    ("result", "c"), ("end", "c"), ("step", "n", 0), ("pend", "pf"), ("nt", "t"),
+    ("end", "d"), ("pend", "pf"),
+    ("sub", "s3", "r", "s1"), ("call", "e1", "s3", "twice", (3,)),
+    ("call", "e2", "s3", "twice", (4,)), ("pend", "pf"), ("step", "n", 1),
+    ("pend", "pf"), ("step", "n", 0), ("pend", "pf"), ("result", "e1"),
+    ("result", "e2"), ("end", "e1"), ("end", "e2"),
+]
+
+
+def _handle_tb():
+    vs = sorted({o[1] for o in HANDLE_OPS} | {"c"})
+    body = []
+    for i, o in enumerate(HANDLE_OPS):
+        k, v = o[0], o[1]
+        ok = f'$display("Q %0d {k} %0d", {i}, {{}});'
+        bad = f'$display("M %0d %s", {i}, e.error(0));'
+        if k == "new":
+            p = o[3] or "0"
+            body.append(f'{v} = e.new_obj("{o[2]}", {p}); {ok.format(v)} '
+                        f'if ({v} == 0) {bad}')
+        elif k == "sub":
+            body.append(f'{v} = e.sub({o[2]}, "{o[3]}"); {ok.format(v)} if ({v} == 0) {bad}')
+        elif k == "release":
+            body.append(f'rc = e.release_obj({v}); {ok.format("rc")} if (rc != 0) {bad}')
+        elif k == "pin":
+            body.append(f'rc = e.pin({v}, "{o[2]}", "{o[3]}"); {ok.format("rc")} if (rc != 0) {bad}')
+        elif k.startswith("field"):
+            body.append(f'fv = e.field({v}, "{o[2]}"); '
+                        + (bad if k == "field!" else ok.format("fv")))
+        elif k == "call":
+            a = ", ".join(str(x) for x in o[4])
+            body.append(f"args = '{{{a}}}; " if a else "args = {}; ")
+            body[-1] += (f'{v} = e.call_obj({o[2]}, "{o[3]}", args); '
+                         f'{ok.format(f"{v} != 0")} if ({v} == 0) {bad}')
+        elif k == "run":
+            body.append(ok.format(f"int'(e.run({v}))"))
+        elif k == "result":
+            body.append(ok.format(f"e.result({v})"))
+        elif k == "end":
+            body.append(f"e.call_end({v});")
+        elif k == "prog0":
+            body.append(f'pp = e.progress(); {ok.format("pp >= 0")}')
+        elif k == "prog":
+            body.append(f'pv = e.progress(); {ok.format("pv != pp")} pp = pv;')
+        elif k == "take":
+            body.append(f'{v} = e.take({o[2]}); {ok.format(f"{v} >= 0")}')
+        elif k == "on":
+            body.append(f'e.request({v}, -1, rq); {ok.format("int'(rq.on)")}')
+        elif k == "inside":
+            body.append(f'rc = e.call_inside({v}, {o[2]}, {o[3]}); {ok.format("rc")}')
+        elif k == "err":
+            body.append(f'$display("M %0d %s", {i}, e.error({v}));')
+        elif k == "complete":
+            body.append(f'rc = e.complete({v}, {o[2]}, {o[3]}); {ok.format("rc")}')
+        elif k == "links":
+            body.append(f'{v} = e.missing_links("{o[2]}"); {ok.format(v)} if ({v} != 0) {bad}')
+        elif k == "step":
+            body.append(f'{v} = e.step({o[2]}); {ok.format(v)} if ({v} < 0) {bad}')
+        elif k == "pend":
+            body.append(f'{v} = e.pending(); {ok.format(v)}')
+        elif k == "nt":
+            body.append(f'tv = e.next_time(); {ok.format("tv")}')
+    return DPI_TB[:DPI_TB.index("  initial begin")] + f"""  initial begin
+    zsp_rt_bc e;
+    string im, opts;
+    int {", ".join(vs)}, rc;
+    longint unsigned fv;
+    longint pp, pv, tv;
+    zsp_rt_bc_req rq = new;
+    longint unsigned args[$];
+    void'($value$plusargs("pssvm.img=%s", im));
+    void'($value$plusargs("opts=%s", opts));
+    e = zsp_rt_bc::load(im, opts);
+""" + "".join(f"    {b}\n" for b in body) + """    $finish;
+  end
+endmodule
+"""
+
+
+def _handle_lines(py):
+    """_handle_tb's lines, from pyvm."""
+    def msg():
+        m = py.error(0)
+        py.errors.pop(0, None)
+        return m
+    env, out = {"x": 0}, []
+    for i, o in enumerate(HANDLE_OPS):
+        k, v = o[0], o[1]
+        ok = lambda r: out.append(f"Q {i} {k} {r}")  # noqa: E731
+        if k == "new":
+            env[v] = py.new_obj(o[2], env[o[3]] if o[3] else 0)
+            ok(env[v])
+            if not env[v]:
+                out.append(f"M {i} {msg()}")
+        elif k == "sub":
+            env[v] = py.sub(env[o[2]], o[3])
+            ok(env[v])
+            if not env[v]:
+                out.append(f"M {i} {msg()}")
+        elif k == "release":
+            rc = py.release_obj(env[v])
+            ok(rc)
+            if rc:
+                out.append(f"M {i} {msg()}")
+        elif k == "pin":
+            rc = py.pin(env[v], o[2], o[3])
+            ok(rc)
+            if rc:
+                out.append(f"M {i} {msg()}")
+        elif k.startswith("field"):
+            fv = py.field(env[v], o[2])
+            if k == "field!":
+                out.append(f"M {i} {msg()}")
+            else:
+                ok(fv & (2**64 - 1))
+        elif k == "call":
+            for a in o[4]:
+                py.push_arg(a)
+            env[v] = py.call_obj(env[o[2]], o[3])
+            ok(int(env[v] != 0))
+            if not env[v]:
+                out.append(f"M {i} {msg()}")
+        elif k == "run":
+            ok(int(py.run(env[v])))
+        elif k == "result":
+            ok(py.result(env[v]) & (2**64 - 1))
+        elif k == "end":
+            py.call_end(env[v])
+        elif k == "prog0":
+            env["pp"] = py.progress()
+            ok(int(env["pp"] >= 0))
+        elif k == "prog":
+            pv = py.progress()
+            ok(int(pv != env["pp"]))
+            env["pp"] = pv
+        elif k == "take":
+            env[v] = py.take(env[o[2]])
+            ok(int(env[v] >= 0))
+        elif k == "on":
+            ok(py.req_int(env[v], -1, "on"))
+        elif k == "inside":
+            ok(py.call_inside(env[v], env[o[2]], env[o[3]]))
+        elif k == "err":
+            out.append(f"M {i} {py.error(env[v])}")
+        elif k == "complete":
+            ok(py.complete(env[v], env[o[2]], o[3]))
+        elif k == "links":
+            env[v] = py.missing_links(o[2])
+            ok(env[v])
+            if env[v]:
+                out.append(f"M {i} {msg()}")
+        elif k == "step":
+            env[v] = py.step(o[2])
+            ok(env[v])
+            if env[v] < 0:
+                out.append(f"M {i} {msg()}")
+        elif k == "pend":
+            ok(py.pending())
+        elif k == "nt":
+            ok(py.next_time())
+    return out
+
+
+def _norm(lines):
+    """A refusal's message alone (both faces give the JSON error)."""
+    r = []
+    for ln in lines:
+        if ln.startswith("M "):
+            i, _, m = ln[2:].partition(" ")
+            try:
+                m = json.loads(m).get("message", m)
+            except ValueError:
+                pass
+            # pyvm numbers requests from 0, C from 1
+            ln = f"M {i} {re.sub(r'request [0-9]+ ', 'request RID ', m)}"
+        r.append(ln)
+    return r
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+@pytest.mark.parametrize("opts", ["seed=5", "seed=5,traverse_seed=root"])
+def test_verilator_handles_dpi_native(tmp_path, opts):
+    (tmp_path / "h.pss").write_text(HANDLE_PSS)
+    img = tmp_path / "h.zbc"
+    r = subprocess.run(
+        [sys.executable, "-m", "pssc", "build", "h.pss", "--api", "--root", "pss_top",
+         "--root", "sub_c", "--export-action", "pss_top::xfer",
+         "--export-action", "sub_c::go", "--export-action", "pss_top::hold",
+         "--image", str(img)],
+        cwd=tmp_path, capture_output=True, text=True, env=_env())
+    assert r.returncode == 0, r.stdout + r.stderr
+    _build_dpi(tmp_path, _handle_tb())
+    got = _norm(ln for ln in _sim_dpi(tmp_path, f"+pssvm.img={img}",
+                                       f"+opts={opts}").splitlines()
+                if ln[:2] in ("Q ", "M "))
+    py = shim.Engine()
+    assert py.load(str(img), opts) == 0
+    want = _norm(_handle_lines(py))
+    assert any("was released" in w for w in want), want
+    assert any(w.endswith(" result 42") for w in want), want
+    assert sum(w.endswith(" pin -1") for w in want) == 3, want
+    assert any(" on 3" in w for w in want) and any("self-wait" in w for w in want), want
+    assert sum(w.endswith(": rd") for w in want) == 2, want
+    assert got == want
+

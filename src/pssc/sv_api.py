@@ -38,6 +38,11 @@ from .image_api import RootApi, root_rows
 from .targets.enum_names import prefixed_item
 from .targets.sv.lower_progseq import mangle
 
+#: host imports the testbench still implements: the memory back door
+#: (``pssvm_dpi_shim.BENCH_IMPORTS``)
+BENCH_IMPORTS = ("pssunit_pkg::mem_peek", "pssunit_pkg::mem_poke")
+
+
 class SvApiError(ValueError):
     """An image this generator cannot give a typed API for."""
 
@@ -91,6 +96,14 @@ class _Root(RootApi):
     def __init__(self, row: dict, model, enums: Dict[str, dict]):
         super().__init__(row, model, mangle)
         self.name = mangle(_short(self.qname))
+        # the bench back door (pssunit_pkg mem_poke/mem_peek) is a host
+        # import RootApi leaves out; the testbench implements it here
+        bench = [(n, s) for n, s in (model.imports or {}).items()
+                 if s.get("qname") in BENCH_IMPORTS]
+        if bench:
+            self.import_api = sorted(
+                self.import_api + bench,
+                key=lambda x: x[1].get("qname") or x[0])
         for n, s in self.import_api:
             if "params" not in s:
                 raise SvApiError(f"import {n}: the image does not carry its "

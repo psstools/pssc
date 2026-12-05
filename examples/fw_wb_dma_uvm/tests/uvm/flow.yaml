@@ -295,7 +295,7 @@ fragment:
   # pssc-debug: the same regression on pssc's C engine, no Python in the
   # simulator.
   #
-  #   dfm run uvm.tests-native            # 14 cases on the `native` images
+  #   dfm run uvm.tests-native            # 38 cases on the `native` images
   #
   # The images are the `native` build (sim-img.<view>.native: the model
   # package over the C engine's `zsp_rt_bc_pkg.sv`, the engine library
@@ -311,9 +311,22 @@ fragment:
         - { name: arb,     testname: wb_dma_arb_test,     plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
         - { name: arb_eq,  testname: wb_dma_arb_eq_test,  plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
         - { name: err,     testname: wb_dma_err_test,     plusargs: [wb_dma.cmp_by_channel=1] }
+        # pssc-debug (c-engine A11): the cells that create a root through the
+        # typed SV API (`wb_dma_c_rt::create`), as in uvm-universal-vm.
+        # par_xfer_infer stays pyvm only (the C engine infers nothing).
+        - { name: par_xfer, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: par_xfer_fz1, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, "wb_dma.fuzz=1:0:40"] }
+        - { name: par_xfer_fz2, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, "wb_dma.fuzz=2:0:40"] }
+        - { name: par_xfer_fz3, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, "wb_dma.fuzz=3:0:40"] }
+        - { name: par_xfer_err, testname: wb_dma_par_xfer_err_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0] }
+        - { name: par_xfer_claim, testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=claimed] }
+        - { name: desc_claim,     testname: wb_dma_par_xfer_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=desc] }
+        - { name: par_xfer_corrupt, testname: wb_dma_par_xfer_corrupt_test, plusargs: [wb_dma.cmp_by_channel=1, wb_dma.cmp_order=0, wb_dma.par_xfer=claimed] }
     body:
     - name: "${{ this.image }}-${{ this.case.name }}-native"
       uses: hdlsim.vlt.SimUVMCase
+      shell: pytask
+      run: pssvm_case.SimUVMCaseNative
       needs:
       - "sim-img.${{ this.image }}.native"
       - flags-run-native

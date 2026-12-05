@@ -466,7 +466,7 @@ def _check_sv_api(tmp_path):
 def _check_hooks(tmp_path, dpi):
     """``+pssvm.tb.entry`` of an action in a tree with ``exec run_start`` /
     ``run_end`` (F2.5): the bench ends the run with entry ``$run_end``, so
-    each runs once, in the action's tree. The C engine refuses the image."""
+    each runs once, in the action's tree, on either engine (C since A9c2)."""
     from pssc import driver
     from pssc.testing import bc_session
     (tmp_path / "h.pss").write_text(HOOKS_PSS)
@@ -481,9 +481,6 @@ def _check_hooks(tmp_path, dpi):
         [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=pss_top::A"],
         cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
-    if dpi:
-        assert "PSSVM-ENTRY: PASS" not in out and "run_start" not in out, out
-        return
     assert r.returncode == 0, out + r.stderr
     assert "PSSVM-ENTRY: PASS pss_top::A" in out, out
     got = re.findall(r"run_start|act A|run_end n=\d+", out)
@@ -750,7 +747,7 @@ module bench_tb;
     pssvm_tb_out     out;
     sb_plat          plat;
     zsp_rt_bc_ctxt       ctxt;
-    string           img, dir, f;
+    string           img, dir, f, opts;
     longint unsigned none[$];
     longint unsigned ret;
     int              bench;
@@ -759,7 +756,8 @@ module bench_tb;
     plat = new(out);
     void'($value$plusargs("pssvm.img=%s", img));
     void'($value$plusargs("pssvm.trace=%s", dir));
-    eng = pssvm_pkg::pssvm::load(img).runtime();
+    void'($value$plusargs("pssvm.tb.opts=%s", opts));   // C: trace=<file>
+    eng = pssvm_pkg::pssvm::load(img, opts).runtime();
     ctxt = new(eng, plat);
     bench = eng.bench_failed();
     f = eng.trace(dir, "top_a");
@@ -775,40 +773,63 @@ endmodule
 """
 
 
-@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
-                    reason="verilator or pyhdl-if not found")
-def test_sim_bench_fail_names_the_action(tmp_path):
-    """A bench failure (``pssvm_bench_fail``) during an action fails the
-    test, and the trace's ``bench`` event names the action that was
-    running, ``top_a#0.l2#0`` (F2.7c)."""
+def _bench_fail(tmp_path, pss, tb, mdir, dpi):
+    """Run bench ``tb`` over ``pss``, traced, on the C engine (``dpi``: the
+    binary trace of the load option ``trace=``) or pyvm (``+pssvm.trace``,
+    NDJSON per test); returns its output and the trace's ``bench`` details."""
     import json
     from pssc import driver
     from pssc.testing import bc_session
-    (tmp_path / "b.pss").write_text(BENCH_PSS)
+    from zuspec.be.bc.trace import binary
+    (tmp_path / "b.pss").write_text(pss)
     model = bc_session.lower(driver.translate([str(tmp_path / "b.pss")]), "pss_top",
                              debug=True)
     img = tmp_path / "b.zbc"
     img.write_bytes(model.to_bytes())
     top = tmp_path / "bench_tb.sv"
-    top.write_text(BENCH_TB)
-    _build_hif(tmp_path, tb=[str(top)], top="bench_tb", mdir="obj_bench")
+    top.write_text(tb)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="bench_tb", mdir=mdir)
     d = tmp_path / "tr"
     d.mkdir()
-    r = subprocess.run(
-        [str(tmp_path / "obj_bench" / "simv"), f"+pssvm.img={img}", f"+pssvm.trace={d}"],
-        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")          # no Python in the simulation
+    tr = "+pssvm.tb.opts=trace=" + str(d / "c.trace") if dpi else f"+pssvm.trace={d}"
+    r = subprocess.run([str(tmp_path / mdir / "simv"), f"+pssvm.img={img}", tr],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
-    m = re.search(r"PSSVM-TEST: FAIL top_a bench=1 probes=2 trace=(\S+)", out)
+    m = re.search(r"PSSVM-TEST: FAIL top_a bench=1 probes=2 trace=(\S*)", out)
     assert m, out + r.stderr
-    evs = [json.loads(ln) for ln in Path(m.group(1)).read_text().splitlines() if ln]
-    bench = [e for e in evs if e.get("kind") == "bench"]
-    assert len(bench) == 1, evs
-    b = bench[0]["detail"]
+    if dpi:
+        _, _, evs = binary.read((d / "c.trace").read_bytes())
+    else:
+        evs = [json.loads(ln) for ln in Path(m.group(1)).read_text().splitlines() if ln]
+    return out, [e["detail"] for e in evs if e.get("kind") == "bench"]
+
+
+def _names_the_action(tmp_path, dpi):
+    """A bench failure (``pssvm_bench_fail``) during an action fails the
+    test, and the trace's ``bench`` event names the action that was
+    running, ``top_a#0.l2#0`` (F2.7c)."""
+    _, bench = _bench_fail(tmp_path, BENCH_PSS, BENCH_TB, "obj_bench", dpi)
+    assert len(bench) == 1, bench
+    b = bench[0]
     assert b["stim"] == "top_a#0.l2#0", b
     assert [f["stim"] for f in b["in_flight"]] == ["top_a#0", "top_a#0.l2#0"], b
     assert b["id"] == "sb" and b["msg"] == "data mismatch", b
     assert b["keys"] == {"addr": "0x100"} and b["verdict"] == "fail", b
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_bench_fail_names_the_action(tmp_path):
+    _names_the_action(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_bench_fail_names_the_action_dpi_native(tmp_path):
+    _names_the_action(tmp_path, dpi=True)
 
 
 # F2.8: two actions overlap (parallel); the scoreboard reports on the first
@@ -826,39 +847,28 @@ PAR_TB = BENCH_TB.replace("""      if (++n == 2) begin
       end""")
 
 
-@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
-                    reason="verilator or pyhdl-if not found")
-def test_sim_bench_fail_names_the_tagged_action(tmp_path):
+def _names_the_tagged_action(tmp_path, dpi):
     """With two actions in flight, a bench failure whose message carries a
     ``pss#<id>`` token is blamed on that action, not the newest (F2.8)."""
-    import json
-    from pssc import driver
-    from pssc.testing import bc_session
-    (tmp_path / "b.pss").write_text(PAR_PSS)
-    model = bc_session.lower(driver.translate([str(tmp_path / "b.pss")]), "pss_top",
-                             debug=True)
-    img = tmp_path / "b.zbc"
-    img.write_bytes(model.to_bytes())
-    top = tmp_path / "bench_tb.sv"
-    top.write_text(PAR_TB)
-    _build_hif(tmp_path, tb=[str(top)], top="bench_tb", mdir="obj_par")
-    d = tmp_path / "tr"
-    d.mkdir()
-    r = subprocess.run(
-        [str(tmp_path / "obj_par" / "simv"), f"+pssvm.img={img}", f"+pssvm.trace={d}"],
-        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
-    out = r.stdout
-    assert r.returncode == 0, out + r.stderr
+    out, bench = _bench_fail(tmp_path, PAR_PSS, PAR_TB, "obj_par", dpi)
     assert "PSSVM-ERROR" not in out, out
-    m = re.search(r"PSSVM-TEST: FAIL top_a bench=1 probes=2 trace=(\S+)", out)
-    assert m, out + r.stderr
-    evs = [json.loads(ln) for ln in Path(m.group(1)).read_text().splitlines() if ln]
-    b = [e for e in evs if e.get("kind") == "bench"][0]["detail"]
+    b = bench[0]
     flight = [f["stim"] for f in b["in_flight"]]
     assert b["msg"] == f"data mismatch pss#{b['stim']}", b
     assert b["stim"] in flight and b["stim"] != flight[-1], b
     assert [s["evidence"] for s in b["suspects"]][0] == ["tag", "temporal"], b
     print(b["stim"], flight)
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_bench_fail_names_the_tagged_action(tmp_path):
+    _names_the_tagged_action(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_bench_fail_names_the_tagged_action_dpi_native(tmp_path):
+    _names_the_tagged_action(tmp_path, dpi=True)
 
 
 # F5.4d: two executors' accesses overlap (parallel actions), and the
@@ -1078,19 +1088,16 @@ endmodule
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
 def test_sim_executor_multitasks_imports_unordered_pyvm(tmp_path):
-    from pssc import driver
-    from pssc.testing import bc_session
-    (tmp_path / "mt.pss").write_text(MT_PSS)
-    model = bc_session.lower(driver.translate([str(tmp_path / "mt.pss")]), "pss_top",
-                             debug=True)
-    img = tmp_path / "mt.zbc"
-    img.write_bytes(model.to_bytes())
-    top = tmp_path / "mt_tb.sv"
-    top.write_text(MT_TB)
-    _build_hif(tmp_path, tb=[str(top)], top="mt_tb", mdir="obj_mt")
-    r = subprocess.run([str(tmp_path / "obj_mt" / "simv"), f"+pssvm.img={img}"],
-                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
-                       env=_env())
+    _multitask(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_executor_multitasks_imports_unordered_dpi_native(tmp_path):
+    _multitask(tmp_path, dpi=True)
+
+
+def _multitask(tmp_path, dpi):
+    r = _own_tb(tmp_path, "mt", MT_PSS, MT_TB, "mt_tb", dpi, functions=None)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
     assert "MT-TIMEOUT" not in out and "PSSVM-TEST: PASS T" in out, out
@@ -1278,6 +1285,15 @@ endmodule
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
 def test_sim_progress_wakes_a_waiting_call_pyvm(tmp_path):
+    _prog(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_progress_wakes_a_waiting_call_dpi_native(tmp_path):
+    _prog(tmp_path, dpi=True)
+
+
+def _prog(tmp_path, dpi):
     from pssc import driver
     from pssc.testing import bc_session
     (tmp_path / "p.pss").write_text(PROG_PSS)
@@ -1287,10 +1303,14 @@ def test_sim_progress_wakes_a_waiting_call_pyvm(tmp_path):
     img.write_bytes(model.to_bytes())
     top = tmp_path / "prog_tb.sv"
     top.write_text(PROG_TB)
-    _build_hif(tmp_path, tb=[str(top)], top="prog_tb", mdir="obj_prog")
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="prog_tb",
+                                        mdir="obj_prog")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
     r = subprocess.run([str(tmp_path / "obj_prog" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120,
-                       env=_env())
+                       env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
     assert "got=5" in out, out
@@ -1359,22 +1379,42 @@ endmodule
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
 def test_sim_handler_call_keeps_its_own_status_pyvm(tmp_path):
+    _status(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_handler_call_keeps_its_own_status_dpi_native(tmp_path):
+    _status(tmp_path, dpi=True)
+
+
+def _own_tb(tmp_path, name, pss, tb, top, dpi, functions=("*",)):
+    """Run bench `tb` (module `top`) over `pss`'s image (`functions`
+    exported; None: none), on the C engine (`dpi`) or pyvm; returns the run."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / f"{name}.pss").write_text(pss)
+    kw = {} if functions is None else {"functions": list(functions)}
+    model = bc_session.lower(driver.translate([str(tmp_path / f"{name}.pss")]),
+                             "pss_top", debug=True, **kw)
+    img = tmp_path / f"{name}.zbc"
+    img.write_bytes(model.to_bytes())
+    (tmp_path / f"{top}.sv").write_text(tb)
+    mdir = f"obj_{name}"
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(tmp_path / f"{top}.sv")],
+                                        top=top, mdir=mdir)
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")          # no Python in the simulation
+    return subprocess.run([str(tmp_path / mdir / "simv"), f"+pssvm.img={img}"],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                          env=env)
+
+
+def _status(tmp_path, dpi):
     """A failed function call from another process (an interrupt handler)
     does not make the traversal it runs beside look failed, and the other
     way round: status() is of the calling process's last call (bug 11)."""
-    from pssc import driver
-    from pssc.testing import bc_session
-    (tmp_path / "s.pss").write_text(STATUS_PSS)
-    model = bc_session.lower(driver.translate([str(tmp_path / "s.pss")]), "pss_top",
-                             functions=["*"], debug=True)
-    img = tmp_path / "s.zbc"
-    img.write_bytes(model.to_bytes())
-    top = tmp_path / "status_tb.sv"
-    top.write_text(STATUS_TB)
-    _build_hif(tmp_path, tb=[str(top)], top="status_tb", mdir="obj_status")
-    r = subprocess.run([str(tmp_path / "obj_status" / "simv"), f"+pssvm.img={img}"],
-                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
-                       env=_env())
+    r = _own_tb(tmp_path, "s", STATUS_PSS, STATUS_TB, "status_tb", dpi)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
     assert "ST-BAD status=0 @10" in out, out
@@ -1470,19 +1510,16 @@ endmodule
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
 def test_sim_handles_links_and_step_pyvm(tmp_path):
-    from pssc import driver
-    from pssc.testing import bc_session
-    (tmp_path / "o.pss").write_text(OBJ_PSS)
-    model = bc_session.lower(driver.translate([str(tmp_path / "o.pss")]), "pss_top",
-                             functions=["*"], debug=True)
-    img = tmp_path / "o.zbc"
-    img.write_bytes(model.to_bytes())
-    top = tmp_path / "obj_tb.sv"
-    top.write_text(OBJ_TB)
-    _build_hif(tmp_path, tb=[str(top)], top="obj_tb", mdir="obj_obj")
-    r = subprocess.run([str(tmp_path / "obj_obj" / "simv"), f"+pssvm.img={img}"],
-                       cwd=tmp_path, capture_output=True, text=True, timeout=120,
-                       env=_env())
+    _objs(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_handles_links_and_step_dpi_native(tmp_path):
+    _objs(tmp_path, dpi=True)
+
+
+def _objs(tmp_path, dpi):
+    r = _own_tb(tmp_path, "o", OBJ_PSS, OBJ_TB, "obj_tb", dpi)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
     # nothing linked: both APIs named, the memory's with its builtin
@@ -1695,11 +1732,11 @@ _SHAPE_CASES = ["flow/buffer_infer_data", "flow/buffer_infer_chain", "flow/strea
                 "flow/atomic_no_infer_inside", "resource/prevents_inference"]
 
 
-def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
-    """Each corpus case runs on pyvm in the bench with the standalone run's
-    messages and trace records (S2): the same lowering as the bc lane, the
-    same seed, time stamps aside. Returns the simulated runs' records, by
-    case."""
+def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2, dpi=False):
+    """Each corpus case runs on pyvm in the bench (on the C engine over
+    DPI-C with *dpi*) with the standalone run's messages and trace records
+    (S2): the same lowering as the bc lane, the same seed, time stamps
+    aside. Returns the simulated runs' records, by case."""
     if not (_CORPUS / cases[0]).exists():
         pytest.skip("pss-corpus not checked out")
     import io
@@ -1711,7 +1748,12 @@ def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
     from zuspec.be.bc.interp import NativeBlobBackend
     from zuspec.be.bc.trace import binary, steps
     from zuspec.be.bc.trace.writer import TraceWriter
-    _build_hif(tmp_path)
+    env = _env()
+    if dpi:
+        _build_dpi(tmp_path)
+        env.pop("PYTHONPATH")
+    else:
+        _build_hif(tmp_path)
     runs = {}
     for case in cases:
         name = case.replace("/", "_")
@@ -1721,11 +1763,13 @@ def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
         img = tmp_path / f"{name}.zbc"
         img.write_bytes(model.to_bytes())
         d = tmp_path / f"tr_{name}"
+        # the C engine traces through its load option, into one binary file
+        tr = ([f"+pssvm.tb.opts=trace={d}.trace"] if dpi
+              else ["+pssvm.platform=none", f"+pssvm.trace={d}"])
         r = subprocess.run(
             [str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}", "+pssvm.tb.entry=.",
-             "+pssvm.platform=none", "+pssvm.seed=1", f"+pssvm.trace={d}",
-             *bench_plusargs(model)],
-            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_env())
+             "+pssvm.seed=1", *tr, *bench_plusargs(model)],
+            cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
         out = r.stdout
         assert r.returncode == 0 and "PSSVM-ENTRY: PASS" in out, (case, out + r.stderr)
         lines, buf = [], io.StringIO()
@@ -1739,11 +1783,14 @@ def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2):
         got = [ln[ln.index("@@PSS-TRACE"):] for ln in out.splitlines()
                if "@@PSS-TRACE" in ln]
         assert got == want, (case, out)
-        sim = binary.load(str(d / "entry.ndjson"))[2]
+        sim = (binary.read((tmp_path / f"tr_{name}.trace").read_bytes()) if dpi
+               else binary.load(str(d / "entry.ndjson")))[2]
         alone = binary.read(binary.from_ndjson(buf.getvalue()))[2]
         assert steps.diff(steps.steps(sim), steps.steps(alone)) is None, case
+        # the C engine's records are not pyvm's yet: no start record for the
+        # root action, no file/line, more solve detail (A10d)
         plain = [_plain_records(rs) for rs in (sim, alone)]
-        assert plain[0] == plain[1], (case, plain)
+        assert dpi or plain[0] == plain[1], (case, plain)
         runs[case] = sim
     return runs
 
@@ -1793,7 +1840,10 @@ def test_sim_inferred_actions_match_standalone_pyvm(tmp_path, monkeypatch, cases
     each inferred action as such: its ``action`` start record says which
     action it was inferred for, one that starts in the same run (M9b1a,
     F9.5)."""
-    runs = _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=0)
+    _check_inferred(_corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=0))
+
+
+def _check_inferred(runs):
     for case, recs in runs.items():
         starts = [r["detail"] for r in recs
                   if r.get("kind") == "action" and r["detail"].get("phase") == "start"]
@@ -1801,3 +1851,39 @@ def test_sim_inferred_actions_match_standalone_pyvm(tmp_path, monkeypatch, cases
         assert inf, (case, starts)
         stims = {d["stim"] for d in starts}
         assert all(d["inferred_for"] in stims for d in inf), (case, starts)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+@pytest.mark.xfail(strict=True, reason="heap ops (list/map/set) are refused by the C engine "
+                   "at load until M14")
+def test_sim_heap_collections_match_standalone_dpi_native(tmp_path, monkeypatch):
+    """The heap corpus runs on the C engine in the bench as it runs alone
+    on pyvm (A10d)."""
+    _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, _HEAP_CASES, dpi=True)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_claims_match_standalone_dpi_native(tmp_path, monkeypatch):
+    """The claim corpus runs on the C engine in the bench as it runs alone
+    on pyvm (A10d)."""
+    cases = [c for c in _CLAIM_CASES if c != "mem/handle_escape"]
+    _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=0, dpi=True)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+@pytest.mark.xfail(strict=True, reason="a claim carried past its action (the run's claim "
+                   "ledger) is refused by the C engine at load until M14")
+def test_sim_escaped_handle_matches_standalone_dpi_native(tmp_path, monkeypatch):
+    _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, ["mem/handle_escape"],
+                                    min_trace=0, dpi=True)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+@pytest.mark.parametrize("cases", [_INFER_CASES, _SHAPE_CASES], ids=["state", "shapes"])
+@pytest.mark.xfail(strict=True, reason="the C engine infers no actions until M14: the "
+                   "solve is unsatisfiable")
+def test_sim_inferred_actions_match_standalone_dpi_native(tmp_path, monkeypatch, cases):
+    """The inference corpus runs on the C engine in the bench as it runs
+    alone on pyvm, inferred actions named as such (A10d)."""
+    _check_inferred(_corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases,
+                                                    min_trace=0, dpi=True))

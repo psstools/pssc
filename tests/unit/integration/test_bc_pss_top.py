@@ -212,20 +212,15 @@ def test_an_executor_handle_of_a_type_with_no_instance_is_refused():
         _lower(src)
 
 
-def test_the_c_engine_refuses_a_call_in_another_instance():
-    """Calibrated: the same model, with the call through the handle made a
-    plain one, runs on the C engine."""
+def test_the_c_engine_runs_a_call_in_another_instance():
+    """A9a: the C engine runs a call through an executor handle (CALL with
+    INSTR_F_AT); the sweep (act_sweep GUARD) checks its messages equal the
+    Python VM's."""
     pytest.importorskip("zuspec.rt.eng.host")
     from pssc.testing import native
-    from zuspec.rt.eng.host import Engine, NativeError, run_sync
+    from zuspec.rt.eng.host import Engine, run_sync
 
-    def run(src):
-        model = _lower(src)
-        eng = Engine(native.engine_lib(True), model.to_bytes())
-        entry = next(n for n, e in model.entries.items() if e.coro == model.entry_coro)
-        run_sync(eng.call("", obj_slots=native._action_obj(model, entry)))
-
-    run(EXEC_SRC.replace("core_c ex = executor();\n        return ex.who(x);",
-                         "return x;"))
-    with pytest.raises(NativeError, match="unsupported operation"):
-        run(EXEC_SRC)
+    model = _lower(EXEC_SRC)
+    eng = Engine(native.engine_lib(True), model.to_bytes())
+    entry = next(n for n, e in model.entries.items() if e.coro == model.entry_coro)
+    run_sync(eng.call("", obj_slots=native._action_obj(model, entry)))

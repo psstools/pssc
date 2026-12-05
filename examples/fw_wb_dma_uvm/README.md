@@ -135,3 +135,21 @@ subsets it as for `tests`); `dfm run tests` stays on the generated model. The
 image comes from task `pss.op-model-vm-img` (`src/pss/pssvm_gen.py`
 `PssvmImage`), and the cells run through `tests/uvm/pssvm_case.py`, the stock
 Verilator UVM case with the environment above.
+
+## Running the model on the C engine
+
+`dfm run uvm.tests-native` runs the same 38 cases as `uvm.tests-vm` on the
+`native` images: the model package over be-bc's C variant of
+`zsp_rt_bc_pkg.sv` (`pssc sv-pssvm-path --rt-bc c`), with pssc's C engine
+linked over DPI-C and no Python in the simulator (no pyhdl-if, no
+`PYHDL_IF_PYTHON`). The plusargs are pyvm's: `+pssvm.impl=vm
++pssvm.img=<image.zbc>` (task `pss.op-model-native-img`); which engine runs
+is chosen by the package compiled, not by a plusarg. `-D images=` subsets it
+as for `tests`.
+
+`./vm_cmp.sh` also runs each test on the native simulator when its image is
+built and checks the C engine makes the same accesses at the same times as
+pyvm. `./reload_native.sh` reloads a fixed model into a running native
+simulator and stops in it under the debugger. After a change to the C engine
+(packages/zuspec-rt-eng), remove `rundir/*native*` and rerun
+`dfm run uvm.tests-native`.

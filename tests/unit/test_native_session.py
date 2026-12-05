@@ -114,7 +114,7 @@ def test_a_binding_of_a_function_never_called_is_refused_on_c(model):
 
 def test_the_solver_is_linked_only_when_the_image_solves(model):
     assert not native.needs_solver(model)
-    assert native.engine_lib(False).endswith("libpssvm.so")
+    assert native.engine_lib(False).endswith("libzbrt.so")
 
 
 def _traced(model, engine, symbol="t_f::t_mock"):
