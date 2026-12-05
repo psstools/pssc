@@ -38,11 +38,12 @@ from . import lower_api_types as api
 from . import lower_import_api as impapi
 from . import lower_progseq as lp
 from . import lower_reg_model as reg
+from . import pkg_imports as pki
 from .naming import (BIND_METHOD, CONSTRUCT_METHOD, CTOR_METHOD,
                      DEFAULT_EXECUTOR, EXECUTOR_ATTR, IMPORTS_ATTR,
                      IMPORTS_PARAM, INIT_METHOD, class_name, def_kw,
                      field_storage, group_base, init_kind_method, is_async,
-                     mangle, module_name)
+                     mangle, module_name, package_name, regs_module)
 
 _DT_STRUCT = "DataTypeStruct"
 _DT_ARRAY = "DataTypeArray"
@@ -191,21 +192,172 @@ class PyOpModelBackend(object):
         """
         if self.layout == "module":
             return [(self.file_name(model), list(self.module_sections(model)))]
-        raise NotImplementedError("py layout 'package' is not implemented yet")
+        files = [("__init__.py", [("banner", self.emit_banner),
+                                  ("exports", self.emit_init_exports)]),
+                 ("py.typed", [("marker", lambda m: "")])]
+        for rel, what, body in self._code_files(model):
+            secs: List[Tuple[str, Any]] = []
+            secs.append(("header", lambda m, what=what, secs=secs:
+                         f'"""{what}"""' if self._code_text(secs, m).strip()
+                         else ""))
+            if not rel.endswith("__init__.py"):     # a re-export imports itself
+                secs.append(("imports", lambda m, rel=rel, secs=secs:
+                             self.emit_file_imports(rel, secs, m)))
+            secs += body
+            files.append((rel, secs))
+        return files
+
+    #: Sections of a package file that are not its code: what the imports
+    #: are decided from is everything else.
+    _PLUMBING = ("header", "imports")
+
+    def _code_files(self, model) -> List[Tuple[str, str, List[Tuple[str, Any]]]]:
+        """`[(relpath, docstring, [(section, emit)])]` -- the package's code
+        files, IN IMPORT ORDER: a file imports at run time only from files
+        before it (`pkg_imports.sibling_imports`)."""
+        pkg = self.module_name(model)
+        out = [("types.py", f"Enums and structs of `{pkg}`.",
+                [("api_types", self.emit_package_types)])]
+        groups = self._regs_groups(model)
+        for mod in groups:
+            out.append((f"regs/{mod}.py", "Register value classes.",
+                        [("value_types", lambda m, mod=mod:
+                          self.emit_regs_module(mod, m))]))
+        if groups:
+            out.append(("regs/__init__.py", "Register value classes.",
+                        [("exports", self.emit_regs_init)]))
+        out += [
+            ("api.py", "The import API: what the platform supplies.",
+             [("import_api", self.emit_import_api)]),
+            ("functions.py", "Package functions the model calls.",
+             [("functions", self.emit_functions)]),
+            ("executors.py", "The default executor: the platform.",
+             [("executors", self.emit_executors)]),
+            ("_components.py", "The component classes.",
+             [("components", self.emit_components)]),
+        ]
+        return out
 
     def output_dir(self, model) -> Path:
         """Where `package_modules`' relpaths are rooted: `out_dir` for the
-        module layout."""
-        return model.out_dir
+        module layout, the package folder `out_dir/<pkg>` for the package
+        layout."""
+        if self.layout == "module":
+            return model.out_dir
+        return Path(model.out_dir) / self.module_name(model)
 
     def emit_file(self, sections, model) -> str:
-        """One file: its sections, in order, each with its own blank."""
+        """One file: its sections, in order, each with its own blank. A file
+        whose sections are all empty is empty."""
         out: List[str] = []
         for _, emit in sections:
             text = emit(model)
             if text:
                 out.append(text.rstrip("\n"))
-        return "\n\n\n".join(out) + "\n"
+        return "\n\n\n".join(out) + "\n" if out else ""
+
+    # -- package layout --------------------------------------------------------
+
+    def _code_text(self, sections, model) -> str:
+        """A package file's code: its sections other than `_PLUMBING`."""
+        return "\n\n\n".join(emit(model) for name, emit in sections
+                              if name not in self._PLUMBING)
+
+    def _producers(self, model) -> List[Tuple[str, List[str]]]:
+        """`[(relpath, names defined)]` of the package's code files, in
+        package order. A re-exporting `__init__.py` defines nothing."""
+        return [(rel, pki.names_defined(self._code_text(secs, model)))
+                for rel, secs in self.package_modules(model)
+                if rel.endswith(".py") and not rel.endswith("__init__.py")]
+
+    def emit_file_imports(self, rel, sections, model) -> str:
+        """What file *rel* imports: from `_rt` and from the package's other
+        files, exactly the names its code uses (`pkg_imports`). Empty for a
+        file with no code, so that file is not written."""
+        text = self._code_text(sections, model)
+        if not text.strip():
+            return ""
+        used = pki.names_used(text)
+        own = set(pki.names_defined(text))
+        lines = ["from __future__ import annotations"]
+        now, later = pki.sibling_imports(rel, used, own,
+                                         self._producers(model))
+        typing = [n for n in ("Protocol", "runtime_checkable")
+                  if n in used and n not in own]
+        if later:
+            typing.insert(0, "TYPE_CHECKING")
+        if typing:
+            lines += ["", f"from typing import {', '.join(typing)}"]
+        rt = pki.rt_import(rel, used - own, pki.rt_aliases(self.await_style))
+        if rt or now:
+            lines.append("")
+        lines += rt + now
+        if later:
+            lines += ["", "if TYPE_CHECKING:"] + later
+        return "\n".join(lines)
+
+    def emit_package_types(self, model) -> str:
+        """`types.py`: `emit_api_types` without the struct base, which the
+        package imports from `_rt`."""
+        return "\n".join(api.lower_api_types(
+            model, self._default_of(model), with_base=False)).rstrip()
+
+    def _regs_groups(self, model) -> Dict[str, List[Any]]:
+        """`{regs module: [value struct]}`, keyed by the PSS package of the
+        struct's qualified name (`naming.regs_module`), first-use order."""
+        out: Dict[str, List[Any]] = {}
+        seen = set()
+        for s in model.value_structs:
+            if id(s) in seen:
+                continue
+            seen.add(id(s))
+            qual = (getattr(s, "name", "") or "").split("::")[:-1]
+            out.setdefault(regs_module("::".join(qual)), []).append(s)
+        return out
+
+    def emit_regs_module(self, mod, model) -> str:
+        """`regs/<mod>.py`: the value classes of one PSS package."""
+        return "\n\n\n".join(
+            reg.emit_value_class(s, self._default_of(model))
+            for s in self._regs_groups(model).get(mod, []))
+
+    def emit_regs_init(self, model) -> str:
+        """`regs/__init__.py`: re-exports every value class."""
+        names: List[str] = []
+        lines: List[str] = []
+        for mod, structs in self._regs_groups(model).items():
+            got = [reg.value_class_name(s) for s in structs]
+            lines += pki.from_import(f".{mod}", got)
+            names += got
+        return "\n".join(lines + ["", ""] + reg.tuple_lines(
+            "__all__", names, ""))
+
+    def init_exports(self, model) -> List[Tuple[str, str]]:
+        """`[(module relpath, name)]` the package's `__init__.py` imports
+        and lists in `__all__`: the root class, the import-API Protocol and
+        every enum, struct and register value class. A derived target
+        extends this list."""
+        files = dict(self._producers(model))
+        root = class_name((getattr(model.root, "name", "") or "")
+                          .split("::")[-1])
+        out = [(rel, root) for rel, defs in files.items() if root in defs]
+        out.append(("api.py", impapi.import_api_name(model)))
+        out += [("types.py", n) for n in files.get("types.py", [])]
+        out += [("regs/__init__.py", reg.value_class_name(s))
+                for g in self._regs_groups(model).values() for s in g]
+        return out
+
+    def emit_init_exports(self, model) -> str:
+        """The `__init__.py` imports of `init_exports`, and `__all__`."""
+        by_mod: Dict[str, List[str]] = {}
+        for rel, name in self.init_exports(model):
+            by_mod.setdefault(rel, []).append(name)
+        lines: List[str] = []
+        for rel, names in by_mod.items():
+            lines += pki.from_import(pki.module_ref("__init__.py", rel), names)
+        names = [n for _, n in self.init_exports(model)]
+        return "\n".join(lines + ["", ""] + reg.tuple_lines(
+            "__all__", names, ""))
 
     def emit_module(self, model) -> str:
         """The whole module (`module` layout): `module_sections`, joined."""
@@ -230,9 +382,13 @@ class PyOpModelBackend(object):
         return "" if str(rel) == "." else rel.as_posix() + "/"
 
     def module_name(self, model) -> str:
-        """The generated module's importable name. `--py-module` wins."""
-        return self.module or module_name(
-            getattr(model.root, "name", "op_model"))
+        """The generated module's (or package's) importable name.
+        `--py-module` wins; a package name also avoids the standard library's
+        (`naming.package_name`)."""
+        root = getattr(model.root, "name", "op_model")
+        if self.layout != "module":
+            return package_name(root, self.module)
+        return self.module or module_name(root)
 
     def file_name(self, model) -> str:
         return self.module_name(model) + ".py"
@@ -261,9 +417,15 @@ class PyOpModelBackend(object):
             f"The platform seam is `{impapi.import_api_name(model)}` below: a "
             "PROTOCOL, not a",
             "base class. Pass any object with those methods -- nothing has to",
+        ] + ([
             "inherit anything. `pssc_rt.py`, copied beside this file, ships a",
             "stub to bring the model up on and a `check_import_api()` that",
             "reports what an object is missing.",
+        ] if self.layout == "module" else [
+            "inherit anything. `_rt`, inside this package, ships a stub to",
+            "bring the model up on and a `check_import_api()` that reports",
+            "what an object is missing.",
+        ]) + [
             "",
         ] + self._usage(model, cls, args, op) + ['"""'])
 
@@ -292,17 +454,19 @@ class PyOpModelBackend(object):
         import, a different stub and an event loop to be in.
         """
         mod = self.module_name(model)
+        rt, rt_async = (("pssc_rt", "pssc_rt_async") if self.layout == "module"
+                        else (f"{mod}._rt", f"{mod}._rt"))
         if self.await_style != "async":
             return [
                 f"    from {mod} import {cls}",
-                "    from pssc_rt import MemoryBus",
+                f"    from {rt} import MemoryBus",
                 "",
                 f"    dut = {cls}(MemoryBus(), {', '.join(args)})",
             ] + ([f"    dut.{op}()"] if op else [])
         return [
             "    import asyncio",
             f"    from {mod} import {cls}",
-            "    from pssc_rt_async import AsyncMemoryBus",
+            f"    from {rt_async} import AsyncMemoryBus",
             "",
             "    async def main():",
             f"        dut = {cls}(AsyncMemoryBus(), {', '.join(args)})",
@@ -1281,6 +1445,9 @@ class PyOpModelBackend(object):
     def generate(self, model) -> List[Path]:
         """Write `package_modules`. The ONE method here that touches disk.
 
+        A file whose sections all render empty is not written, except an
+        `__init__.py` or the `py.typed` marker.
+
         A relpath that is absolute or climbs out with `..` is refused before
         anything is written: a derived target adds files INSIDE the output.
         """
@@ -1294,8 +1461,12 @@ class PyOpModelBackend(object):
                     f"stay inside {root}")
         paths: List[Path] = []
         for rel, secs in files:
+            text = self.emit_file(secs, model)
+            keep = PurePosixPath(rel).name in ("__init__.py", "py.typed")
+            if not text and not keep:
+                continue
             path = root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(self.emit_file(secs, model))
+            path.write_text(text)
             paths.append(path)
         return paths

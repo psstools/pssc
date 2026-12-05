@@ -126,3 +126,75 @@ def test_regs_modules_are_keyed_by_pss_package():
     assert naming.regs_module("") == "_global"
     assert naming.regs_module("a::b") == "a__b"
     assert naming.regs_module("class") == "class_"
+
+
+# --- 3.2b: the package's shared files ---------------------------------------
+
+_RT = Path(__file__).resolve().parents[2] / "src" / "pssc" / "share" / "py" / "_rt"
+
+_IMPORT_ALL = """
+import sys, pathlib, importlib
+sys.path.insert(0, ".")
+pkg = sys.argv[1]
+p = importlib.import_module(pkg)
+for f in sorted(pathlib.Path(pkg).rglob("*.py")):
+    importlib.import_module(".".join(f.with_suffix("").parts)
+                            .removesuffix(".__init__"))
+print(sorted(p.__all__))
+"""
+
+
+def _package(tmp_path, monkeypatch, sources, root, argv=()):
+    """Generate through the driver with the package layout forced (the CLI
+    refuses it until plan 3.5), with `_rt` copied in, as 3.5 will do."""
+    import shutil
+    from pssc import cli, driver
+    monkeypatch.setattr(PyProgSeqTarget, "layout_for",
+                        lambda self, o: ("package", "methods"))
+    ns = cli.build_parser().parse_args(
+        ["compile", *sources, "-t", "op-model-py", "-o", str(tmp_path),
+         "--root", root, *argv])
+    res = driver.compile(sources, target="op-model-py", opts=ns)
+    pkg = Path(res.outputs[0]).parent
+    shutil.copytree(_RT, pkg / "_rt",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    return pkg, res.outputs
+
+
+def _import_all(pkg):
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-I", "-c", _IMPORT_ALL, pkg.name],
+                       cwd=pkg.parent, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_the_fixture_package_has_only_the_files_it_needs(tmp_path,
+                                                         monkeypatch):
+    pkg, outs = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top")
+    assert [Path(p).relative_to(pkg).as_posix() for p in outs
+            if Path(p).parent == pkg] == [
+        "__init__.py", "py.typed", "api.py", "_components.py"]
+    assert (pkg / "py.typed").read_text() == ""
+    assert "'PssTop', 'PssTopImportApi'" in _import_all(pkg)
+    assert "from pss_top._rt import MemoryBus" in \
+        (pkg / "__init__.py").read_text()
+
+
+@pytest.mark.parametrize("await_style", ["sync", "async"])
+def test_every_module_of_the_wb_dma_package_imports(tmp_path, monkeypatch,
+                                                    await_style):
+    from progseq.op_model import op_model_sources
+    pkg, _ = _package(tmp_path, monkeypatch, op_model_sources(), "wb_dma_c",
+                      ("--py-await", await_style))
+    assert "'wb_dma_csr_s'" in _import_all(pkg)
+    comps = (pkg / "_components.py").read_text()
+    chan = ("AsyncChan1 as Chan1" if await_style == "async" else "Chan1, ")
+    assert f"from ._rt import {chan}" in comps
+    for f in pkg.rglob("*.py"):       # no helper is inlined
+        if "_rt" not in f.parts:
+            text = f.read_text()
+            assert "class _RegValue" not in text
+            assert "class _Struct" not in text
+            assert "def _pss_error" not in text

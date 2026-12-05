@@ -329,8 +329,12 @@ def _check_unique_names(types) -> None:
         by_name[n] = s
 
 
-def lower_api_types(model, default_of=None) -> List[str]:
-    """The enums and structs the module uses, as module-level definitions."""
+def lower_api_types(model, default_of=None, with_base: bool = True
+                    ) -> List[str]:
+    """The enums and structs the module uses, as module-level definitions.
+
+    *with_base* False leaves out `_Struct`: a package imports it from `_rt`.
+    """
     enums, structs = collect_module_types(model)
     if not enums and not structs:
         return []
@@ -340,7 +344,8 @@ def lower_api_types(model, default_of=None) -> List[str]:
         out += emit_enum(e)
         out.append("")
     if structs:
-        out += [emit_struct_base().rstrip("\n"), "", ""]
+        if with_base:
+            out += [emit_struct_base().rstrip("\n"), "", ""]
         for s in structs:
             out += emit_struct(s, tm, default_of)
             out.append("")
