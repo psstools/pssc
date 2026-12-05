@@ -15,6 +15,7 @@ from .regs.wb_dma_regs_pkg import (
     wb_dma_gcsr_s,
     wb_dma_intmsk_s,
     wb_dma_intsrc_s,
+    wb_dma_regs_c,
 )
 from .api import WbDmaImportApi
 from .wb_dma_ch import WbDmaCh
@@ -49,10 +50,11 @@ class WbDma(object):
     def __init__(self, imports: WbDmaImportApi, base):
         self._imports = imports
         self._pss_base_regs = 0
+        self.regs = wb_dma_regs_c(self._imports, self._pss_base_regs)
         self.num_ch = 4
         self.pri_levels = 4
         self.ch = [None] * 4
-        self._pss_base_regs = base
+        self._pss_base_regs = base; self.regs.set_handle(self._pss_base_regs)
         for i in range(4):
             self.ch[i] = WbDmaCh(self._imports, i, (base + (0x20 + 0x20 * i)))
 

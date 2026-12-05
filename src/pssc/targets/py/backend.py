@@ -1130,7 +1130,7 @@ class PyOpModelBackend(object):
             if xtr.has_executors(model):
                 own = "self" if xtr.is_executor(comp, tm) else "None"
                 lines.append(f"        self.{EXECUTOR_ATTR} = {own}")
-        lines += self._bind_groups(view)
+        lines += self._bind_groups(view, model=model)
         for f in channel_fields(view):
             self._check_channel(f)
             arg = (f"self.{IMPORTS_ATTR}.event"
@@ -1158,7 +1158,7 @@ class PyOpModelBackend(object):
             # Every group it has, inherited ones included: a constructor that
             # shadows its base's does not run it (C++ binds the same way).
             body: List[str] = self._bind_groups(comp, own_ctor, model,
-                                                others=False)
+                                                others=False, build=False)
             be = self._emitter(self.ctor_emitter_cls, own_ctor, comp, model)
             body += be.stmts(own_ctor.body, 2)
             lines += _suite(body)
@@ -1170,7 +1170,8 @@ class PyOpModelBackend(object):
             lines += ["", "    def " + CTOR_METHOD + "(" + ", ".join(
                 ["self"] + params) + "):",
                 f"        super().{CTOR_METHOD}({', '.join(params)})"]
-            lines += self._bind_groups(view, ctor, model, others=False)
+            lines += self._bind_groups(view, ctor, model, others=False,
+                                      build=False)
 
         # -- init blocks: one method per kind this class declares -----------
         for kind in INIT_EXEC_KINDS:
@@ -1323,6 +1324,7 @@ class PyOpModelBackend(object):
                                        await_style=self.await_style,
                                        pkg_async=self._pkg_async(model))
             be.line_directives = self.line_directives
+            be.reg_objects = self.reg_api == "objects"
             lines += be.stmts(ctor.body, 2)
         if model.is_root(comp) and model.initializes(comp):
             # The tree is built; initialize it (`emit_init`).
@@ -1467,6 +1469,7 @@ class PyOpModelBackend(object):
                  ctor_names=model.ctor_names, await_style=self.await_style,
                  pkg_async=self._pkg_async(model))
         be.line_directives = self.line_directives
+        be.reg_objects = self.reg_api == "objects"
         if ci.in_hierarchy(model.ctx, comp):
             base = self._declared(model, comp)[0]
             be.native = True
@@ -1515,9 +1518,8 @@ class PyOpModelBackend(object):
                 return mangle(a.arg)
         return None
 
-    @staticmethod
-    def _bind_groups(comp, ctor=None, model=None,
-                     others: bool = True) -> List[str]:
+    def _bind_groups(self, comp, ctor=None, model=None,
+                     others: bool = True, build: bool = True) -> List[str]:
         """`self._pss_base_<g> = ...` for the register groups of *comp*.
 
         With *ctor*, the group `group_binding` binds implicitly (a component's
@@ -1525,10 +1527,16 @@ class PyOpModelBackend(object):
         address parameter. Every other group is 0 until its `set_handle` runs,
         or skipped when *others* is false. A group nothing binds never gets
         here: `OpModelTarget.check` refused it.
+
+        Under `reg_api == "objects"` each group is also an object of its
+        generated class, `self.<g> = <cls>(<port>, <base>)` when *build*, or
+        moved by `set_handle` when not (a constructor of the native-
+        inheritance path, after `_pss_construct` built it).
         """
         implicit = None
         if ctor is not None:
             implicit = model.binding(comp).implicit
+        objects = self.reg_api == "objects"
         out = []
         for f in getattr(comp, "fields", None) or []:
             if not field_is_reg_group(f):
@@ -1539,8 +1547,27 @@ class PyOpModelBackend(object):
                 val = "0"
             else:
                 continue
-            out.append(f"        self.{group_base(f.name)} = {val}")
+            base = group_base(f.name)
+            out.append(f"        self.{base} = {val}")
+            if not objects:
+                continue
+            if build:
+                out.append(f"        self.{mangle(f.name)} = "
+                           f"{reg.group_class_name(f.datatype)}("
+                           f"{self._group_port(model)}, self.{base})")
+            else:
+                out.append(f"        self.{mangle(f.name)}.set_handle("
+                           f"self.{base})")
         return out
+
+    def _group_port(self, model) -> str:
+        """What a register group object's accesses go through: the imports
+        object, or the component's executor with a fresh descriptor each
+        access (as `_delegated_desc` gives the flat accessors)."""
+        desc = self._delegated_desc(model) if model is not None else None
+        if desc is None:
+            return f"self.{IMPORTS_ATTR}"
+        return f"ExecutorPort(self, lambda: {desc})"
 
     @staticmethod
     def _data_members(comp) -> List[Any]:

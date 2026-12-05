@@ -361,6 +361,11 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         self.super_storage: Dict[str, str] = {}
         #: The base component type `super` reaches, when there is one.
         self.super_base = None
+        #: Set by the backend under `reg_api == "objects"`: each register
+        #: group is an object (`self.<g>`, a generated `RegGroup` class).
+        #: Until the flat accessors leave the package output, its base is
+        #: kept beside it, and `set_handle` moves both.
+        self.reg_objects = False
         self.reg_fields = {f.name for f in comp.fields if field_is_reg_group(f)}
         self.reg_groups = {f.name: f.datatype for f in comp.fields
                            if field_is_reg_group(f)}
@@ -2328,8 +2333,7 @@ class _CtorMixin:
             idx = chain[0][1]
             target = (f"self.{mangle(sub.name)}[{self.expr(idx)}]"
                       if idx is not None else f"self.{mangle(sub.name)}")
-            return (f"{target}.{group_base(chain[1][0])} = "
-                    f"{self.expr(call.args[0])}")
+            return self._set_handle(target, chain[1][0], call.args[0])
         if not chain or len(chain) != 1 or chain[0][0] not in self.reg_groups:
             return None
         group = self.reg_groups[chain[0][0]]
@@ -2340,7 +2344,7 @@ class _CtorMixin:
             # every accessor into it folds its offset from there. An
             # ASSIGNMENT, like `_sub_ctor_call`'s -- `set_handle` returns void,
             # so it can only ever appear as a statement.
-            return f"self.{group_base(chain[0][0])} = {self.expr(args[0])}"
+            return self._set_handle("self", chain[0][0], args[0])
         folded = self.call_offset_fold(call)
         if folded is not None:
             return folded
@@ -2348,6 +2352,18 @@ class _CtorMixin:
             f"unsupported register-group method '{m}'. This target folds group "
             f"offsets at generation time; a method it does not know would "
             f"become a call on a group object that does not exist.")
+
+
+    def _set_handle(self, target: str, group: str, handle) -> str:
+        """`<target>.g.set_handle(h)` for a register group object; with the
+        flat accessors still beside it, its folded base is set too (one
+        statement line: `set_handle` is only ever a statement)."""
+        h = self.expr(handle)
+        base = f"{target}.{group_base(group)} = {h}"
+        if not self.reg_objects:
+            return base
+        return (f"{base}; {target}.{mangle(group)}.set_handle("
+                f"{target}.{group_base(group)})")
 
 
 class _CtorEmitter(_CtorMixin, _BodyEmitter):

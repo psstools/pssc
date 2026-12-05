@@ -12,6 +12,7 @@ from .regs.wb_dma_regs_pkg import (
     wb_dma_amask_s,
     wb_dma_descptr_s,
     wb_dma_swptr_s,
+    wb_dma_ch_regs_c,
 )
 from .api import WbDmaImportApi
 
@@ -56,12 +57,13 @@ class WbDmaCh(object):
     def __init__(self, imports: WbDmaImportApi, id, bank):
         self._imports = imports
         self._pss_base_regs = 0
+        self.regs = wb_dma_ch_regs_c(self._imports, self._pss_base_regs)
         self.inflight = Chan1()
         self.wake = Chan1()
         self.chan = 0
         self.caps = wb_dma_ch_caps_s()
         self.chan = id
-        self._pss_base_regs = bank
+        self._pss_base_regs = bank; self.regs.set_handle(self._pss_base_regs)
 
     # ----- Register accessors, offsets folded. -----
     def regs_csr_addr(self):

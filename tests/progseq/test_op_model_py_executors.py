@@ -760,3 +760,28 @@ component pss_top {
 }""", 0xa0000100)
     v = f32(0xa0000100)
     assert log == [f"r32 0xa0000100 0x{v:x}", f"0x{(v + 1) & 0xffffffff:x}"]
+
+
+def test_a_register_group_object_goes_through_the_executor(tmp_path):
+    """A component with executors builds its group objects on an
+    `ExecutorPort`: an access through the object reaches the executor, as
+    the accessor methods' do (plan 6.1)."""
+    mod, rt = _load(_compile(tmp_path, _TAP + """
+pure component r_regs_c : reg_group_c {
+  reg_c<bit[32], READWRITE, 32> R;
+  function bit[64] get_offset_of_instance(string name) {
+    match (name) { ["R"]: return 0x8; default: return -1; }
+  }
+}
+component pss_top {
+  tap_c tap;
+  r_regs_c regs;
+  exec init_down { set_executor(tap); }
+  solve function void initialize(addr_handle_t h) { regs.set_handle(h); }
+}"""))
+    bus = rt.MemoryBus()
+    dut = mod.PssTop(bus, 0xa0000100)
+    v = f32(0xa0000108)
+    assert dut.regs.R.read_val() == v
+    dut.regs.R.write_val(3)
+    assert _log(bus) == [f"r32 0xa0000108 0x{v:x}", "w32 0xa0000108 0x3"]
