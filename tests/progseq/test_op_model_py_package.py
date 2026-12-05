@@ -253,3 +253,40 @@ def test_each_component_has_a_module_importing_its_base_and_children(
                        cwd=pkg.parent, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "['6 10', 'ping']"
+
+
+# --- 3.4: the module hook (R-PY8) -------------------------------------------
+
+class _Hooked(PyOpModelBackend):
+    """What a derived target writes to add a file and re-export from it."""
+
+    def package_modules(self, model):
+        return self.insert_module(
+            super().package_modules(model), "api.py", "extra.py",
+            [("body", lambda m: "from .api import *  # noqa\n\n"
+                                "EXTRA = 42")])
+
+    def init_exports(self, model):
+        return super().init_exports(model) + [("extra.py", "EXTRA")]
+
+
+def test_a_derived_target_adds_a_file_and_re_exports_a_name(tmp_path,
+                                                             monkeypatch):
+    monkeypatch.setattr(PyProgSeqTarget, "backend_cls", _Hooked)
+    pkg, outs = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top")
+    rels = [Path(p).relative_to(pkg).as_posix() for p in outs
+            if Path(p).parent == pkg]
+    assert rels[rels.index("api.py") + 1] == "extra.py"
+    assert "from .extra import EXTRA" in (pkg / "__init__.py").read_text()
+    assert "'EXTRA'" in _import_all(pkg)
+
+
+def test_insert_module_refuses_an_unknown_anchor_and_a_duplicate_path():
+    be = PyOpModelBackend(layout="package")
+    mods = [("__init__.py", []), ("api.py", [])]
+    with pytest.raises(KeyError, match="'api.py'"):
+        be.insert_module(mods, "nope.py", "x.py", [])
+    with pytest.raises(ValueError, match="already has"):
+        be.insert_module(mods, "__init__.py", "api.py", [])
+    assert [r for r, _ in be.insert_module(mods, "__init__.py", "x.py", [])] \
+        == ["__init__.py", "x.py", "api.py"]

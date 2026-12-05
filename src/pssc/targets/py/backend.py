@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Sequence, Tuple
 
 from ...diag import Refusal
+from ..overridable import overridable
 from ..progseq_model import (INIT_EXEC_KINDS, FuncKind, _dt_name,
                              channel_fields, exec_kind, field_is_reg_group,
                              sub_components)
@@ -177,8 +178,15 @@ class PyOpModelBackend(object):
             ("components", self.emit_components),
         ]
 
+    @overridable(since="0.5.0", stability="provisional")
     def package_modules(self, model) -> List[Tuple[str, Sequence[Tuple[str, Any]]]]:
         """`[(relpath, [(section, emit)])]` -- every file written, in order.
+
+        THE hook for adding a file: a derived target overrides this, calls
+        `super()` and adds its entry with `insert_module`. Each `emit` is
+        called with the model and returns the section's text; an added file
+        gets no header or imports of its own, so its sections write them.
+        `generate` refuses a *relpath* that is absolute or contains `..`.
 
         THE list of files, as `module_sections` is the list of one file's
         sections: `generate` writes exactly these and `sections` reports
@@ -207,6 +215,26 @@ class PyOpModelBackend(object):
             secs += body
             files.append((rel, secs))
         return files
+
+    @overridable(since="0.5.0", stability="provisional")
+    def insert_module(self, modules, after: str, relpath: str,
+                      sections) -> List[Tuple[str, Sequence[Tuple[str, Any]]]]:
+        """A copy of *modules* (a `package_modules` list) with the file
+        `(relpath, sections)` placed right after the entry *after*.
+
+        Raises `KeyError`, naming the files there are, when *after* is not
+        in the list, and `ValueError` when *relpath* already is: a second
+        entry for one path would silently overwrite the first.
+        """
+        rels = [rel for rel, _ in modules]
+        if after not in rels:
+            raise KeyError(f"no file {after!r} in the package; it has: "
+                           + ", ".join(repr(r) for r in rels))
+        if relpath in rels:
+            raise ValueError(f"the package already has a file {relpath!r}")
+        out = list(modules)
+        out.insert(rels.index(after) + 1, (relpath, list(sections)))
+        return out
 
     #: Sections of a package file that are not its code: what the imports
     #: are decided from is everything else.
@@ -342,11 +370,13 @@ class PyOpModelBackend(object):
         return "\n".join(lines + ["", ""] + reg.tuple_lines(
             "__all__", names, ""))
 
+    @overridable(since="0.5.0", stability="provisional")
     def init_exports(self, model) -> List[Tuple[str, str]]:
         """`[(module relpath, name)]` the package's `__init__.py` imports
         and lists in `__all__`: the root class, the import-API Protocol and
         every enum, struct and register value class. A derived target
-        extends this list."""
+        extends this list (`super()` plus its own pairs); each pair becomes
+        `from .<module> import <name>`, in list order."""
         files = dict(self._producers(model))
         root = class_name((getattr(model.root, "name", "") or "")
                           .split("::")[-1])

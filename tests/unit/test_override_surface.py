@@ -35,7 +35,8 @@ def _resolve(dotted: str):
 
 
 SURFACES = ["pssc.targets.c.backend.COpModelBackend",
-            "pssc.targets.c.lower_progseq.CBodyEmitter"]
+            "pssc.targets.c.lower_progseq.CBodyEmitter",
+            "pssc.targets.py.backend.PyOpModelBackend"]
 
 
 def test_every_surface_is_in_the_manifest(manifest):
