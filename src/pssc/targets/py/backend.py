@@ -41,7 +41,8 @@ from . import lower_reg_model as reg
 from . import pkg_imports as pki
 from .naming import (BIND_METHOD, CONSTRUCT_METHOD, CTOR_METHOD,
                      DEFAULT_EXECUTOR, EXECUTOR_ATTR, IMPORTS_ATTR,
-                     IMPORTS_PARAM, INIT_METHOD, class_name, def_kw,
+                     IMPORTS_PARAM, INIT_METHOD, class_name,
+                     component_modules, def_kw,
                      field_storage, group_base, init_kind_method, is_async,
                      mangle, module_name, package_name, regs_module)
 
@@ -137,11 +138,11 @@ class PyOpModelBackend(object):
         #: `--line-directives`: precede each statement with a `# file:line`
         #: comment naming its PSS source line.
         self.line_directives = False
-        #: `id(model)` -> the components section. The import-API Protocol is
+        #: `id(model)` -> each component's class text. The import-API Protocol is
         #: derived from the text the bodies emit (`lower_import_api`), and the
         #: same text is then emitted; rendering it twice would be correct and
         #: wasteful, and would run every body's diagnostics twice.
-        self._components_memo: Dict[int, str] = {}
+        self._components_memo: Dict[int, List[str]] = {}
         #: `id(model)` -> `(async ids, functions section)`; see `_pkg_async`.
         self._functions_memo: Dict[int, Tuple[frozenset, str]] = {}
 
@@ -233,9 +234,18 @@ class PyOpModelBackend(object):
              [("functions", self.emit_functions)]),
             ("executors.py", "The default executor: the platform.",
              [("executors", self.emit_executors)]),
-            ("_components.py", "The component classes.",
-             [("components", self.emit_components)]),
         ]
+        # One module per class, base before derived and children before
+        # parents (`_class_nodes`), so every class a module needs at load
+        # time comes from a file before it.
+        nodes = self._class_nodes(model)
+        names = [getattr(n.dtype, "name", "") for n in nodes]
+        mods = component_modules(names)
+        for i, name in enumerate(names):
+            out.append((f"{mods[name]}.py",
+                        f"Component `{name}`.",
+                        [("component", lambda m, i=i:
+                          self._component_texts(m)[i])]))
         return out
 
     def output_dir(self, model) -> Path:
@@ -756,11 +766,15 @@ class PyOpModelBackend(object):
         return self._functions_memo[key]
 
     def _components_text(self, model) -> str:
+        return "\n\n\n".join(self._component_texts(model))
+
+    def _component_texts(self, model) -> List[str]:
+        """`emit_component` of each of `_class_nodes`, rendered once."""
         key = id(model)
         if key not in self._components_memo:
-            self._components_memo[key] = "\n\n\n".join(
+            self._components_memo[key] = [
                 self.emit_component(node, model)
-                for node in self._class_nodes(model))
+                for node in self._class_nodes(model)]
         return self._components_memo[key]
 
     @staticmethod

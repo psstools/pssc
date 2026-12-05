@@ -175,7 +175,7 @@ def test_the_fixture_package_has_only_the_files_it_needs(tmp_path,
     pkg, outs = _package(tmp_path, monkeypatch, [str(FIXTURE)], "pss_top")
     assert [Path(p).relative_to(pkg).as_posix() for p in outs
             if Path(p).parent == pkg] == [
-        "__init__.py", "py.typed", "api.py", "_components.py"]
+        "__init__.py", "py.typed", "api.py", "pss_top.py"]
     assert (pkg / "py.typed").read_text() == ""
     assert "'PssTop', 'PssTopImportApi'" in _import_all(pkg)
     assert "from pss_top._rt import MemoryBus" in \
@@ -189,12 +189,67 @@ def test_every_module_of_the_wb_dma_package_imports(tmp_path, monkeypatch,
     pkg, _ = _package(tmp_path, monkeypatch, op_model_sources(), "wb_dma_c",
                       ("--py-await", await_style))
     assert "'wb_dma_csr_s'" in _import_all(pkg)
-    comps = (pkg / "_components.py").read_text()
-    chan = ("AsyncChan1 as Chan1" if await_style == "async" else "Chan1, ")
-    assert f"from ._rt import {chan}" in comps
+    comps = (pkg / "wb_dma_ch.py").read_text()
+    assert "from .wb_dma_ch import WbDmaCh" in (pkg / "wb_dma.py").read_text()
+    chan = "AsyncChan1 as Chan1" if await_style == "async" else "Chan1"
+    assert f"from ._rt import {chan}" in comps.splitlines()
     for f in pkg.rglob("*.py"):       # no helper is inlined
         if "_rt" not in f.parts:
             text = f.read_text()
             assert "class _RegValue" not in text
             assert "class _Struct" not in text
             assert "def _pss_error" not in text
+
+
+_INHERIT = """
+import std_pkg::*;
+component leaf_c { target function void ping() { message(NONE, "ping"); } }
+component base_c {
+  leaf_c lf;
+  target function int f(int x) { return x + 5; }
+}
+component mid_c : base_c {
+  target function int f(int x) { return x * 10; }
+}
+component leafmost_c : mid_c { }
+component pss_top {
+  base_c bb;
+  leafmost_c l;
+  target function void g() {
+    message(NONE, "%d %d", bb.f(1), l.f(1));
+    l.lf.ping();
+  }
+}
+"""
+
+_RUN_G = """
+import sys
+sys.path.insert(0, ".")
+pkg = __import__(sys.argv[1])
+bus = __import__(sys.argv[1] + "._rt")._rt.MemoryBus()
+pkg.PssTop(bus).g()
+print([t for k, _, _, t in bus.log if k == "message"])
+"""
+
+
+def test_each_component_has_a_module_importing_its_base_and_children(
+        tmp_path, monkeypatch):
+    """A derived class imports its base, a parent its children, from their
+    own modules; every module imports, and the model runs."""
+    import subprocess
+    import sys
+    src = tmp_path / "m.pss"
+    src.write_text(_INHERIT)
+    pkg, _ = _package(tmp_path / "out", monkeypatch, [str(src)], "pss_top")
+    mods = sorted(p.name for p in pkg.glob("*.py"))
+    assert mods == ["__init__.py", "api.py", "base.py", "leaf.py",
+                    "leafmost.py", "mid.py", "pss_top.py"], mods
+    assert "from .base import Base" in (pkg / "mid.py").read_text()
+    assert "from .leaf import Leaf" in (pkg / "base.py").read_text()
+    top = (pkg / "pss_top.py").read_text()
+    assert "from .leafmost import Leafmost" in top
+    _import_all(pkg)
+    r = subprocess.run([sys.executable, "-I", "-c", _RUN_G, pkg.name],
+                       cwd=pkg.parent, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "['6 10', 'ping']"
