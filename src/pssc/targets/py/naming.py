@@ -102,6 +102,18 @@ def mangle(name: str) -> str:
 REG_RESERVED = frozenset({"set_handle", "addr", "read", "write", "read_val",
                           "write_val", "write_val_masked"})
 
+#: `_rt` classes a `regs/` module uses by name. A register-group or value
+#: class of one of these names would hide the runtime's; `reg_class` only.
+RT_CLASS_RESERVED = frozenset({"Reg", "RegArray", "Group", "GroupArray",
+                               "RegGroup", "AsyncRegGroup"})
+
+
+def reg_class(name: str) -> str:
+    """A register-group or value class name: `mangle`, also against
+    `RT_CLASS_RESERVED` (a PSS group type `Reg` -> class `Reg_`)."""
+    name = mangle(name)
+    return name + "_" if name in RT_CLASS_RESERVED else name
+
 
 def reg_attr(name: str) -> str:
     """A register-group field as a group-class attribute: `mangle`, also

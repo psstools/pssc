@@ -21,7 +21,8 @@ from ...reg_field_resolve import struct_layout
 from ..comments import HASH, append_trailing, comment_lines
 from ..reg_layout import RegAccessor, collect_accessors, group_layout
 from .naming import (EXECUTOR_ATTR, IMPORTS_ATTR, def_kw, group_base,
-                     is_async, mangle, reg_attr, reg_symbol)
+                     is_async, reg_attr, reg_class,
+                     reg_symbol)
 
 __all__ = ["emit_value_base", "emit_value_class", "lower_value_classes",
            "lower_accessors", "value_class_name", "accessor_map",
@@ -122,7 +123,7 @@ def value_class_name(struct_dtype) -> str:
     because the datasheet's are, and renaming the type while keeping the fields
     would make the pair read as two unrelated conventions.
     """
-    return mangle((getattr(struct_dtype, "name", "") or "").split("::")[-1])
+    return reg_class((getattr(struct_dtype, "name", "") or "").split("::")[-1])
 
 
 def emit_value_class(struct_dtype, default_of=None) -> str:
@@ -186,14 +187,18 @@ def lower_value_classes(model, default_of=None) -> List[str]:
 def group_class_name(group_dtype) -> str:
     """The Python class for a register group type: its PSS name, verbatim,
     as a value class is named (`value_class_name`)."""
-    return mangle((getattr(group_dtype, "name", "") or "").split("::")[-1])
+    return reg_class((getattr(group_dtype, "name", "") or "").split("::")[-1])
 
 
-def emit_group_class(group_dtype, layout=None, base: str = "RegGroup") -> str:
+def emit_group_class(group_dtype, layout=None, base: str = "RegGroup",
+                     ref=None) -> str:
     """One register-group class (`_rt.regs`): a `Reg`/`RegArray`/`Group`/
     `GroupArray` attribute per member of *layout* (`reg_layout.group_layout`
     of *group_dtype* when None), each with its PSS path and hex offset in a
-    trailing comment. A sub-group's class must be defined before this one."""
+    trailing comment. A sub-group's class must be defined before this one.
+    *ref* spells the class of a sub-group or register value (the dtype) where
+    it is not its plain name (`group_class_name`/`value_class_name`): one
+    another PSS package's module defines under a name this module uses."""
     if layout is None:
         layout = group_layout(group_dtype)
     gname = (getattr(group_dtype, "name", "") or "").split("::")[-1]
@@ -205,7 +210,8 @@ def emit_group_class(group_dtype, layout=None, base: str = "RegGroup") -> str:
     for c in layout:
         attr = reg_attr(c.name)
         if c.kind == "reg":
-            vt = value_class_name(c.value_struct) if c.value_struct else "None"
+            vt = ((ref and ref(c.value_struct)) or value_class_name(
+                c.value_struct)) if c.value_struct else "None"
             args = [f'"{c.name}"', f"{c.offset:#x}", str(c.prim_bits), vt,
                     f'"{c.access}"']
             if c.count is not None:
@@ -214,7 +220,8 @@ def emit_group_class(group_dtype, layout=None, base: str = "RegGroup") -> str:
                 args.append(f"value_bits={c.value_bits}")
             stmt = f"    {attr} = {'RegArray' if c.count is not None else 'Reg'}"
         else:
-            args = [group_class_name(c.dtype), f"{c.offset:#x}"]
+            args = [(ref and ref(c.dtype)) or group_class_name(c.dtype),
+                    f"{c.offset:#x}"]
             if c.count is not None:
                 args += [str(c.count), f"{c.stride:#x}"]
             if attr != c.name:

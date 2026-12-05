@@ -333,6 +333,10 @@ class PyOpModelBackend(object):
         lines = ["from __future__ import annotations"]
         now, later = pki.sibling_imports(rel, used, own,
                                          self._producers(model))
+        for alias, arel, name in self._import_aliases(rel, model):
+            if alias in used:
+                now += pki.from_import(pki.module_ref(rel, arel),
+                                       [f"{name} as {alias}"])
         typing = [n for n in ("Protocol", "runtime_checkable")
                   if n in used and n not in own]
         if later:
@@ -426,11 +430,62 @@ class PyOpModelBackend(object):
         self._regs_memo = (model, out)
         return out
 
+    def _regs_aliases(self, model) -> Dict[str, Dict[int, Tuple[str, str, str]]]:
+        """`{regs module: {id(dtype): (alias, home module, class name)}}`:
+        the classes of another PSS package's module that a module's group
+        classes use under a name it defines too, or that two other modules
+        define (two PSS packages each with a `cfg_c`). Those are imported as
+        `from .<home> import <name> as _<home>_<name>`; every other class
+        by its plain name."""
+        hit = getattr(self, "_aliases_memo", None)
+        if hit is not None and hit[0] is model:
+            return hit[1]
+        mods = self._regs_modules(model)
+        home: Dict[int, str] = {}
+        for mod, (vs, gts) in mods.items():
+            for d in list(vs) + list(gts):
+                home[id(d)] = mod
+
+        def name_of(d):
+            return (reg.group_class_name(d) if d in mods[home[id(d)]][1]
+                    else reg.value_class_name(d))
+        out: Dict[str, Dict[int, Tuple[str, str, str]]] = {}
+        for mod, (vs, gts) in mods.items():
+            own = {name_of(d) for d in list(vs) + list(gts)}
+            used: Dict[int, Any] = {}
+            for g in gts:
+                for c in group_layout(g):
+                    d = c.dtype if c.kind == "group" else c.value_struct
+                    if d is not None and home.get(id(d), mod) != mod:
+                        used[id(d)] = d
+            homes: Dict[str, set] = {}
+            for d in used.values():
+                homes.setdefault(name_of(d), set()).add(home[id(d)])
+            for i, d in used.items():
+                n = name_of(d)
+                if n in own or len(homes[n]) > 1:
+                    out.setdefault(mod, {})[i] = (
+                        f"_{home[i]}_{n}", home[i], n)
+        self._aliases_memo = (model, out)
+        return out
+
+    def _import_aliases(self, rel, model) -> List[Tuple[str, str, str]]:
+        """`[(alias, relpath, name)]` file *rel* imports under an alias
+        (`_regs_aliases`); empty for every file but a `regs/` module."""
+        if not rel.startswith("regs/"):
+            return []
+        got = self._regs_aliases(model).get(PurePosixPath(rel).stem, {})
+        return [(a, f"regs/{h}.py", n) for a, h, n in got.values()]
+
     def emit_regs_groups(self, mod, model) -> str:
         """`regs/<mod>.py`: the register-group classes of one PSS package,
         children first (`lower_reg_model.emit_group_class`)."""
         gts = self._regs_modules(model).get(mod, ([], []))[1]
-        return "\n\n\n".join(reg.emit_group_class(g) for g in gts)
+        al = self._regs_aliases(model).get(mod, {})
+
+        def ref(d):
+            return al[id(d)][0] if id(d) in al else None
+        return "\n\n\n".join(reg.emit_group_class(g, ref=ref) for g in gts)
 
     def emit_regs_module(self, mod, model) -> str:
         """`regs/<mod>.py`: the value classes of one PSS package."""
@@ -438,13 +493,29 @@ class PyOpModelBackend(object):
             reg.emit_value_class(s, self._default_of(model))
             for s in self._regs_groups(model).get(mod, []))
 
+    def _regs_shared_names(self, model) -> set:
+        """Class names more than one `regs/` module defines (two PSS packages
+        each with a `cfg_c`): re-exported by neither, so `regs.cfg_c` is not
+        one of them at random; each is `regs.<pkg>.cfg_c`."""
+        seen: Dict[str, int] = {}
+        for structs, gts in self._regs_modules(model).values():
+            for n in set([reg.value_class_name(s) for s in structs]
+                         + [reg.group_class_name(g) for g in gts]):
+                seen[n] = seen.get(n, 0) + 1
+        return {n for n, k in seen.items() if k > 1}
+
     def emit_regs_init(self, model) -> str:
-        """`regs/__init__.py`: re-exports every value class."""
+        """`regs/__init__.py`: re-exports every value and group class whose
+        name one module alone defines (`_regs_shared_names`)."""
         names: List[str] = []
         lines: List[str] = []
+        shared = self._regs_shared_names(model)
         for mod, (structs, gts) in self._regs_modules(model).items():
-            got = ([reg.value_class_name(s) for s in structs]
-                   + [reg.group_class_name(g) for g in gts])
+            got = [n for n in ([reg.value_class_name(s) for s in structs]
+                               + [reg.group_class_name(g) for g in gts])
+                   if n not in shared]
+            if not got:
+                continue
             lines += pki.from_import(f".{mod}", got)
             names += got
         return "\n".join(lines + ["", ""] + reg.tuple_lines(
@@ -463,8 +534,10 @@ class PyOpModelBackend(object):
         out = [(rel, root) for rel, defs in files.items() if root in defs]
         out.append(("api.py", impapi.import_api_name(model)))
         out += [("types.py", n) for n in files.get("types.py", [])]
+        shared = self._regs_shared_names(model)
         out += [("regs/__init__.py", reg.value_class_name(s))
-                for g in self._regs_groups(model).values() for s in g]
+                for g in self._regs_groups(model).values() for s in g
+                if reg.value_class_name(s) not in shared]
         return out
 
     def emit_init_exports(self, model) -> str:

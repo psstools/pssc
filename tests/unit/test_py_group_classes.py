@@ -142,3 +142,225 @@ def test_module_layout_has_no_group_classes(tmp_path):
     driver.compile(srcs, target="op-model-py", opts=ns)
     text = "".join(p.read_text() for p in tmp_path.glob("*.py"))
     assert "RegGroup" not in text and "class ctrl_regs_c" not in text
+
+
+# -- names (plan 5.2b) -------------------------------------------------------
+
+def _generate_pss(tmp_path, text, await_style="sync"):
+    src = tmp_path / "model.pss"
+    src.write_text(text)
+    out = tmp_path / "out"
+    ns = cli.build_parser().parse_args(
+        ["compile", str(src), "-t", "op-model-py", "-o", str(out),
+         "--root", "pss_top", "--py-await", await_style])
+    driver.compile([str(src), ], target="op-model-py", opts=ns)
+    pkg = load_py_model(out)
+    return pkg, importlib.import_module(pkg.__name__ + ".regs"), out
+
+
+#: Register fields named like `RegGroup`'s methods or a Python keyword, and a
+#: sub-group named `write`. (A field named `set_handle` hides the bind method
+#: in PSS itself, and `class` is a PSS keyword: neither reaches the target.)
+_NAMES = """import std_pkg::*;
+import addr_reg_pkg::*;
+
+pure component inner_c : reg_group_c {
+    reg_c<bit[32], READWRITE, 32> addr;
+    function bit[64] get_offset_of_instance(string name) {
+        match (name) { ["addr"]: return 0x0; default: return -1; }
+    }
+}
+
+pure component odd_regs_c : reg_group_c {
+    reg_c<bit[32], READWRITE, 32> addr;
+    reg_c<bit[32], READWRITE, 32> read;
+    reg_c<bit[32], READWRITE, 32> lambda;
+    inner_c write;
+    function bit[64] get_offset_of_instance(string name) {
+        match (name) {
+            ["addr"]: return 0x0; 
+            ["read"]: return 0x8; ["lambda"]: return 0xC;
+            ["write"]: return 0x10;
+            default: return -1; }
+    }
+}
+
+component pss_top {
+    solve function void initialize(addr_handle_t h) { regs.set_handle(h); }
+    odd_regs_c regs;
+    target function bit[32] get() { return regs.read.read_val(); }
+}
+"""
+
+
+def test_fields_named_like_runtime_methods_get_a_trailing_underscore(
+        tmp_path):
+    pkg, regs, out = _generate_pss(tmp_path, _NAMES)
+    text = (out / "pss_top" / "regs" / "_global.py").read_text()
+    assert 'addr_ = Reg("addr", 0x0,' in text
+    assert 'read_ = Reg("read", 0x8,' in text
+    assert 'lambda_ = Reg("lambda", 0xc,' in text
+    assert 'write_ = Group(inner_c, 0x10, name="write")' in text
+    rt = load_py_runtime(model=pkg)
+    bus = rt.MemoryBus()
+    top = regs.odd_regs_c(bus, base=0x100)
+    top.write_.addr_.write_val(5)
+    assert top.write_.addr_.addr == 0x110
+    assert top.read_.addr == 0x108
+    assert [p for p, _s, _g in top._pss_walk()] == [
+        "addr", "read", "lambda", "write.addr"]
+
+
+#: Two PSS packages each with a `cfg_c`, and a group of `b` holding `a`'s.
+_TWO_PKGS = """import std_pkg::*;
+import addr_reg_pkg::*;
+
+package a {
+    pure component cfg_c : reg_group_c {
+        reg_c<bit[32], READWRITE, 32> A;
+        function bit[64] get_offset_of_instance(string name) {
+            match (name) { ["A"]: return 0x0; default: return -1; }
+        }
+    }
+}
+
+package b {
+    pure component cfg_c : reg_group_c {
+        reg_c<bit[32], READWRITE, 32> B;
+        function bit[64] get_offset_of_instance(string name) {
+            match (name) { ["B"]: return 0x0; default: return -1; }
+        }
+    }
+    pure component outer_c : reg_group_c {
+        a::cfg_c sub;
+        reg_c<bit[32], READWRITE, 32> C;
+        function bit[64] get_offset_of_instance(string name) {
+            match (name) { ["sub"]: return 0x0; ["C"]: return 0x10; default: return -1; }
+        }
+    }
+}
+
+component pss_top {
+    a::cfg_c x;
+    b::cfg_c y;
+    b::outer_c z;
+    solve function void initialize(addr_handle_t h1, addr_handle_t h2, addr_handle_t h3) {
+        x.set_handle(h1); y.set_handle(h2); z.set_handle(h3);
+    }
+    target function bit[32] get() { return x.A.read_val() + y.B.read_val() + z.sub.A.read_val(); }
+}
+"""
+
+
+def test_two_pss_packages_with_one_group_name_keep_their_own_classes(
+        tmp_path):
+    pkg, regs, out = _generate_pss(tmp_path, _TWO_PKGS)
+    b = (out / "pss_top" / "regs" / "b.py").read_text()
+    assert "import cfg_c as _a_cfg_c" in b
+    assert "sub = Group(_a_cfg_c, 0x0)" in b
+    a_mod = importlib.import_module(pkg.__name__ + ".regs.a")
+    b_mod = importlib.import_module(pkg.__name__ + ".regs.b")
+    assert a_mod.cfg_c is not b_mod.cfg_c
+    assert b_mod.outer_c.sub.cls is a_mod.cfg_c
+    # A name two modules define is re-exported by neither.
+    assert "cfg_c" not in regs.__all__ and not hasattr(regs, "cfg_c")
+    assert "outer_c" in regs.__all__
+    bus = load_py_runtime(model=pkg).MemoryBus()
+    z = b_mod.outer_c(bus, base=0x200)
+    z.sub.A.write_val(1)
+    z.C.write_val(2)
+    assert [e[2] for e in bus.log if e[0] == "write"] == [0x200, 0x210]
+
+
+def test_a_group_of_another_pss_package_is_imported_from_its_module(
+        tmp_path):
+    # `b::mid_c` holds `a::leaf_c`; the root holds `b::mid_c`.
+    pkg, _regs, out = _generate_pss(tmp_path, _CYCLE.replace(
+        "a::top_c t;", "b::mid_c t;").replace("t.mid.leaf.L", "t.leaf.L"))
+    b = (out / "pss_top" / "regs" / "b.py").read_text()
+    assert re.search(r"^from \S*a import leaf_c$", b, re.M), b
+    mods = list(importlib.import_module(pkg.__name__ + ".regs.b")
+                .__dict__)
+    assert "leaf_c" in mods and "mid_c" in mods
+
+
+#: `a::top_c` holds `b::mid_c`, which holds `a::leaf_c`.
+_CYCLE = """import std_pkg::*;
+import addr_reg_pkg::*;
+
+package a {
+    pure component leaf_c : reg_group_c {
+        reg_c<bit[32], READWRITE, 32> L;
+        function bit[64] get_offset_of_instance(string name) {
+            match (name) { ["L"]: return 0x0; default: return -1; }
+        }
+    }
+}
+
+package b {
+    pure component mid_c : reg_group_c {
+        a::leaf_c leaf;
+        function bit[64] get_offset_of_instance(string name) {
+            match (name) { ["leaf"]: return 0x0; default: return -1; }
+        }
+    }
+}
+
+package a {
+    pure component top_c : reg_group_c {
+        b::mid_c mid;
+        function bit[64] get_offset_of_instance(string name) {
+            match (name) { ["mid"]: return 0x0; default: return -1; }
+        }
+    }
+}
+
+component pss_top {
+    a::top_c t;
+    solve function void initialize(addr_handle_t h) { t.set_handle(h); }
+    target function bit[32] get() { return t.mid.leaf.L.read_val(); }
+}
+"""
+
+
+def test_groups_of_pss_packages_in_a_cycle_are_refused(tmp_path):
+    with pytest.raises(driver.CompileError) as ei:
+        _generate_pss(tmp_path, _CYCLE)
+    assert any("a -> b -> a contain each other in a cycle" in str(e)
+               for e in ei.value.errors), ei.value.errors
+
+
+#: Group types named like the runtime's classes.
+_RT_NAMES = """import std_pkg::*;
+import addr_reg_pkg::*;
+
+pure component Reg : reg_group_c {
+    reg_c<bit[32], READWRITE, 32> R;
+    function bit[64] get_offset_of_instance(string name) {
+        match (name) { ["R"]: return 0x0; default: return -1; }
+    }
+}
+
+pure component Group : reg_group_c {
+    Reg inner;
+    function bit[64] get_offset_of_instance(string name) {
+        match (name) { ["inner"]: return 0x0; default: return -1; }
+    }
+}
+
+component pss_top {
+    Group g;
+    solve function void initialize(addr_handle_t h) { g.set_handle(h); }
+    target function bit[32] get() { return g.inner.R.read_val(); }
+}
+"""
+
+
+@pytest.mark.parametrize("await_style", ["sync", "async"])
+def test_a_group_type_named_like_a_runtime_class_gets_a_trailing_underscore(
+        tmp_path, await_style):
+    pkg, regs, _out = _generate_pss(tmp_path, _RT_NAMES, await_style)
+    assert regs.__all__ == ("Reg_", "Group_")
+    assert regs.Group_.inner.cls is regs.Reg_
+    assert [p for p, _s, _g in regs.Group_(None, 0)._pss_walk()] == [
+        "inner.R"]
