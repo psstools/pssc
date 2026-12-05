@@ -204,6 +204,68 @@ class PyProgSeqTarget(OpModelTarget):
                  "requires an async import API to match. Not a style: it "
                  "changes what the generated model can do (HAVE_EVENT_WAIT)",
         )
+        parser.add_argument(
+            "--py-layout", dest="py_layout", choices=("package", "module"),
+            default=None,
+            help="op-model-py: output form. `package` writes a Python "
+                 "package with its runtime inside (`<pkg>/_rt`); `module` "
+                 "writes the legacy single module beside `pssc_rt.py`",
+        )
+        parser.add_argument(
+            "--py-reg-api", dest="py_reg_api", choices=("objects", "methods"),
+            default=None,
+            help="op-model-py: register API. `objects` (with --py-layout "
+                 "package) gives each register an object; `methods` (with "
+                 "--py-layout module) gives flat accessor methods. Default: "
+                 "the one that goes with the layout",
+        )
+
+    # -- layout and register API ---------------------------------------------
+
+    #: `--py-layout` when the command line names none.
+    #: TRANSITIONAL: `module` until the package writer lands (plan 3.5), then
+    #: `package`.
+    default_py_layout = "module"
+
+    #: The layout each register API goes with. These two pairs are the only
+    #: supported combinations.
+    _REG_API_FOR = {"package": "objects", "module": "methods"}
+
+    def layout_for(self, opts: argparse.Namespace):
+        """`(layout, reg_api)` for this run, after the combination check.
+
+        Exactly two combinations are supported: `package+objects` and the
+        legacy `module+methods`. `module+objects` is refused: it would need the
+        runtime beside the module under a top-level name, the collision the
+        package layout removes. `package+methods` is accepted until register
+        objects are generated (plan phase 6), when it is refused too.
+        `--no-core-copy` under `package` is refused: the runtime is part of
+        the package, and an import that cannot work should not be produced.
+        """
+        from ..driver import CompileError
+        layout = getattr(opts, "py_layout", None) or self.default_py_layout
+        reg_api = getattr(opts, "py_reg_api", None) or self._REG_API_FOR[layout]
+        if layout == "module" and reg_api == "objects":
+            raise CompileError(
+                "op-model-py: --py-reg-api objects needs --py-layout package; "
+                "the module layout has flat register methods only")
+        if layout == "package":
+            if not getattr(opts, "progseq_core_copy", True):
+                raise CompileError(
+                    "op-model-py: --no-core-copy cannot be used with "
+                    "--py-layout package: the runtime (`_rt`) is part of the "
+                    "generated package. Use --py-layout module to keep the "
+                    "runtime outside")
+            # TRANSITIONAL: removed when the package writer lands (plan 3.2).
+            raise CompileError(
+                "op-model-py: --py-layout package is not implemented yet")
+        return layout, reg_api
+
+    def abi_settings(self, opts: argparse.Namespace) -> Dict[str, str]:
+        """The three options that change what a caller imports and calls."""
+        layout, reg_api = self.layout_for(opts)
+        return {"py_layout": layout, "py_reg_api": reg_api,
+                "py_await": self._await_style(opts)}
 
     # -- runtime source ------------------------------------------------------
 
@@ -242,8 +304,10 @@ class PyProgSeqTarget(OpModelTarget):
 
     def backend_for(self, opts: argparse.Namespace):
         """The backend instance this run generates through."""
+        layout, reg_api = self.layout_for(opts)
         backend = self.backend_class()(getattr(opts, "py_module", None) or "",
-                                       await_style=self._await_style(opts))
+                                       await_style=self._await_style(opts),
+                                       layout=layout, reg_api=reg_api)
         backend.line_directives = getattr(opts, "line_directives", False)
         return backend
 

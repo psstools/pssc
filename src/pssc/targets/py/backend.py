@@ -117,7 +117,8 @@ def _pss_fatal(status, text):
 class PyOpModelBackend(object):
     """Turns an `OpModel` into the text of one Python module."""
 
-    def __init__(self, module: str = "", await_style: str = "sync"):
+    def __init__(self, module: str = "", await_style: str = "sync",
+                 layout: str = "module", reg_api: str = "methods"):
         #: The generated module's name, without `.py`. Empty means "derive it
         #: from the root component", which is what every command line that does
         #: not pass `--py-module` gets.
@@ -126,6 +127,12 @@ class PyOpModelBackend(object):
         #: from options at each site so that a subclass driving the backend
         #: directly picks a form the same way the command line does.
         self.await_style = await_style
+        #: `"package"` or `"module"` -- `--py-layout`. The constructor default
+        #: is the legacy pair, so a subclass written against the single-module
+        #: backend keeps its output.
+        self.layout = layout
+        #: `"objects"` or `"methods"` -- `--py-reg-api`.
+        self.reg_api = reg_api
         #: `--line-directives`: precede each statement with a `# file:line`
         #: comment naming its PSS source line.
         self.line_directives = False

@@ -192,13 +192,23 @@ def test_abi_affecting_settings_are_recorded(tmp_path):
 
 
 def test_a_target_with_no_abi_options_declares_none(tmp_path):
-    """Empty is a legitimate answer, not a gap: the Python target has no option
+    """Empty is a legitimate answer, not a gap: the C++ target has no option
     that moves a symbol, an offset or a signature."""
-    with compile_op_model("op-model-py", output_dir=str(tmp_path),
+    with compile_op_model("op-model-cpp", output_dir=str(tmp_path),
                           progseq_manifest=str(tmp_path / "m.json")):
         doc = json.loads((tmp_path / "m.json").read_text())
     assert doc["settings"] == {}
-    assert doc["target"] == "op-model-py"
+    assert doc["target"] == "op-model-cpp"
+
+
+def test_the_python_target_records_layout_reg_api_and_await(tmp_path):
+    """Each of the three changes what a caller imports or calls."""
+    with compile_op_model("op-model-py", output_dir=str(tmp_path),
+                          py_await="async",
+                          progseq_manifest=str(tmp_path / "m.json")):
+        doc = json.loads((tmp_path / "m.json").read_text())
+    assert doc["settings"] == {"py_layout": "module", "py_reg_api": "methods",
+                               "py_await": "async"}
 
 
 # --- the offsets ------------------------------------------------------------
