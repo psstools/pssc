@@ -28,7 +28,7 @@ import argparse
 import os
 import sys
 import traceback
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 from pssc.testing import load_py_model, load_py_runtime
 
@@ -41,15 +41,19 @@ TOOL = "pssc"
 TARGET = "op-model-py"
 
 
-def run(sources: Sequence[str], root: str, seed: int, out_dir: str) -> str:
+def run(sources: Sequence[str], root: str, seed: int, out_dir: str,
+        layout: Optional[str] = None) -> str:
     """Run the entry *root* from *sources*; write log.txt + outcome.json.
 
-    ``seed`` is accepted and not used. Returns the outcome string.
+    ``seed`` is accepted and not used. ``layout`` is the `--py-layout`
+    (``package`` or ``module``); None leaves the target's default. Returns
+    the outcome string.
     """
     os.makedirs(out_dir, exist_ok=True)
     lines: List[str] = []
     diags: List[dict] = []
-    outcome, detail = _run(sources, root, lines, os.path.join(out_dir, "gen"), diags)
+    outcome, detail = _run(sources, root, lines, os.path.join(out_dir, "gen"), diags,
+                           layout)
     with open(os.path.join(out_dir, "log.txt"), "w") as fp:
         fp.write("".join(line + "\n" for line in lines))
     diagnostics.write(out_dir, outcome, detail, diags, seed_honored=False, tool=TOOL,
@@ -65,7 +69,7 @@ def _version() -> str:
         return "?"
 
 
-def _run(sources, root, lines, gen_dir, diags):
+def _run(sources, root, lines, gen_dir, diags, layout=None):
     try:
         from pssc import driver
         from pssc.driver import CompileError
@@ -75,6 +79,8 @@ def _run(sources, root, lines, gen_dir, diags):
     os.makedirs(gen_dir, exist_ok=True)
     ns = argparse.Namespace(progseq_root=None, output_dir=gen_dir,
                             export_actions=[root], quiet=True)
+    if layout is not None:
+        ns.py_layout = layout
     # --- generate ---------------------------------------------------------
     try:
         driver.compile(list(sources), target=TARGET, opts=ns)

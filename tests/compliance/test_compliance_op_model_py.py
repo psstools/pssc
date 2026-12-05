@@ -44,9 +44,12 @@ def test_expected_list_names_real_tests():
     assert not stale, f"expected/op-model-py.toml names tests that do not exist: {stale}"
 
 
+#: Both layouts meet the same expectations (plan 7.2): the package with
+#: register objects, and the legacy single module with register methods.
+@pytest.mark.parametrize("layout", ["package", "module"])
 @pytest.mark.parametrize("test,seed", CASES, ids=[t.id for t, _ in CASES])
-def test_op_model_py(tmp_path, test, seed):
-    pssc_op_model_py.run(test.sources, test.root, seed, str(tmp_path))
+def test_op_model_py(tmp_path, test, seed, layout):
+    pssc_op_model_py.run(test.sources, test.root, seed, str(tmp_path), layout=layout)
     v = check_run(test, str(tmp_path), seed=seed)
     exp = EXPECTED.get(test.id)
     if exp is None:
