@@ -23,7 +23,7 @@ handles push and release mechanics.
 |-------|---------|-------|
 | 0 | Rulings R-PY1..R-PY8 (§2) | **assumed as recommended** (handed off 2026-12-04 without explicit rulings). Version 0.5.0 assumed |
 | 1 | Groundwork: golden version normalisation, manifest paths, the public loader, section keys | **done**: 1.1–1.5. progseq 3706 pass, only the 11 baseline failures; unit: only the baseline failures (below) |
-| 2 | PY2a: the runtime becomes a package source (`share/py/_rt/`), helpers single-sourced; legacy output byte-identical | not started |
+| 2 | PY2a: the runtime becomes a package source (`share/py/_rt/`), helpers single-sourced; legacy output byte-identical | **done**: 2.1–2.3. `_rt` has `_bus`, `_chan`, `aio` (async channel is `AsyncChan1`), `errors`, `fmt`, `ints`, `strs`, `values`; `targets/py/pss_{format,int,str}.py` import from it. `errors`/`values` are copies of the backend's inline text with public names (not yet single-sourced; phase 3 decides). Inline text and goldens unchanged; progseq only the 11 baseline failures |
 | 3 | PY1 + PY2b: package layout, `_rt` installed, `--py-layout`, module hook, stale-file removal | not started |
 | 4 | PY3: `reg_layout.group_layout` / `reachable_group_types` | not started |
 | 5 | PY4: register object model in `_rt`; generated group classes | not started |

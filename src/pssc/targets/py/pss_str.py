@@ -5,29 +5,17 @@ difference is the empty sub-string, which PSS finds at 0 and at the string's
 size respectively, whatever the start. As with `pss_int.py`, each helper a
 generated body calls is copied into that module, so a helper uses nothing but
 builtins.
+
+The functions themselves live in `pssc/share/py/_rt/strs.py`, the runtime
+package's copy, so there is one source; this module keeps the inline form.
 """
 from __future__ import annotations
 
 import inspect
 from typing import Dict
 
-
-def _pss_find(s, sub, first=0):
-    """`s.find(sub, first)`: where `sub` first starts at or after `first`,
-    or -1; an empty `sub` is at 0."""
-    if sub == "":
-        return 0
-    return s.find(sub, first)
-
-
-def _pss_find_last(s, sub, first=-1):
-    """`s.find_last(sub, first)`: where `sub` last starts at or before
-    `first` (the end of `s` if -1), or -1; an empty `sub` is at the size."""
-    if sub == "":
-        return len(s)
-    if first < 0:
-        return s.rfind(sub)
-    return s.rfind(sub, 0, first + len(sub))
+from pssc.share.py._rt.strs import (  # noqa: F401
+    _pss_find, _pss_find_last)
 
 
 #: The functions a generated module may call, by name.

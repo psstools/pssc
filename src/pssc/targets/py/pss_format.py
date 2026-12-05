@@ -1,9 +1,10 @@
 """PSS string formatting (LRM 21.1.1) for the generated Python module.
 
-ONE source, used twice. The generators import `check_args` to check a
+ONE source, used twice; the source is `pssc/share/py/_rt/fmt.py`, the runtime
+package's formatter. The generators import `check_args` to check a
 `message()` format when it is lowered -- a bad `%`, a count mismatch or a
 specifier the argument's type cannot take is a build error, not a run-time one.
-And the text between the two `# ---- inline` markers is copied into every
+And the text between the two `# ---- inline` markers in `fmt.py` is copied into every
 generated module that formats a message, because that module imports nothing
 outside the standard library (see `backend.py`). Everything inside the markers
 is therefore standard-library Python with no reference to pssc.
@@ -30,121 +31,9 @@ A value is rendered at its DECLARED type, carried beside it as a small tuple:
 `%p` is refused: the operation-model family has no chandle values to print.
 """
 
-# ---- inline: begin
-import re as _re
-
-_PSS_SPEC = _re.compile(
-    r"%(?P<flags>[-+ #0]*)(?P<width>[0-9]+)?(?:\.(?P<prec>[0-9]*))?"
-    r"(?P<conv>[duxXobBnsp%efgEG])?")
-
-
-def _pss_parse(fmt):
-    """`[(start, end, flags, width, prec, conv)]` for each specifier; `%%` is
-    literal text. Raises ValueError on a `%` that starts no specifier."""
-    out = []
-    i = 0
-    while True:
-        j = fmt.find("%", i)
-        if j < 0:
-            return out
-        m = _PSS_SPEC.match(fmt, j)
-        conv = m.group("conv")
-        if conv is None:
-            raise ValueError(
-                "'%%' at offset %d does not start a valid format specifier" % j)
-        if conv == "%":
-            if m.group("flags") or m.group("width") or m.group("prec") is not None:
-                raise ValueError("malformed '%%%%' at offset %d" % j)
-            i = m.end()
-            continue
-        prec = m.group("prec")
-        out.append((j, m.end(), m.group("flags"),
-                    int(m.group("width")) if m.group("width") else None,
-                    (int(prec) if prec else 0) if prec is not None else None,
-                    conv))
-        i = m.end()
-
-
-def _pss_pad(width, flags, s):
-    if width is None or len(s) >= width:
-        return s
-    return s.ljust(width) if "-" in flags else s.rjust(width)
-
-
-def _pss_int(spec, value, width, signed=True):
-    _, _, flags, fwidth, prec, conv = spec
-    value &= (1 << width) - 1
-    # An unsigned value converts to a signed type wide enough to keep it
-    # (21.1.1 c), so %d reads only a signed one as negative.
-    if conv == "d" and signed and value >> (width - 1):
-        value -= 1 << width
-    neg = value < 0
-    mag = -value if neg else value
-    digits = {"d": "%d", "u": "%d", "x": "%x", "X": "%X",
-              "o": "%o"}.get(conv)
-    digits = digits % mag if digits else bin(mag)[2:]
-    if prec is not None:
-        if prec == 0 and mag == 0:
-            digits = ""
-        digits = digits.rjust(prec, "0")
-    prefix = ""
-    if "#" in flags and mag != 0 and conv in "oxXbB":
-        prefix = {"o": "0", "x": "0x", "X": "0X", "b": "0b", "B": "0B"}[conv]
-    sign = "-" if neg else ("+" if "+" in flags and conv == "d"
-                            else (" " if " " in flags and conv == "d" else ""))
-    body = prefix + digits
-    if fwidth and "0" in flags and "-" not in flags and prec is None:
-        body = body.rjust(fwidth - len(sign), "0")
-    return _pss_pad(fwidth, flags, sign + body)
-
-
-def _pss_float(spec, value):
-    # Python's %-formatting of a float is C's printf.
-    _, _, flags, fwidth, prec, conv = spec
-    return ("%" + flags + (str(fwidth) if fwidth else "")
-            + ("." + str(prec) if prec is not None else "") + conv) % value
-
-
-def _pss_text(spec, text):
-    _, _, flags, fwidth, prec, _ = spec
-    if prec is not None:
-        text = text[:prec]
-    return _pss_pad(fwidth, flags, text)
-
-
-def _pss_fmt(fmt, *args):
-    """`fmt` with each `(value, type)` in `args` rendered at its PSS type."""
-    out = []
-    pos = 0
-    for spec, (value, ty) in zip(_pss_parse(fmt), args):
-        out.append(fmt[pos:spec[0]].replace("%%", "%"))
-        pos = spec[1]
-        conv = spec[5]
-        if conv == "n":
-            if ty[0] == "b":
-                out.append(_pss_text(spec, "true" if value else "false"))
-            else:
-                name = [n for n, v in ty[1] if v == value]
-                out.append(_pss_text(spec, name[0] if name else str(value)))
-        elif conv == "s":
-            out.append(_pss_text(spec, value))
-        elif conv == "p":
-            # a chandle in hexadecimal with a leading 0x (21.1.1)
-            out.append(_pss_pad(spec[3], spec[2],
-                                "0x%x" % ((value or 0) & 0xFFFFFFFFFFFFFFFF)))
-        elif conv in "efgEG":
-            out.append(_pss_float(spec, value))
-        elif ty[0] == "i":
-            out.append(_pss_int(spec, value, ty[1], ty[2]))
-        elif ty[0] == "b":
-            # A bool converts to 1 or 0 (7.12 b), not to a one-bit value
-            # that %d would read as -1.
-            out.append(_pss_int(spec, 1 if value else 0, 32))
-        else:
-            out.append(_pss_int(spec, value, 32))
-    out.append(fmt[pos:].replace("%%", "%"))
-    return "".join(out)
-# ---- inline: end
+# Re-exported: tests and other generators call the formatter through here.
+from pssc.share.py._rt.fmt import (  # noqa: F401
+    _PSS_SPEC, _pss_fmt, _pss_float, _pss_int, _pss_pad, _pss_parse, _pss_text)
 
 
 def parse_format(fmt: str):
@@ -185,8 +74,8 @@ def check_args(name: str, fmt: str, vals, type_of):
 def inline_source() -> str:
     """The text copied into a generated module, markers excluded."""
     import inspect
-    import sys
-    src = inspect.getsource(sys.modules[__name__])
+    from pssc.share.py._rt import fmt
+    src = inspect.getsource(fmt)
     begin = src.index("# ---- inline: begin\n") + len("# ---- inline: begin\n")
     end = src.index("# ---- inline: end")
     return src[begin:end].rstrip() + "\n"
