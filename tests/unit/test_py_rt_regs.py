@@ -118,6 +118,26 @@ def test_a_parent_set_handle_is_seen_through_a_cached_child():
     assert bus.log[-1] == ("write", 32, 0x8000_1140, 1)
 
 
+def test_a_bound_register_is_kept_and_follows_set_handle():
+    # Plan 7.4: a bound register is made once per group instance, so its
+    # address must be read from the group on each access, not stored.
+    bus = MemoryBus()
+    regs = top_c(bus)
+    sts, buf = regs.blk.ch[2].sts, regs.blk.buf[1]
+    assert regs.blk.ch[2].sts is sts and regs.blk.buf[1] is buf
+    assert buf.addr == 0x1008
+    regs.set_handle(0x8000_0000)
+    buf.write_val(3)
+    assert bus.log[-1] == ("write", 32, buf.addr, 3)
+    assert buf.addr == 0x8000_1008
+    assert sts.addr == 0x8000_0000 + 0x1144
+    # A cached item is not reached by an index that only hashes like one.
+    with pytest.raises(TypeError):
+        regs.blk.buf[True]
+    with pytest.raises(TypeError):
+        regs.blk.ch[True]
+
+
 def test_a_child_set_handle_is_refused():
     regs = top_c(MemoryBus())
     with pytest.raises(AttributeError, match="follows its parent"):

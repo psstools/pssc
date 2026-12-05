@@ -20,7 +20,7 @@ regenerated, and naming either scheduler here would decide which.
 
 REGISTER OBJECTS are the other async half: `RegGroup` here is `regs.RegGroup`
 with coroutine bound registers, so `await regs.csr.read_val()` makes the same
-bus traffic as the sync form. `addr` stays a plain attribute.
+bus traffic as the sync form. `addr` stays a plain (synchronous) property.
 """
 from __future__ import annotations
 

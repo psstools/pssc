@@ -12,7 +12,9 @@ A generated group class is a subclass of `RegGroup` whose class attributes are
     regs.ch[2].sz.read_val()       # bus.read32(<folded address>)
 
 Reading an attribute gives a bound register (`BoundReg`): the register, its
-group and its address. It has only the methods its direction allows, so a
+group and its address. It is made the first time it is reached and kept on
+the group, and its address is read from the group's base on each access, so a
+later `set_handle` moves it too. It has only the methods its direction allows, so a
 write to a READONLY register is an `AttributeError` naming the register, and
 `hasattr` answers honestly.
 
@@ -70,8 +72,11 @@ class Reg(object):
     def __get__(self, group, owner=None):
         if group is None:
             return self
-        return group._pss_bound[self._kind](
-            group, self, group._pss_addr() + self.offset)
+        bound = group._pss_children.get(self)
+        if bound is None:
+            bound = group._pss_bound[self._kind](group, self, self.offset)
+            group._pss_children[self] = bound
+        return bound
 
     def __set__(self, group, value):
         raise AttributeError(f"{self.name}: a register is not assignable; "
@@ -97,7 +102,11 @@ class RegArray(Reg):
     def __get__(self, group, owner=None):
         if group is None:
             return self
-        return _RegArrayView(group, self)
+        view = group._pss_children.get(self)
+        if view is None:
+            view = _RegArrayView(group, self)
+            group._pss_children[self] = view
+        return view
 
 
 def _check_index(i, count, what):
@@ -109,18 +118,23 @@ def _check_index(i, count, what):
 
 
 class _RegArrayView(object):
-    __slots__ = ("_group", "_spec")
+    __slots__ = ("_group", "_spec", "_items")
 
     def __init__(self, group, spec):
         self._group = group
         self._spec = spec
+        self._items = {}
 
     def __getitem__(self, i):
-        spec = self._spec
-        _check_index(i, spec.count, _join(self._group._pss_path, spec.name))
-        group = self._group
-        return group._pss_bound[spec._kind](
-            group, spec, group._pss_addr() + spec.offset + i * spec.stride, i)
+        bound = self._items.get(i) if i.__class__ is int else None
+        if bound is None:
+            spec = self._spec
+            group = self._group
+            _check_index(i, spec.count, _join(group._pss_path, spec.name))
+            bound = group._pss_bound[spec._kind](
+                group, spec, spec.offset + i * spec.stride, i)
+            self._items[i] = bound
+        return bound
 
     def __len__(self):
         return self._spec.count
@@ -142,13 +156,20 @@ class BoundReg(object):
     direction; a method the direction forbids is absent.
     """
 
-    __slots__ = ("_group", "_spec", "addr", "_index")
+    __slots__ = ("_group", "_spec", "_offset", "_index")
 
-    def __init__(self, group, spec, addr, index=None):
+    def __init__(self, group, spec, offset, index=None):
         self._group = group
         self._spec = spec
-        self.addr = addr
+        self._offset = offset
         self._index = index
+
+    @property
+    def addr(self):
+        """The register's address now: the group's base plus its offset in
+        the group, so a `set_handle` after the register was first reached is
+        seen."""
+        return self._group._pss_addr() + self._offset
 
     @property
     def path(self):
@@ -266,11 +287,11 @@ class _GroupArrayView(object):
         self._items = {}
 
     def __getitem__(self, i):
-        spec = self._spec
-        path = _join(self._group._pss_path, spec.name)
-        _check_index(i, spec.count, path)
-        child = self._items.get(i)
+        child = self._items.get(i) if i.__class__ is int else None
         if child is None:
+            spec = self._spec
+            path = _join(self._group._pss_path, spec.name)
+            _check_index(i, spec.count, path)
             child = spec.cls._pss_child(self._group,
                                         spec.offset + i * spec.stride,
                                         f"{path}[{i}]")

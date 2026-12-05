@@ -28,7 +28,7 @@ handles push and release mechanics.
 | 4 | PY3: `reg_layout.group_layout` / `reachable_group_types` | **done**: `GroupChild`, `group_layout` (memoised per dtype by weak reference; wider-than-64 refused naming `<group>.<reg>`), `reachable_group_types` (children first, once each); `collect_accessors` is now a path walk over the same per-type layout (`_layout`, `_comp_groups`), goldens unchanged. Q4: an offset is a function of the group type, instance name and index (`_OffsetEval` sees nothing else), stated on `GroupChild`. Tests `tests/unit/test_group_layout.py` (equivalence over wb_dma, the small model, `py_two_groups`, `offset_fold`, the HAL fixture; the compliance corpus is not in the sweep). One behaviour change: with several unfoldable offsets, the first reported may now be an outer sibling rather than the first in depth-first order |
 | 5 | PY4: register object model in `_rt`; generated group classes | not started |
 | 6 | PY5 + PY6 + PY7: lowering to objects, constructors, import demand; `--py-reg-api` | 6.1-6.4 done (6.4: `ImportDemand`, cross-checked against the text scan) |
-| 7 | Acceptance: traffic differential, two-package coexistence, perf bench, compliance in both forms | 7.1-7.3 done (`test_op_model_py_traffic_equiv.py`; compliance parametrised over layout; files == manifest in test_manifest; v0.4.1 worktree run not done) |
+| 7 | Acceptance: traffic differential, two-package coexistence, perf bench, compliance in both forms | done (7.4: `scripts/bench_py_regs.py`, `py-package-reg-objects-bench.md`, BoundReg kept per group; `test_op_model_py_traffic_equiv.py`; compliance parametrised over layout; files == manifest in test_manifest; v0.4.1 worktree run not done) |
 | 8 | Docs, release notes, 0.5.0 version bump (no tag or push) | not started |
 | 9 | Reply to the requester (`request-reply.md`, repo root, untracked) | not started |
 
@@ -638,7 +638,7 @@ says that the release is published only when the user releases it.
 | Executor primitives vanish from `_PssDefaultExecutor` | The same demand set, with an executor test asserting the same method set (6.4). |
 | Import cycles in the package | One-way import rule, the containment-tree argument, and a test that imports every module of every model (3.2, 5.2). |
 | Test churn across ~47 files twice | The loader (phase 1.3) absorbs the layout change once. |
-| Per-access allocation cost | Measured (7.4), with a pre-planned mitigation (cache `BoundReg` per scalar). |
+| Per-access allocation cost | Measured (7.4): +90 ns scalar, +200 ns indexed after keeping `BoundReg` per group instance (see py-package-reg-objects-bench.md). |
 
 ## 5. Handoff notes for the runner
 
