@@ -19,13 +19,13 @@ from typing import List, Optional, Set
 
 from ...reg_field_resolve import struct_layout
 from ..comments import HASH, append_trailing, comment_lines
-from ..reg_layout import RegAccessor, collect_accessors
+from ..reg_layout import RegAccessor, collect_accessors, group_layout
 from .naming import (EXECUTOR_ATTR, IMPORTS_ATTR, def_kw, group_base,
-                     is_async, mangle, reg_symbol)
+                     is_async, mangle, reg_attr, reg_symbol)
 
 __all__ = ["emit_value_base", "emit_value_class", "lower_value_classes",
            "lower_accessors", "value_class_name", "accessor_map",
-           "tuple_lines"]
+           "tuple_lines", "group_class_name", "emit_group_class"]
 
 #: The shared pack/unpack behaviour, emitted once per module rather than
 #: repeated in every value class. A generated module still imports nothing to
@@ -179,6 +179,54 @@ def lower_value_classes(model, default_of=None) -> List[str]:
         seen.add(id(struct))
         out.append(emit_value_class(struct, default_of))
     return out
+
+
+# --- group classes ----------------------------------------------------------
+
+def group_class_name(group_dtype) -> str:
+    """The Python class for a register group type: its PSS name, verbatim,
+    as a value class is named (`value_class_name`)."""
+    return mangle((getattr(group_dtype, "name", "") or "").split("::")[-1])
+
+
+def emit_group_class(group_dtype, layout=None, base: str = "RegGroup") -> str:
+    """One register-group class (`_rt.regs`): a `Reg`/`RegArray`/`Group`/
+    `GroupArray` attribute per member of *layout* (`reg_layout.group_layout`
+    of *group_dtype* when None), each with its PSS path and hex offset in a
+    trailing comment. A sub-group's class must be defined before this one."""
+    if layout is None:
+        layout = group_layout(group_dtype)
+    gname = (getattr(group_dtype, "name", "") or "").split("::")[-1]
+    lines = [f"class {group_class_name(group_dtype)}({base}):"]
+    lines += (_docstring(getattr(group_dtype, "doc", None), "    ")
+              or ['    """Register group."""'])
+    if layout:
+        lines.append("")
+    for c in layout:
+        attr = reg_attr(c.name)
+        if c.kind == "reg":
+            vt = value_class_name(c.value_struct) if c.value_struct else "None"
+            args = [f'"{c.name}"', f"{c.offset:#x}", str(c.prim_bits), vt,
+                    f'"{c.access}"']
+            if c.count is not None:
+                args += [f"count={c.count}", f"stride={c.stride:#x}"]
+            if c.value_bits != c.prim_bits:
+                args.append(f"value_bits={c.value_bits}")
+            stmt = f"    {attr} = {'RegArray' if c.count is not None else 'Reg'}"
+        else:
+            args = [group_class_name(c.dtype), f"{c.offset:#x}"]
+            if c.count is not None:
+                args += [str(c.count), f"{c.stride:#x}"]
+            if attr != c.name:
+                args.append(f'name="{c.name}"')
+            stmt = (f"    {attr} = "
+                    f"{'GroupArray' if c.count is not None else 'Group'}")
+        where = f"{gname}.{c.name} @ {c.offset:#x}"
+        if c.count is not None:
+            where += f" + i*{c.stride:#x}, [{c.count}]"
+        lines += comment_lines(getattr(c.decl, "doc", None), "    ", HASH)
+        lines += append_trailing([f"{stmt}({', '.join(args)})"], where, HASH)
+    return "\n".join(lines)
 
 
 # --- accessors --------------------------------------------------------------

@@ -96,6 +96,21 @@ def mangle(name: str) -> str:
     return name + "_" if keyword.iskeyword(name) or name in RESERVED else name
 
 
+#: Public names of a register-group object (`_rt.regs`: `RegGroup` and the
+#: bound register its attributes give). A register or sub-group field of one
+#: of these names would hide the method; `reg_attr` only.
+REG_RESERVED = frozenset({"set_handle", "addr", "read", "write", "read_val",
+                          "write_val", "write_val_masked"})
+
+
+def reg_attr(name: str) -> str:
+    """A register-group field as a group-class attribute: `mangle`, also
+    against `REG_RESERVED` (`addr` -> `addr_`). Used for group classes only,
+    so the accessor methods of the module layout keep their names."""
+    return (name + "_" if keyword.iskeyword(name)
+            or name in RESERVED or name in REG_RESERVED else name)
+
+
 def strip_suffix(name: str, suffix: str = "_c") -> str:
     """`wb_dma_c` -> `wb_dma`. The component-type naming convention, undone."""
     n = name.split("::")[-1]

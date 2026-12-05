@@ -1,9 +1,14 @@
-"""Register value classes."""
+"""Register value and group classes."""
 
 
 from __future__ import annotations
 
-from .._rt import RegValue as _RegValue
+from .._rt import (
+    GroupArray,
+    Reg,
+    AsyncRegGroup as RegGroup,
+    RegValue as _RegValue,
+)
 
 
 class wb_dma_csr_s(_RegValue):
@@ -127,3 +132,27 @@ class wb_dma_intsrc_s(_RegValue):
         ("ch", 0, 31),   # [30:0] sw=r hw=w reset=0x0
         ("rsvd_31", 31, 1),   # [31] reserved
     )
+
+
+class wb_dma_ch_regs_c(RegGroup):
+    """wb_dma_regs.bank[]"""
+
+    csr = Reg("csr", 0x0, 32, wb_dma_csr_s, "READWRITE")   # wb_dma_ch_regs_c.csr @ 0x0
+    sz = Reg("sz", 0x4, 32, wb_dma_sz_s, "READWRITE")   # wb_dma_ch_regs_c.sz @ 0x4
+    adr0 = Reg("adr0", 0x8, 32, wb_dma_addr_s, "READWRITE")   # wb_dma_ch_regs_c.adr0 @ 0x8
+    am0 = Reg("am0", 0xc, 32, wb_dma_amask_s, "READWRITE")   # wb_dma_ch_regs_c.am0 @ 0xc
+    adr1 = Reg("adr1", 0x10, 32, wb_dma_addr_s, "READWRITE")   # wb_dma_ch_regs_c.adr1 @ 0x10
+    am1 = Reg("am1", 0x14, 32, wb_dma_amask_s, "READWRITE")   # wb_dma_ch_regs_c.am1 @ 0x14
+    desc = Reg("desc", 0x18, 32, wb_dma_descptr_s, "READWRITE")   # wb_dma_ch_regs_c.desc @ 0x18
+    swptr = Reg("swptr", 0x1c, 32, wb_dma_swptr_s, "READWRITE")   # wb_dma_ch_regs_c.swptr @ 0x1c
+
+
+class wb_dma_regs_c(RegGroup):
+    """wb_dma_regs"""
+
+    csr = Reg("csr", 0x0, 32, wb_dma_gcsr_s, "READWRITE")   # wb_dma_regs_c.csr @ 0x0
+    int_msk_a = Reg("int_msk_a", 0x4, 32, wb_dma_intmsk_s, "READWRITE")   # wb_dma_regs_c.int_msk_a @ 0x4
+    int_msk_b = Reg("int_msk_b", 0x8, 32, wb_dma_intmsk_s, "READWRITE")   # wb_dma_regs_c.int_msk_b @ 0x8
+    int_src_a = Reg("int_src_a", 0xc, 32, wb_dma_intsrc_s, "READONLY")   # wb_dma_regs_c.int_src_a @ 0xc
+    int_src_b = Reg("int_src_b", 0x10, 32, wb_dma_intsrc_s, "READONLY")   # wb_dma_regs_c.int_src_b @ 0x10
+    bank = GroupArray(wb_dma_ch_regs_c, 0x20, 4, 0x20)   # wb_dma_regs_c.bank @ 0x20 + i*0x20, [4]

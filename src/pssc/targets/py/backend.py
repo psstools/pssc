@@ -33,6 +33,7 @@ from ..progseq_model import (INIT_EXEC_KINDS, FuncKind, _dt_name,
                              channel_fields, exec_kind, field_is_reg_group,
                              sub_components)
 from .. import comp_inherit as ci
+from ..reg_layout import group_layout, reachable_group_types
 from .. import executors as xtr
 from .. import pkg_functions as pf
 from . import lower_api_types as api
@@ -49,6 +50,11 @@ from .naming import (BIND_METHOD, CONSTRUCT_METHOD, CTOR_METHOD,
 
 _DT_STRUCT = "DataTypeStruct"
 _DT_ARRAY = "DataTypeArray"
+
+
+def _pss_package(dtype) -> str:
+    """The PSS package of *dtype*'s qualified name (`a::b` of `a::b::t`)."""
+    return "::".join((getattr(dtype, "name", "") or "").split("::")[:-1])
 
 
 def _no_component():
@@ -247,13 +253,20 @@ class PyOpModelBackend(object):
         pkg = self.module_name(model)
         out = [("types.py", f"Enums and structs of `{pkg}`.",
                 [("api_types", self.emit_package_types)])]
-        groups = self._regs_groups(model)
-        for mod in groups:
-            out.append((f"regs/{mod}.py", "Register value classes.",
+        mods = self._regs_modules(model)
+        for mod, (_vs, gts) in mods.items():
+            out.append((f"regs/{mod}.py",
+                        "Register value and group classes." if gts
+                        else "Register value classes.",
                         [("value_types", lambda m, mod=mod:
-                          self.emit_regs_module(mod, m))]))
-        if groups:
-            out.append(("regs/__init__.py", "Register value classes.",
+                          self.emit_regs_module(mod, m)),
+                         ("group_classes", lambda m, mod=mod:
+                          self.emit_regs_groups(mod, m))]))
+        if mods:
+            out.append(("regs/__init__.py",
+                        "Register value and group classes."
+                        if any(g for _v, g in mods.values())
+                        else "Register value classes.",
                         [("exports", self.emit_regs_init)]))
         out += [
             ("api.py", "The import API: what the platform supplies.",
@@ -349,9 +362,75 @@ class PyOpModelBackend(object):
             if id(s) in seen:
                 continue
             seen.add(id(s))
-            qual = (getattr(s, "name", "") or "").split("::")[:-1]
-            out.setdefault(regs_module("::".join(qual)), []).append(s)
+            out.setdefault(regs_module(_pss_package(s)), []).append(s)
         return out
+
+    def _regs_modules(self, model) -> Dict[str, Tuple[List[Any], List[Any]]]:
+        """`{regs module: ([value struct], [group type])}`. Group types are
+        every component's `reg_layout.reachable_group_types`, children first,
+        each in the module of its PSS package (`naming.regs_module`).
+
+        Modules are in first-use order, except that one whose group classes
+        use another's classes comes after it: a `regs/` module imports at run
+        time only from modules before it. A cycle between PSS packages is
+        refused."""
+        hit = getattr(self, "_regs_memo", None)
+        if hit is not None and hit[0] is model:
+            return hit[1]
+        table: Dict[str, Tuple[List[Any], List[Any]]] = {
+            mod: (vs, []) for mod, vs in self._regs_groups(model).items()}
+        home: Dict[int, str] = {}
+        seen = set()
+        for comp in model.comp_dtypes:
+            for g in reachable_group_types(comp):
+                if id(g) in seen:
+                    continue
+                seen.add(id(g))
+                mod = regs_module(_pss_package(g))
+                home[id(g)] = mod
+                table.setdefault(mod, ([], []))[1].append(g)
+        for mod, (vs, _g) in table.items():
+            for s in vs:
+                home[id(s)] = mod
+        deps: Dict[str, List[str]] = {mod: [] for mod in table}
+        for mod, (_vs, gts) in table.items():
+            for g in gts:
+                for c in group_layout(g):
+                    used = c.dtype if c.kind == "group" else c.value_struct
+                    other = home.get(id(used)) if used is not None else None
+                    if other and other != mod and other not in deps[mod]:
+                        deps[mod].append(other)
+        order: List[str] = []
+        state: Dict[str, int] = {}
+
+        def visit(mod, chain):
+            if state.get(mod) == 2:
+                return
+            if state.get(mod) == 1:
+                cyc = chain[chain.index(mod):] + [mod]
+                raise Refusal(
+                    "register groups of PSS packages "
+                    + " -> ".join(cyc) + " contain each other in a cycle; "
+                    "the Python package needs the groups of one PSS package "
+                    "not to depend, through others, on that package",
+                    *table[mod][1][:1])
+            state[mod] = 1
+            for d in deps[mod]:
+                visit(d, chain + [mod])
+            state[mod] = 2
+            order.append(mod)
+
+        for mod in table:
+            visit(mod, [])
+        out = {mod: table[mod] for mod in order}
+        self._regs_memo = (model, out)
+        return out
+
+    def emit_regs_groups(self, mod, model) -> str:
+        """`regs/<mod>.py`: the register-group classes of one PSS package,
+        children first (`lower_reg_model.emit_group_class`)."""
+        gts = self._regs_modules(model).get(mod, ([], []))[1]
+        return "\n\n\n".join(reg.emit_group_class(g) for g in gts)
 
     def emit_regs_module(self, mod, model) -> str:
         """`regs/<mod>.py`: the value classes of one PSS package."""
@@ -363,8 +442,9 @@ class PyOpModelBackend(object):
         """`regs/__init__.py`: re-exports every value class."""
         names: List[str] = []
         lines: List[str] = []
-        for mod, structs in self._regs_groups(model).items():
-            got = [reg.value_class_name(s) for s in structs]
+        for mod, (structs, gts) in self._regs_modules(model).items():
+            got = ([reg.value_class_name(s) for s in structs]
+                   + [reg.group_class_name(g) for g in gts])
             lines += pki.from_import(f".{mod}", got)
             names += got
         return "\n".join(lines + ["", ""] + reg.tuple_lines(

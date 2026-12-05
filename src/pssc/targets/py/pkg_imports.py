@@ -51,6 +51,7 @@ def rt_aliases(await_style: str) -> Dict[str, str]:
             out[pub] = pub
     if await_style == "async":
         out["Chan1"] = "AsyncChan1"
+        out["RegGroup"] = "AsyncRegGroup"
     return out
 
 
