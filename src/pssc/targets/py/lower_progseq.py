@@ -72,7 +72,7 @@ from .lower_reg_model import accessor_map, value_class_name
 from .pss_format import check_args
 from .naming import (CTOR_METHOD, DEFAULT_EXECUTOR, EXECUTOR_ATTR,
                      IMPORTS_ATTR, class_name, enum_item, group_base,
-                     init_kind_method, mangle, reg_symbol)
+                     init_kind_method, mangle, reg_attr, reg_symbol)
 
 _DT_STRUCT = "DataTypeStruct"
 _DT_INT = "DataTypeInt"
@@ -1203,6 +1203,17 @@ class _BodyEmitter(IntSemantics, CallDispatch, BodyWalker):
         # argument to a `bit[N]` parameter; a value struct is passed whole.
         val_t = PssType("int", acc.value_bits, False)
         args = [self.convert_to(a, val_t) for a in call.args]
+        if self.reg_objects:
+            # `self.<g>.<sub>[i].<R>[j].<method>(args)`: the group object the
+            # constructor built, one attribute per segment, each subscript on
+            # the segment it indexes. The group field is a component attribute
+            # (`mangle`); everything below it is a group-class attribute.
+            path = "".join(
+                f".{mangle(n) if k == 0 else reg_attr(n)}"
+                + (f"[{self.expr(i)}]" if i is not None else "")
+                for k, (n, i) in enumerate(chain))
+            return self._awaited(
+                f"{recv}{path}.{method}(" + ", ".join(args) + ")", call)
         name = reg_symbol(acc.segs, acc.name, method)
         # AWAITED: every register accessor except `_addr` crosses the seam, and
         # `_addr` is never called from here -- a body says `regs.CSR.read()`,

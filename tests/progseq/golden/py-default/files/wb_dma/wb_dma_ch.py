@@ -430,13 +430,13 @@ class WbDmaCh(object):
         """
         sz = wb_dma_sz_s()
         csr = wb_dma_csr_s()
-        self.regs_adr0_write_val(cfg.src)
-        self.regs_am0_write_val(cfg.src_mask)
-        self.regs_adr1_write_val(cfg.dst)
-        self.regs_am1_write_val(cfg.dst_mask)
+        self.regs.adr0.write_val(cfg.src)
+        self.regs.am0.write_val(cfg.src_mask)
+        self.regs.adr1.write_val(cfg.dst)
+        self.regs.am1.write_val(cfg.dst_mask)
         sz.tot_sz = cfg.tot_sz
         sz.chk_sz = cfg.chk_sz
-        self.regs_sz_write(sz)
+        self.regs.sz.write(sz)
         # CH_EN is what arms the channel, so it must not ride along with the
         # configuration write.
         csr.ch_en = 0
@@ -455,7 +455,7 @@ class WbDmaCh(object):
         csr.ine_done = cfg.int_on_done
         csr.ine_err = cfg.int_on_err
         csr.ine_chk_done = cfg.int_on_chunk
-        self.regs_csr_write(csr)
+        self.regs.csr.write(csr)
 
     def probe_status(self):
         """Decode one read of CHn_CSR into a status. The unguarded primitive both
@@ -490,7 +490,7 @@ class WbDmaCh(object):
            hazard, and the read is a side effect every time.
         """
         csr = wb_dma_csr_s()
-        csr = self.regs_csr_read()
+        csr = self.regs.csr.read()
         if csr.err == 1:
             return wb_dma_status_e.WB_DMA_ERROR
         if csr.done == 1:
@@ -525,7 +525,7 @@ class WbDmaCh(object):
         # pretend.
         if not (self.caps.ars):
             return
-        self.regs_csr_write_val_masked(64, (enable & 1) << 6)
+        self.regs.csr.write_val_masked(64, (enable & 1) << 6)
 
     def set_software_pointer(self, ptr, enable):
         """Publish how far a software reader has drained a FIFO in memory.
@@ -558,7 +558,7 @@ class WbDmaCh(object):
         # this runs against a live channel.
         sw.ptr = ptr
         sw.en = enable
-        self.regs_swptr_write(sw)
+        self.regs.swptr.write(sw)
 
     def stop_channel_start(self):
         """Write STOP to abort whatever is running on this channel, and return.
@@ -602,7 +602,7 @@ class WbDmaCh(object):
            the current WISHBONE cycle retires? That decides whether an abort can
            be considered delivered on return, which matters post-silicon.
         """
-        self.regs_csr_write_val_masked(512, 512)
+        self.regs.csr.write_val_masked(512, 512)
 
     def transfer_list_start(self, head):
         """Point a channel at a descriptor list and arm it, returning with the chain
@@ -644,14 +644,14 @@ class WbDmaCh(object):
         # Step 1: point the channel at the head of the list. The DMA fetches
         # descriptors from interface 0 regardless of which interface the data
         # moves on, so `head` must be IF0-reachable.
-        self.regs_desc_write_val((head & 0xffffffff))
+        self.regs.desc.write_val((head & 0xffffffff))
         # Steps 3 and 4, in that order and as TWO WRITES, deliberately: the
         # device requires them separate, and write_fields({"use_ed","ch_en"},
         # {1,1}) would coalesce them into one bus read-modify-write -- that is
         # what the plural form is for. Each of these is still a
         # read-modify-write in its own right (§21.14.1).
-        self.regs_csr_write_val_masked(128, 128)
-        self.regs_csr_write_val_masked(1, 1)
+        self.regs.csr.write_val_masked(128, 128)
+        self.regs.csr.write_val_masked(1, 1)
 
     def transfer_single_start(self, cfg):
         """Program a channel and arm it, returning with the transfer running.
@@ -694,7 +694,7 @@ class WbDmaCh(object):
         # Arm. write_field is a read-modify-write (§21.14.1), so the
         # configuration just written survives; the read clears the read-to-clear
         # status bits, harmless here because the channel has not started yet.
-        self.regs_csr_write_val_masked(1, 1)
+        self.regs.csr.write_val_masked(1, 1)
 
     def wait_hint(self):
         """Wait until the device may have progressed.

@@ -272,9 +272,9 @@ class WbDma(object):
         vec.ch = channel_mask
         _subject = bank
         if _subject == wb_dma_int_bank_e.WB_DMA_INT_A:
-            self.regs_int_msk_a_write(vec)
+            self.regs.int_msk_a.write(vec)
         elif _subject == wb_dma_int_bank_e.WB_DMA_INT_B:
-            self.regs_int_msk_b_write(vec)
+            self.regs.int_msk_b.write(vec)
         else:
             _pss_error('configure_interrupt_routing: unmatched match subject' + " (%r)" % (_subject,))
 
@@ -300,9 +300,9 @@ class WbDma(object):
         """
         gcsr = wb_dma_gcsr_s()
         gcsr.pause = pause
-        self.regs_csr_write(gcsr)
+        self.regs.csr.write(gcsr)
         while True:
-            gcsr = self.regs_csr_read()
+            gcsr = self.regs.csr.read()
             if gcsr.pause == pause:
                 break
             # yield: nothing to yield to on this target
