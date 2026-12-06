@@ -172,6 +172,46 @@ def test_select_skips_a_branch_whose_constraints_cannot_hold(tmp_path, capfd):
     assert out["c"] == out["py"]
 
 
+PARALLEL = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+resource r_r {}
+component t_p : fixture_c {
+    pool [2] r_r rs;
+    bind rs *;
+    action a {
+        lock r_r r;
+        exec body { bit[32] id = r.instance_id; print("r=%d", id); }
+    }
+    action t_par : test_a {
+        activity {
+            repeat (16) {
+                parallel {
+                    do a;
+                    do a with { r.instance_id == 1; };
+                }
+            }
+        }
+    }
+}
+"""
+
+
+def test_parallel_lockers_look_ahead_for_a_constrained_branch(tmp_path, capfd):
+    """A free locker in an earlier branch leaves the instance a later,
+    constrained one needs, on both engines (G5, bug 27)."""
+    p = tmp_path / "par.pss"
+    p.write_text(PARALLEL)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_p", functions=["*"])
+    for engine in ("py", "c"):
+        s = bc_session.Session(m, seed=1, memory=Memory(), engine=engine)
+        s.run_entry(bc_session.entries(m)["t_par"], "t_par")
+        ids = [w for w in capfd.readouterr().out.split() if w.startswith("r=")]
+        assert sorted(ids) == ["r=0"] * 16 + ["r=1"] * 16, (engine, ids)
+
+
 def test_the_engine_comes_from_the_environment(model, monkeypatch):
     monkeypatch.setenv("PSSC_ENGINE", "c")
     assert bc_session.Session(model).engine == "c"
