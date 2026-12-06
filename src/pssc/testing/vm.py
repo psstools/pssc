@@ -168,8 +168,9 @@ class Ctx:
         ``platform.raise_irq(irq)`` if the platform has one. A handler
         with a parameter (``notify_irq(int irq)``) gets ``irq``; one with
         none still works (bug 28). Returns the
-        handler call (be-bc ``HostCall``; ``on_done`` runs when it ends),
-        or None when it isn't delivered or the C engine runs (bug 6).
+        handler call (be-bc ``HostCall``, or rt-eng ``IrqCall`` on the C
+        engine; ``on_done`` runs when it ends), or None when it isn't
+        delivered (bug 6).
 
         It is delivered when the session has an interrupt handler
         (``Session.irq_entry``): the host calls the handler, an exported
@@ -182,7 +183,7 @@ class Ctx:
         delivered = False
         call = None
         if self.vm is None and s.engine == "c":
-            s._c_irq(irq)
+            call = s._c_irq(irq)
         if self.vm is not None:
             delivered = s.irq_entry is not None
             if delivered:
@@ -747,16 +748,17 @@ class Session(bc_session.Session):
                        if e.coro == self.irq_entry and e.kind == "function")
         return {"irq": irq, "live": lambda eng: setattr(self, "_c_engine", eng)}
 
-    def _c_irq(self, irq: int) -> None:
+    def _c_irq(self, irq: int):
         """``Ctx.raise_irq`` on the C engine: the running engine starts the
         handler (its trace has the ``notify`` event, as the VM's); with no
         handler, the ``notify`` event and sanitizer finding are made where the
-        trace reaches the access or import in progress."""
+        trace reaches the access or import in progress. Returns the handler
+        call (rt-eng ``IrqCall``: ``on_done`` once the handler returns), or
+        None with no handler."""
         if self.irq_entry is not None and self._c_engine is not None:
-            from zuspec.rt.eng.host import N_IRQ
-            self._c_engine.notify(N_IRQ, irq)
-        else:
-            self._c_undelivered.append((self._c_served, irq))
+            return self._c_engine.raise_irq(irq)
+        self._c_undelivered.append((self._c_served, irq))
+        return None
 
     def _undelivered(self, irq: int) -> None:
         self.events.host("notify", {"irq": irq, "delivered": False})
