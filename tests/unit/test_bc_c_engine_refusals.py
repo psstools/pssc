@@ -8,11 +8,9 @@ such a model ran: an inferred producer's consumer failed its solve as plain
   (docs/design/pssvm-in-practice.md §2.1, rule 2): uid numbering, and a
   stream that needs an inferred partner (through shapes since G4d; the
   image's shape section counts such streams, G7).
-* An inferred buffer producer is needed only when the solve cannot do
-  without one, so a model with candidates may run correctly (the corpus's
-  flow.state.basic does). Those run, and a solve that fails with INFER
-  constraints in its cone says that inference is what is missing.
-* An inferred state writer the C engine now runs itself, as pyvm does.
+* An inferred state writer or buffer producer the C engine now runs
+  itself, as pyvm does; a solve no inferred action can help says that
+  inference is what is missing.
 
 The models are the corpus cases bc-sim.toml lists for these defects.
 """
@@ -29,7 +27,6 @@ ADAPTERS = os.path.join(HERE, "..", "compliance", "adapters")
 
 
 @pytest.mark.parametrize("case, why", [
-    ("flow/buffer_infer_data", "may need an inferred action"),       # at the solve
     ("flow/stream_infer", "image not runnable: action inference"),   # at load
     ("act/uid", "image not runnable: action uid numbering"),         # at load
 ])
@@ -52,6 +49,18 @@ def test_the_c_engine_infers_a_missing_state_writer():
     from pssc.testing import native
     from zuspec.rt.eng.host import Engine, run_sync
     model = _lower_corpus("flow/state_infer_writer")
+    eng = Engine(native.engine_lib(True), model.to_bytes())
+    entry = next(n for n, e in model.entries.items() if e.coro == model.entry_coro)
+    run_sync(eng.call("", obj_slots=native._action_obj(model, entry)))
+
+
+def test_the_c_engine_infers_a_missing_buffer_producer():
+    """The C engine runs an inferred buffer producer before its consumer,
+    with its output pinned to what the consumer accepts, as pyvm does."""
+    pytest.importorskip("zuspec.rt.eng.host")
+    from pssc.testing import native
+    from zuspec.rt.eng.host import Engine, run_sync
+    model = _lower_corpus("flow/buffer_infer_data")
     eng = Engine(native.engine_lib(True), model.to_bytes())
     entry = next(n for n, e in model.entries.items() if e.coro == model.entry_coro)
     run_sync(eng.call("", obj_slots=native._action_obj(model, entry)))
