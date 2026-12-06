@@ -82,7 +82,13 @@ def explain_unsat(model, exc) -> None:
 
             u = _unsat(model.problems[err["solve"]], pins)
         elif err.get("act") is not None:
-            u = _cone_unsat(model, err, pins)
+            msg, core = _act_unsat(model, err, pins)
+            exc.args = (msg,) + exc.args[1:]
+            err["message"] = msg
+            exc.core = core
+            if core:
+                err["core"] = [f"{c.file}:{c.line}" for c in core]
+            return
         else:
             return
     except Exception:       # noqa: BLE001 - the engine's error stands
@@ -93,6 +99,50 @@ def explain_unsat(model, exc) -> None:
         exc.args = (f"{exc.args[0] if exc.args else ''}; {detail}",) + exc.args[1:]
         err["message"] = exc.args[0]
         err["core"] = [f"{c.file}:{c.line}" for c in u.core]
+
+
+def _act_unsat(model, err, pins):
+    """be-bc ``Activation``'s text for the C engine's unsat activation
+    (G3): a static refusal of the entry (``refuse_problems``), a parallel
+    branch that cannot lock (``"par"``, as ``_footprints``) or an unsat
+    cone (``_unsat``'s first part; the node is the cone's first, a guess at
+    the one pyvm solves it at)."""
+    from zuspec.be.bc.interp.activation import Activation, _domain_value
+
+    t = model.activations[err["act"]]
+    if err.get("par") is not None:
+        n = t.nodes[err["node"]]
+        pools = ", ".join(sorted("%s@%d" % (t.pools[p].name, t.pools[p].inst)
+                                 for p in t.par[err["par"]].shared))
+        return ("branch %d of a parallel cannot lock: %r (%s) has no "
+                "instance of %s left that the other branches do not lock "
+                "(LRM 11.3.4: concurrent claims are not serialized)"
+                % (err["branch"], n.path or "<root>", n.type_qname, pools)), []
+    probs = getattr(t.tree, "flow_problems", None)
+    if probs:
+        from zuspec.ir.core.xf.validate import UnsupportedConstructError
+        return str(UnsupportedConstructError(probs[0].message, loc=probs[0].loc)), []
+    ci = err["cone"]
+    cone = t.cones[ci]
+    co = t.cone_of
+    n = t.nodes[min(x for x, c in (co.items() if hasattr(co, "items") else enumerate(co))
+                    if c == ci)]
+    cons = "; ".join(t.con_text(cone, i) for i in err.get("enabled", [])) or "(none)"
+    fixed = ", ".join(
+        "%s=%s" % (cone.vars[i].name,
+                   "list" if cone.vars[i].array else _domain_value(val, cone.vars[i]))
+        for i, val in pins.items()) or "(none)"
+    msg = ("no values for traversal %r (%s) satisfy the constraints in force: "
+           "%s; with %s" % (n.path or "<root>", n.type_qname, cons, fixed))
+
+    class _Act:     # what Activation._conflict reads of its activation
+        _owner, _con_own, _conflict = Activation._owner, Activation._con_own, Activation._conflict
+
+    a = _Act()
+    a.t = t
+    text, core = a._conflict(cone, err.get("enabled", []),
+                             [(i, cone.vars[i], val) for i, val in pins.items()])
+    return (msg + "; " + text if text else msg), core
 
 
 def _cone_unsat(model, err, pins):

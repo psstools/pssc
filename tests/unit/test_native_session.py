@@ -212,6 +212,47 @@ def test_parallel_lockers_look_ahead_for_a_constrained_branch(tmp_path, capfd):
         assert sorted(ids) == ["r=0"] * 16 + ["r=1"] * 16, (engine, ids)
 
 
+UNSAT = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+resource r_r {}
+component t_u : fixture_c {
+    pool [2] r_r rs;
+    bind rs *;
+    action a { lock r_r r; }
+    action b { rand bit[4] x; constraint x == 1; }
+    action t_over : test_a {
+        activity { parallel { do a; do a; do a; } }
+    }
+    action t_conf : test_a {
+        activity { do b with { x == 2; }; }
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("entry, text", [
+    ("t_over", "branch 2 of a parallel cannot lock: "),
+    ("t_conf", "no values for traversal "),
+])
+def test_unsat_scenarios_explain_why_on_both_engines(tmp_path, entry, text):
+    """The C engine's unsat activation reads as pyvm's (G3): a parallel
+    branch that cannot lock, a traversal whose constraints conflict."""
+    p = tmp_path / "unsat.pss"
+    p.write_text(UNSAT)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_u", functions=["*"])
+    msgs = {}
+    for engine in ("py", "c"):
+        s = bc_session.Session(m, seed=1, memory=Memory(), engine=engine)
+        with pytest.raises(Exception) as ei:
+            s.run_entry(bc_session.entries(m)[entry], entry)
+        msgs[engine] = str(ei.value)
+    assert msgs["py"].startswith(text), msgs
+    assert msgs["c"] == msgs["py"]
+
+
 def test_the_engine_comes_from_the_environment(model, monkeypatch):
     monkeypatch.setenv("PSSC_ENGINE", "c")
     assert bc_session.Session(model).engine == "c"
@@ -620,15 +661,15 @@ def test_an_activity_with_constraints_solves_alike_on_both_engines(cone_model, s
 
 
 def test_an_unsatisfiable_activity_constraint_fails_on_both_engines(tmp_path_factory):
-    """P4.10d1: a cone with no solution stops the run on both engines (C
-    names no constraint: ZBC_ERR_SOLVE_UNSAT, without pyvm's text)."""
+    """P4.10d1: a cone with no solution stops the run on both engines, with
+    pyvm's text (G3)."""
     from zuspec.be.bc.interp.activation import ScopeUnsatError
     from zuspec.rt.eng.host import NativeError
     model = _act_model(tmp_path_factory, ACTIVITIES[:ACTIVITIES.rindex("}")]
         + "    action t_un : test_a { activity { do A; do R with { v > 20; }; } }\n}\n")
     with pytest.raises(ScopeUnsatError, match="v > 20"):
         _comp_after(model, "t_un", "py", 0)
-    with pytest.raises(NativeError, match="unsatisfiable"):
+    with pytest.raises(NativeError, match="v > 20"):
         _comp_after(model, "t_un", "c", 0)
 
 
@@ -814,14 +855,14 @@ def test_resource_claims_choose_alike_on_both_engines(res_model, symbol, seed):
 
 def test_a_claim_no_instance_can_take_fails_on_both_engines(tmp_path_factory):
     """P4.10e1: a share concurrent with a lock of the only instance has no
-    solution on either engine (C: ZBC_ERR_SOLVE_UNSAT, without pyvm's text)."""
+    solution on either engine, with pyvm's text (G3)."""
     from zuspec.be.bc.interp.activation import ScopeUnsatError
     from zuspec.rt.eng.host import NativeError
     model = _act_model(tmp_path_factory, FLOW.replace("@MORE@", RES.replace(
         "pool [3]", "pool [1]")))
     with pytest.raises(ScopeUnsatError):
         _comp_after(model, "t_rp", "py", 0)
-    with pytest.raises(NativeError, match="unsatisfiable"):
+    with pytest.raises(NativeError, match="lock 1 instances of resource pool chp"):
         _comp_after(model, "t_rp", "c", 0)
 
 
@@ -849,5 +890,5 @@ def test_parallel_locks_a_pool_cannot_split_fail_on_both_engines(tmp_path_factor
         "pool [3]", "pool [1]")))
     with pytest.raises(ScopeUnsatError):
         _comp_after(model, "t_pl", "py", 0)
-    with pytest.raises(NativeError, match="unsatisfiable"):
+    with pytest.raises(NativeError, match="has no instance of chp@0 left"):
         _comp_after(model, "t_pl", "c", 0)
