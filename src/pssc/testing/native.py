@@ -34,7 +34,8 @@ ENGINE_C_EVENTS = _c_events()
 #: ``zbrt_load``'s options for a test run: no per-frame step budget, as on
 #: the Python VM, which counts none -- the engine's default (10M steps, ~20 ms)
 #: stopped a test there that passes here. Runaway polls are the sanitizers'.
-ENGINE_OPTS = "step_limit=0"
+#: Verbosity MEDIUM (2), be-bc's VM default; the engine's is 0 (NONE).
+ENGINE_OPTS = "step_limit=0,verbosity=2"
 
 #: ops the C engine refuses (rt-eng tests/test_ops_match_model.py
 #: ``NATIVE_OP_GAPS``; P4.10)
@@ -258,6 +259,14 @@ def engine_lib(solver: bool = False) -> str:
     return out
 
 
+def print_message(severity: int, level: int, text: str) -> None:
+    """Print message() and print() text as be-bc's VM does (in order, as
+    formatted); error() and fatal() stop the run, which raises."""
+    from zuspec.rt.eng.host import MSG_INFO
+    if severity == MSG_INFO:
+        print(text, flush=True)
+
+
 def run_test(model, symbol: str, seed: int, memory=None,
              imports=None, events=None, watch: int = 0,
              keep=None, setup=(), teardown=(),
@@ -295,6 +304,7 @@ def run_test(model, symbol: str, seed: int, memory=None,
     imports = imports or RecordingImportProvider()
     opts = ENGINE_OPTS + ",seed_mode=" + seed_mode
     with Engine(lib, model.to_bytes(), opts=opts) as eng:
+        eng.on_message(print_message)
         if watch and events is not None:
             eng.trace(data.extend, watch & ENGINE_C_EVENTS)
         names = model.components.names
@@ -424,6 +434,7 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
     imports = imports or RecordingImportProvider()
     eng = Engine(engine_lib(needs_solver(model)), model.to_bytes(),
                  opts=ENGINE_OPTS)
+    eng.on_message(print_message)
     names = model.components.names
 
     def run(on_stop):
