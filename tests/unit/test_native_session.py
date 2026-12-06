@@ -128,6 +128,50 @@ def test_messages_print_the_same_on_both_engines(tmp_path, capsys):
     assert out["py"] == out["c"] == "addr=0x4000 sz=16\nprinted 3\n"
 
 
+SELECT = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+component t_s : fixture_c {
+    action x_a {
+        rand bit[32] in [1..3] ch;
+        rand bit[32] tag;
+        exec body { bit[32] t = tag; print("tag=%d", t); }
+    }
+    action t_sel : test_a {
+        activity {
+            repeat (40) {
+                select {
+                    [1]: do x_a with { tag == 1; };
+                    [1]: do x_a with { tag == 2; ch == 5; };
+                    [3]: do x_a with { tag == 3; };
+                }
+            }
+        }
+    }
+}
+"""
+
+
+def test_select_skips_a_branch_whose_constraints_cannot_hold(tmp_path, capfd):
+    """A select branch with no values for its traversal is never chosen,
+    and the C engine draws the same branches as the Python VM (G4)."""
+    p = tmp_path / "sel.pss"
+    p.write_text(SELECT)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_s", functions=["*"])
+    out = {}
+    for engine in ("py", "c"):
+        s = bc_session.Session(m, seed=1, memory=Memory(), engine=engine)
+        s.run_entry(bc_session.entries(m)["t_sel"], "t_sel")
+        out[engine] = [w for w in capfd.readouterr().out.split()
+                       if w.startswith("tag=")]
+    tags = out["py"]
+    assert len(tags) == 40 and "tag=2" not in tags, out["py"]
+    assert {"tag=1", "tag=3"} <= set(tags)
+    assert out["c"] == out["py"]
+
+
 def test_the_engine_comes_from_the_environment(model, monkeypatch):
     monkeypatch.setenv("PSSC_ENGINE", "c")
     assert bc_session.Session(model).engine == "c"
