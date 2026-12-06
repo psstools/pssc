@@ -97,6 +97,37 @@ def test_a_failing_mock_fails_the_test_on_both(model):
     assert py[1] == c[1]
 
 
+MESSAGES = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+component t_m : fixture_c {
+    @pssunit_pkg::test
+    function void t_msg() {
+        bit[32] addr = 0x4000;
+        message(LOW, "addr=0x%x sz=%d", addr, 16);
+        message(HIGH, "too verbose");
+        print("printed %d", 3);
+    }
+}
+"""
+
+
+def test_messages_print_the_same_on_both_engines(tmp_path, capsys):
+    """message() at or below MEDIUM, and print(), reach stdout in order on
+    the C engine as on the Python VM (G7)."""
+    p = tmp_path / "msg.pss"
+    p.write_text(MESSAGES)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_m", functions=["*"])
+    out = {}
+    for engine in ("py", "c"):
+        bc_session.Session(m, seed=1, memory=Memory(),
+                           engine=engine).run_test("t_m::t_msg")
+        out[engine] = capsys.readouterr().out
+    assert out["py"] == out["c"] == "addr=0x4000 sz=16\nprinted 3\n"
+
+
 def test_the_engine_comes_from_the_environment(model, monkeypatch):
     monkeypatch.setenv("PSSC_ENGINE", "c")
     assert bc_session.Session(model).engine == "c"

@@ -745,6 +745,7 @@ class _CEngine:
         self.api, self.seam = api, _Seam(api.model, imp)
         self.eng = Engine(native.engine_lib(native.needs_solver(api.model)),
                           vm.data, native.ENGINE_OPTS)
+        self.eng.on_message(native.print_message)
 
     def construct(self, args) -> None:
         self.eng.construct()
