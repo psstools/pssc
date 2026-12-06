@@ -627,3 +627,45 @@ def test_findings_are_sanitizer_events_on_c(suite):
     s.run_test("s_f::t_rules")
     assert [e.detail["name"] for e in sink.events
             if e.kind == "sanitizer"] == ["access-rule", "access-rule"]
+
+
+ARR = """\
+import addr_reg_pkg::*;
+import pssunit_pkg::*;
+
+component e_c {
+    s_pkg::grp_c regs;
+    action poke_a { exec body { comp.regs.id.write_val(1); } }
+}
+
+component a_f : fixture_c {
+    e_c es[2];
+    exec init_down {
+        es[0].regs.set_handle(make_handle_from_handle(0, 0x1000));
+        es[1].regs.set_handle(make_handle_from_handle(0, 0x2000));
+    }
+    action t_poke : test_a {
+        activity {
+            do e_c::poke_a with { comp == this.comp.es[1]; };
+            do e_c::poke_a with { comp == this.comp.es[0]; };
+        }
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("engine", ["py", "c"])
+def test_access_rule_names_the_array_element(tmp_path, engine, monkeypatch,
+                                             capsys):
+    # G8: on C a register of es[1] in an action was taken for es[0]'s
+    from pssc.cli import main
+    from pssc.testing import cmd
+    f = tmp_path / "arr.pss"
+    f.write_text(SUITE.split("component s_f")[0] + ARR.split("\n", 2)[2])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cmd, "LAST_FAILED", str(tmp_path / "lastfailed"))
+    main(["test", str(f), "a_f::t_poke", "--platform", "fake",
+          "--engine", engine, "--targets", "none", "--no-ctrf", "--seed", "1"])
+    out = capsys.readouterr().out
+    assert "write to read-only register es[1].regs.id (0x2004)" in out, out
+    assert "write to read-only register es[0].regs.id (0x1004)" in out, out
