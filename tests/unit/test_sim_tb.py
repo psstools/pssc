@@ -1729,9 +1729,9 @@ _CLAIM_CASES = ["mem/claim_region", "mem/claim_disjoint", "mem/handle_from_claim
 #: partners through shapes, which the image carries (scenario-shapes G7)
 _INFER_CASES = ["flow/state_infer_writer"]
 _SHAPE_CASES = ["flow/buffer_infer_data", "flow/buffer_infer_chain",
-                "resource/prevents_inference"]
+                "resource/prevents_inference", "flow/atomic_no_infer_inside"]
 #: the shape cases the C engine does not run as pyvm does yet
-_SHAPE_CASES_OPEN = ["flow/stream_infer", "flow/atomic_no_infer_inside"]
+_SHAPE_CASES_OPEN = ["flow/stream_infer"]
 
 
 def _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases, min_trace=2, dpi=False):
@@ -1884,9 +1884,7 @@ def test_sim_escaped_handle_matches_standalone_dpi_native(tmp_path, monkeypatch)
 @pytest.mark.parametrize("cases", [
     _INFER_CASES, _SHAPE_CASES,
     pytest.param(_SHAPE_CASES_OPEN, marks=pytest.mark.xfail(
-        strict=True, reason="C shape inference differs from pyvm: an inferred node "
-        "runs after the atomic block's first action, and stream inference is "
-        "refused at load"))], ids=["state", "shapes", "shapes-open"])
+        strict=True, reason="the C engine refuses stream inference at load"))], ids=["state", "shapes", "shapes-open"])
 def test_sim_inferred_actions_match_standalone_dpi_native(tmp_path, monkeypatch, cases):
     """The inference corpus runs on the C engine in the bench as it runs
     alone on pyvm, inferred actions named as such (A10d)."""
