@@ -329,10 +329,34 @@ _UNSAT_WHY = (r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: no values .*"
               r"fixed by the caller: sz=9000")
 
 
+def _traced_cov(dma, tmp_path, ext):
+    """+pssvm.trace=DIR: each traverse (and each typed call) writes a trace,
+    named for its action and its count (``ext``: ``ndjson`` on pyvm,
+    ``pstrace`` on C), which `pssc cov from-trace` reads; its report."""
+    tr = tmp_path / "traces"
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}",
+                        f"+pssvm.trace={tr}"],
+                       cwd=tmp_path, capture_output=True, text=True,
+                       timeout=120, env=_env())
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "BYNAME 1 MEM2PERIPH 2" in out, out
+    files = sorted(p.name for p in tr.iterdir())
+    assert f"dma_c.xfer_a.1.{ext}" in files, (files, out)
+    assert f"PSSVM-TRACE: {tr / f'dma_c.xfer_a.1.{ext}'}" in out, out
+    assert cli.main(["cov", "from-trace", str(tr), "--image", str(dma),
+                     "-o", str(tmp_path / "sim.json")]) == 0
+    rep = json.loads((tmp_path / "sim.json").read_text())
+    assert rep, rep
+    return rep
+
+
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
 def test_verilator_runs_the_generated_api_native(dma, tmp_path):
-    """The generated API runs on the C engine over DPI-C as on pyvm (A10d)."""
+    """The generated API runs on the C engine over DPI-C as on pyvm (A10d),
+    and +pssvm.trace writes the same per-run traces (G9)."""
     _run_generated_api(dma, tmp_path, "c")
+    _traced_cov(dma, tmp_path, "pstrace")
 
 
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
@@ -347,23 +371,7 @@ def test_verilator_generated_api_explains_unsat_native(dma, tmp_path):
 def test_verilator_runs_the_generated_api(dma, tmp_path):
     out = _run_generated_api(dma, tmp_path, "py")
     assert re.search(_UNSAT_WHY, out), out
-    # +pssvm.trace=DIR: each traverse (and each typed call) writes a trace,
-    # named for its action and its count, which `pssc cov from-trace` reads
-    tr = tmp_path / "traces"
-    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}",
-                        f"+pssvm.trace={tr}"],
-                       cwd=tmp_path, capture_output=True, text=True,
-                       timeout=120, env=_env())
-    out = r.stdout
-    assert r.returncode == 0, out + r.stderr
-    assert "BYNAME 1 MEM2PERIPH 2" in out, out
-    files = sorted(p.name for p in tr.iterdir())
-    assert "dma_c.xfer_a.1.ndjson" in files, (files, out)
-    assert f"PSSVM-TRACE: {tr / 'dma_c.xfer_a.1.ndjson'}" in out, out
-    assert cli.main(["cov", "from-trace", str(tr), "--image", str(dma),
-                     "-o", str(tmp_path / "sim.json")]) == 0
-    rep = json.loads((tmp_path / "sim.json").read_text())
-    assert rep, rep
+    _traced_cov(dma, tmp_path, "ndjson")
 
 
 def _hashes(path):

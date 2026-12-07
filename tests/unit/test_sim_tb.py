@@ -756,7 +756,7 @@ module bench_tb;
     plat = new(out);
     void'($value$plusargs("pssvm.img=%s", img));
     void'($value$plusargs("pssvm.trace=%s", dir));
-    void'($value$plusargs("pssvm.tb.opts=%s", opts));   // C: trace=<file>
+    void'($value$plusargs("pssvm.tb.opts=%s", opts));
     eng = pssvm_pkg::pssvm::load(img, opts).runtime();
     ctxt = new(eng, plat);
     bench = eng.bench_failed();
@@ -774,9 +774,9 @@ endmodule
 
 
 def _bench_fail(tmp_path, pss, tb, mdir, dpi):
-    """Run bench ``tb`` over ``pss``, traced, on the C engine (``dpi``: the
-    binary trace of the load option ``trace=``) or pyvm (``+pssvm.trace``,
-    NDJSON per test); returns its output and the trace's ``bench`` details."""
+    """Run bench ``tb`` over ``pss``, traced (``+pssvm.trace``, a file per
+    test), on the C engine (``dpi``: the binary form) or pyvm (NDJSON);
+    returns its output and the trace's ``bench`` details."""
     import json
     from pssc import driver
     from pssc.testing import bc_session
@@ -794,15 +794,17 @@ def _bench_fail(tmp_path, pss, tb, mdir, dpi):
     env = _env()
     if dpi:
         env.pop("PYTHONPATH")          # no Python in the simulation
-    tr = "+pssvm.tb.opts=trace=" + str(d / "c.trace") if dpi else f"+pssvm.trace={d}"
-    r = subprocess.run([str(tmp_path / mdir / "simv"), f"+pssvm.img={img}", tr],
+    r = subprocess.run([str(tmp_path / mdir / "simv"), f"+pssvm.img={img}", f"+pssvm.trace={d}"],
                        cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
     m = re.search(r"PSSVM-TEST: FAIL top_a bench=1 probes=2 trace=(\S*)", out)
     assert m, out + r.stderr
     if dpi:
-        _, _, evs = binary.read((d / "c.trace").read_bytes())
+        assert m.group(1).endswith(".pstrace"), out
+        _, _, evs = binary.read(Path(m.group(1)).read_bytes())
+        # each event with its sim time, as pyvm's
+        assert evs and all("t" in e for e in evs), evs[:3]
     else:
         evs = [json.loads(ln) for ln in Path(m.group(1)).read_text().splitlines() if ln]
     return out, [e["detail"] for e in evs if e.get("kind") == "bench"]
