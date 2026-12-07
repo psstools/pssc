@@ -1879,9 +1879,13 @@ def test_sim_escaped_handle_matches_standalone_dpi_native(tmp_path, monkeypatch)
 
 
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
-@pytest.mark.parametrize("cases", [_INFER_CASES, _SHAPE_CASES], ids=["state", "shapes"])
-@pytest.mark.xfail(strict=True, reason="the C engine infers no actions until M14: the "
-                   "solve is unsatisfiable")
+@pytest.mark.parametrize("cases", [
+    _INFER_CASES,
+    pytest.param(_SHAPE_CASES, marks=pytest.mark.xfail(
+        strict=True, reason="C shape inference differs from pyvm: inferred producers "
+        "draw other values (buffer_infer_data/chain), an inferred node runs after "
+        "the atomic block's first action, a resource-blocked case is unsatisfiable, "
+        "and stream inference is refused at load"))], ids=["state", "shapes"])
 def test_sim_inferred_actions_match_standalone_dpi_native(tmp_path, monkeypatch, cases):
     """The inference corpus runs on the C engine in the bench as it runs
     alone on pyvm, inferred actions named as such (A10d)."""

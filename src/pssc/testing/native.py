@@ -24,7 +24,7 @@ def _c_events() -> int:
     from zuspec.be.bc.trace import events as ev
     return (ev.EV_STMT | ev.EV_CALL | ev.EV_ACCESS | ev.EV_IMPORT
             | ev.EV_MESSAGE | ev.EV_CHAN | ev.EV_BRANCH | ev.EV_NOTIFY
-            | ev.EV_SOLVE)
+            | ev.EV_SOLVE | ev.EV_ACTION)
 
 
 #: the debug events the C engine raises (rt-eng zbc_events.c); a session's
