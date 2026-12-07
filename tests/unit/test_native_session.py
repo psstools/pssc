@@ -97,6 +97,162 @@ def test_a_failing_mock_fails_the_test_on_both(model):
     assert py[1] == c[1]
 
 
+MESSAGES = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+component t_m : fixture_c {
+    @pssunit_pkg::test
+    function void t_msg() {
+        bit[32] addr = 0x4000;
+        message(LOW, "addr=0x%x sz=%d", addr, 16);
+        message(HIGH, "too verbose");
+        print("printed %d", 3);
+    }
+}
+"""
+
+
+def test_messages_print_the_same_on_both_engines(tmp_path, capsys):
+    """message() at or below MEDIUM, and print(), reach stdout in order on
+    the C engine as on the Python VM (G7)."""
+    p = tmp_path / "msg.pss"
+    p.write_text(MESSAGES)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_m", functions=["*"])
+    out = {}
+    for engine in ("py", "c"):
+        bc_session.Session(m, seed=1, memory=Memory(),
+                           engine=engine).run_test("t_m::t_msg")
+        out[engine] = capsys.readouterr().out
+    assert out["py"] == out["c"] == "addr=0x4000 sz=16\nprinted 3\n"
+
+
+SELECT = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+component t_s : fixture_c {
+    action x_a {
+        rand bit[32] in [1..3] ch;
+        rand bit[32] tag;
+        exec body { bit[32] t = tag; print("tag=%d", t); }
+    }
+    action t_sel : test_a {
+        activity {
+            repeat (40) {
+                select {
+                    [1]: do x_a with { tag == 1; };
+                    [1]: do x_a with { tag == 2; ch == 5; };
+                    [3]: do x_a with { tag == 3; };
+                }
+            }
+        }
+    }
+}
+"""
+
+
+def test_select_skips_a_branch_whose_constraints_cannot_hold(tmp_path, capfd):
+    """A select branch with no values for its traversal is never chosen,
+    and the C engine draws the same branches as the Python VM (G4)."""
+    p = tmp_path / "sel.pss"
+    p.write_text(SELECT)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_s", functions=["*"])
+    out = {}
+    for engine in ("py", "c"):
+        s = bc_session.Session(m, seed=1, memory=Memory(), engine=engine)
+        s.run_entry(bc_session.entries(m)["t_sel"], "t_sel")
+        out[engine] = [w for w in capfd.readouterr().out.split()
+                       if w.startswith("tag=")]
+    tags = out["py"]
+    assert len(tags) == 40 and "tag=2" not in tags, out["py"]
+    assert {"tag=1", "tag=3"} <= set(tags)
+    assert out["c"] == out["py"]
+
+
+PARALLEL = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+resource r_r {}
+component t_p : fixture_c {
+    pool [2] r_r rs;
+    bind rs *;
+    action a {
+        lock r_r r;
+        exec body { bit[32] id = r.instance_id; print("r=%d", id); }
+    }
+    action t_par : test_a {
+        activity {
+            repeat (16) {
+                parallel {
+                    do a;
+                    do a with { r.instance_id == 1; };
+                }
+            }
+        }
+    }
+}
+"""
+
+
+def test_parallel_lockers_look_ahead_for_a_constrained_branch(tmp_path, capfd):
+    """A free locker in an earlier branch leaves the instance a later,
+    constrained one needs, on both engines (G5, bug 27)."""
+    p = tmp_path / "par.pss"
+    p.write_text(PARALLEL)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_p", functions=["*"])
+    for engine in ("py", "c"):
+        s = bc_session.Session(m, seed=1, memory=Memory(), engine=engine)
+        s.run_entry(bc_session.entries(m)["t_par"], "t_par")
+        ids = [w for w in capfd.readouterr().out.split() if w.startswith("r=")]
+        assert sorted(ids) == ["r=0"] * 16 + ["r=1"] * 16, (engine, ids)
+
+
+UNSAT = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+resource r_r {}
+component t_u : fixture_c {
+    pool [2] r_r rs;
+    bind rs *;
+    action a { lock r_r r; }
+    action b { rand bit[4] x; constraint x == 1; }
+    action t_over : test_a {
+        activity { parallel { do a; do a; do a; } }
+    }
+    action t_conf : test_a {
+        activity { do b with { x == 2; }; }
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("entry, text", [
+    ("t_over", "branch 2 of a parallel cannot lock: "),
+    ("t_conf", "no values for traversal "),
+])
+def test_unsat_scenarios_explain_why_on_both_engines(tmp_path, entry, text):
+    """The C engine's unsat activation reads as pyvm's (G3): a parallel
+    branch that cannot lock, a traversal whose constraints conflict."""
+    p = tmp_path / "unsat.pss"
+    p.write_text(UNSAT)
+    ctx = driver.translate([str(s) for s in sources.all_sources([str(p)])])
+    assert not ctx.errors
+    m = bc_session.lower(ctx, "t_u", functions=["*"])
+    msgs = {}
+    for engine in ("py", "c"):
+        s = bc_session.Session(m, seed=1, memory=Memory(), engine=engine)
+        with pytest.raises(Exception) as ei:
+            s.run_entry(bc_session.entries(m)[entry], entry)
+        msgs[engine] = str(ei.value)
+    assert msgs["py"].startswith(text), msgs
+    assert msgs["c"] == msgs["py"]
+
+
 def test_the_engine_comes_from_the_environment(model, monkeypatch):
     monkeypatch.setenv("PSSC_ENGINE", "c")
     assert bc_session.Session(model).engine == "c"
@@ -114,7 +270,7 @@ def test_a_binding_of_a_function_never_called_is_refused_on_c(model):
 
 def test_the_solver_is_linked_only_when_the_image_solves(model):
     assert not native.needs_solver(model)
-    assert native.engine_lib(False).endswith("libpssvm.so")
+    assert native.engine_lib(False).endswith("libzbrt.so")
 
 
 def _traced(model, engine, symbol="t_f::t_mock"):
@@ -505,15 +661,15 @@ def test_an_activity_with_constraints_solves_alike_on_both_engines(cone_model, s
 
 
 def test_an_unsatisfiable_activity_constraint_fails_on_both_engines(tmp_path_factory):
-    """P4.10d1: a cone with no solution stops the run on both engines (C
-    names no constraint: ZBC_ERR_SOLVE_UNSAT, without pyvm's text)."""
+    """P4.10d1: a cone with no solution stops the run on both engines, with
+    pyvm's text (G3)."""
     from zuspec.be.bc.interp.activation import ScopeUnsatError
     from zuspec.rt.eng.host import NativeError
     model = _act_model(tmp_path_factory, ACTIVITIES[:ACTIVITIES.rindex("}")]
         + "    action t_un : test_a { activity { do A; do R with { v > 20; }; } }\n}\n")
     with pytest.raises(ScopeUnsatError, match="v > 20"):
         _comp_after(model, "t_un", "py", 0)
-    with pytest.raises(NativeError, match="unsatisfiable"):
+    with pytest.raises(NativeError, match="v > 20"):
         _comp_after(model, "t_un", "c", 0)
 
 
@@ -699,14 +855,14 @@ def test_resource_claims_choose_alike_on_both_engines(res_model, symbol, seed):
 
 def test_a_claim_no_instance_can_take_fails_on_both_engines(tmp_path_factory):
     """P4.10e1: a share concurrent with a lock of the only instance has no
-    solution on either engine (C: ZBC_ERR_SOLVE_UNSAT, without pyvm's text)."""
+    solution on either engine, with pyvm's text (G3)."""
     from zuspec.be.bc.interp.activation import ScopeUnsatError
     from zuspec.rt.eng.host import NativeError
     model = _act_model(tmp_path_factory, FLOW.replace("@MORE@", RES.replace(
         "pool [3]", "pool [1]")))
     with pytest.raises(ScopeUnsatError):
         _comp_after(model, "t_rp", "py", 0)
-    with pytest.raises(NativeError, match="unsatisfiable"):
+    with pytest.raises(NativeError, match="lock 1 instances of resource pool chp"):
         _comp_after(model, "t_rp", "c", 0)
 
 
@@ -734,5 +890,5 @@ def test_parallel_locks_a_pool_cannot_split_fail_on_both_engines(tmp_path_factor
         "pool [3]", "pool [1]")))
     with pytest.raises(ScopeUnsatError):
         _comp_after(model, "t_pl", "py", 0)
-    with pytest.raises(NativeError, match="unsatisfiable"):
+    with pytest.raises(NativeError, match="has no instance of chp@0 left"):
         _comp_after(model, "t_pl", "c", 0)

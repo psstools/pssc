@@ -7,11 +7,18 @@ once per engine source and cached; libdv_solve is linked only for an image
 that solves.
 
 What the C engine cannot do yet is refused, not run on the Python VM, so a
-test that passes on ``c`` ran there: host-callable bindings, messages
-(``out``), activities with stream pools, resource pools over 63 or a node
-in no known instance (:func:`_plain_activity`), and
-the operations rt-eng lists as gaps (``ENGINE_C_GAPS``). A trace (``--trace``) is
-written from the events the C engine raises (``ENGINE_C_EVENTS``).
+test that passes on ``c`` ran there: heap values (run-time lists, string
+import results), activities with stream pools, resource pools over 64 or a
+node in no known instance (:func:`_plain_activity`), and the operations
+rt-eng lists as gaps (``ENGINE_C_GAPS``). A trace (``--trace``) is written
+from the events the C engine raises (``ENGINE_C_EVENTS``).
+
+The C engine does as pyvm does (c-engine parity, 2026-12): messages
+(``print_message``), interrupts from Python doubles (``Ctx.raise_irq``),
+``select`` skipping a branch that cannot run, parallel lock lookahead,
+action inference of state writers and buffer producers (chains included,
+none inside ``atomic``), address claims carried in buffers and state
+objects, and unsat errors in pyvm's words (:func:`_act_unsat`).
 """
 
 import hashlib
@@ -24,17 +31,18 @@ def _c_events() -> int:
     from zuspec.be.bc.trace import events as ev
     return (ev.EV_STMT | ev.EV_CALL | ev.EV_ACCESS | ev.EV_IMPORT
             | ev.EV_MESSAGE | ev.EV_CHAN | ev.EV_BRANCH | ev.EV_NOTIFY
-            | ev.EV_SOLVE)
+            | ev.EV_SOLVE | ev.EV_ACTION)
 
 
 #: the debug events the C engine raises (rt-eng zbc_events.c); a session's
 #: others (check, host events) are not in a C run's trace
 ENGINE_C_EVENTS = _c_events()
 
-#: ``pssvm_load``'s options for a test run: no per-frame step budget, as on
+#: ``zbrt_load``'s options for a test run: no per-frame step budget, as on
 #: the Python VM, which counts none -- the engine's default (10M steps, ~20 ms)
 #: stopped a test there that passes here. Runaway polls are the sanitizers'.
-ENGINE_OPTS = "step_limit=0"
+#: Verbosity MEDIUM (2), be-bc's VM default; the engine's is 0 (NONE).
+ENGINE_OPTS = "step_limit=0,verbosity=2"
 
 #: ops the C engine refuses (rt-eng tests/test_ops_match_model.py
 #: ``NATIVE_OP_GAPS``; P4.10)
@@ -81,7 +89,13 @@ def explain_unsat(model, exc) -> None:
 
             u = _unsat(model.problems[err["solve"]], pins)
         elif err.get("act") is not None:
-            u = _cone_unsat(model, err, pins)
+            msg, core = _act_unsat(model, err, pins)
+            exc.args = (msg,) + exc.args[1:]
+            err["message"] = msg
+            exc.core = core
+            if core:
+                err["core"] = [f"{c.file}:{c.line}" for c in core]
+            return
         else:
             return
     except Exception:       # noqa: BLE001 - the engine's error stands
@@ -92,6 +106,76 @@ def explain_unsat(model, exc) -> None:
         exc.args = (f"{exc.args[0] if exc.args else ''}; {detail}",) + exc.args[1:]
         err["message"] = exc.args[0]
         err["core"] = [f"{c.file}:{c.line}" for c in u.core]
+
+
+def _act_unsat(model, err, pins):
+    """be-bc ``Activation``'s text for the C engine's unsat activation
+    (G3): a static refusal of the entry (``refuse_problems``), a parallel
+    branch that cannot lock (``"par"``, as ``_footprints``) or an unsat
+    cone (``_unsat``'s first part; the node is the cone's first, a guess at
+    the one pyvm solves it at)."""
+    from zuspec.be.bc.interp.activation import Activation, _domain_value
+
+    t = model.activations[err["act"]]
+    if err.get("par") is not None:
+        n = t.nodes[err["node"]]
+        pools = ", ".join(sorted("%s@%d" % (t.pools[p].name, t.pools[p].inst)
+                                 for p in t.par[err["par"]].shared))
+        return ("branch %d of a parallel cannot lock: %r (%s) has no "
+                "instance of %s left that the other branches do not lock "
+                "(LRM 11.3.4: concurrent claims are not serialized)"
+                % (err["branch"], n.path or "<root>", n.type_qname, pools)), []
+    if err.get("infer") is not None:
+        return _infer_unsat(t, err["infer"]), []
+    probs = getattr(t.tree, "flow_problems", None)
+    if probs:
+        from zuspec.ir.core.xf.validate import UnsupportedConstructError
+        return str(UnsupportedConstructError(probs[0].message, loc=probs[0].loc)), []
+    ci = err["cone"]
+    cone = t.cones[ci]
+    co = t.cone_of
+    n = t.nodes[min(x for x, c in (co.items() if hasattr(co, "items") else enumerate(co))
+                    if c == ci)]
+    cons = "; ".join(t.con_text(cone, i) for i in err.get("enabled", [])) or "(none)"
+    fixed = ", ".join(
+        "%s=%s" % (cone.vars[i].name,
+                   "list" if cone.vars[i].array else _domain_value(val, cone.vars[i]))
+        for i, val in pins.items()) or "(none)"
+    msg = ("no values for traversal %r (%s) satisfy the constraints in force: "
+           "%s; with %s" % (n.path or "<root>", n.type_qname, cons, fixed))
+
+    class _Act:     # what Activation._conflict reads of its activation
+        _owner, _con_own, _conflict = Activation._owner, Activation._con_own, Activation._conflict
+
+    a = _Act()
+    a.t = t
+    text, core = a._conflict(cone, err.get("enabled", []),
+                             [(i, cone.vars[i], val) for i, val in pins.items()])
+    return (msg + "; " + text if text else msg), core
+
+
+def _infer_unsat(t, inf):
+    """pyvm ``Activation.solve``'s text for a buffer input that no completed
+    object fits and no inferred action can feed (3.1c-3): the engine's
+    ``"infer"`` names the consumer ``node`` and the objects it ``tried``.
+    The arrangement's own reason (pyvm ``ShapeInfer.why``, "none can, at
+    any depth: ...") is not carried; its candidates are."""
+    n = t.nodes[inf["node"]]
+    picks = list(t.tree.nodes[inf["node"]].picks)
+    pk = next((q for q in picks if q.infer_nodes), picks[0])
+    pools = ", ".join(sorted({"%s@%d" % (t.pools[p].name, t.pools[p].inst)
+                              for _, p in pk.pools}))
+    if pk.infer_nodes:
+        nids = pk.infer_nodes[0][1]
+        names = ", ".join("%s (%s)" % (t.nodes[p].path, t.nodes[p].type_qname)
+                          for p in nids) or "none"
+        why = ("no arrangement of the actions that may be inferred for it "
+               "makes one (candidates: %s)" % names)
+    else:
+        why = "no action can be inferred to produce one"
+    return ("no object output to %s so far satisfies buffer input %r of "
+            "traversal %r (%s) (%d tried), and %s" % (
+                pools, pk.ref, n.path or "<root>", n.type_qname, inf["tried"], why))
 
 
 def _cone_unsat(model, err, pins):
@@ -199,10 +283,6 @@ def check_model(model) -> None:
             raise NativeUnsupported(
                 f"the C engine has no heap for import {name!r}'s string result "
                 f"yet: run this test on engine 'py'")
-    if getattr(getattr(model, "components", None), "run_hooks", False):
-        raise NativeUnsupported(
-            "the C engine does not run component exec run_start/run_end "
-            "blocks yet: run this test on engine 'py'")
     # rt-eng refuses the whole image (zbc_engine.c act_solve_supported) if any
     # activation's cones need what its SOLVE_NODE does not do yet.
     for coro, table in (getattr(model, "activations", None) or {}).items():
@@ -253,13 +333,21 @@ def engine_lib(solver: bool = False) -> str:
         link = ["-L", libdir, "-ldv_solve", "-Wl,-rpath," + libdir]
         h.update(libdir.encode())
     out = os.path.join(_cache_dir(), h.hexdigest()[:16],
-                       "libpssvm-solve.so" if solver else "libpssvm.so")
+                       "libzbrt-solve.so" if solver else "libzbrt.so")
     if not os.path.exists(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         tmp = f"{out}.{os.getpid()}.tmp"
         build.build_shared_lib(tmp, extra_link_args=link)
         os.replace(tmp, out)      # another process may build it at once
     return out
+
+
+def print_message(severity: int, level: int, text: str) -> None:
+    """Print message() and print() text as be-bc's VM does (in order, as
+    formatted); error() and fatal() stop the run, which raises."""
+    from zuspec.rt.eng.host import MSG_INFO
+    if severity == MSG_INFO:
+        print(text, flush=True)
 
 
 def run_test(model, symbol: str, seed: int, memory=None,
@@ -299,6 +387,7 @@ def run_test(model, symbol: str, seed: int, memory=None,
     imports = imports or RecordingImportProvider()
     opts = ENGINE_OPTS + ",seed_mode=" + seed_mode
     with Engine(lib, model.to_bytes(), opts=opts) as eng:
+        eng.on_message(print_message)
         if watch and events is not None:
             eng.trace(data.extend, watch & ENGINE_C_EVENTS)
         names = model.components.names
@@ -321,6 +410,9 @@ def run_test(model, symbol: str, seed: int, memory=None,
                 call(sym)
             try:
                 call(symbol, nobj)
+                # exec run_end after the root action, before tear-down (the
+                # traversal ran run_start; pyvm runs both around the action)
+                call("$run_end")
             except BaseException:
                 for sym in teardown:
                     try:
@@ -425,6 +517,7 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
     imports = imports or RecordingImportProvider()
     eng = Engine(engine_lib(needs_solver(model)), model.to_bytes(),
                  opts=ENGINE_OPTS)
+    eng.on_message(print_message)
     names = model.components.names
 
     def run(on_stop):
@@ -434,6 +527,9 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
                 try:
                     run_sync(eng.call(sym, (), seed=seed), memory, imports,
                              on_stop=on_stop)
+                    # exec run_end, if sym was the traversal (else a no-op)
+                    run_sync(eng.call("$run_end", (), seed=seed), memory,
+                             imports, on_stop=on_stop)
                 except Exception as e:
                     explain_unsat(model, e)
                     raise

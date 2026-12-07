@@ -35,7 +35,9 @@ GUARD = ("test_scope_solve.py", "test_lookahead.py", "test_generic_constraints.p
          "test_bc_comp_attr_constraints.py", "test_bc_resources.py", "test_bc_flow_objects.py", "test_bc_loop_index_with.py",
          "test_bc_cone_reuse.py", "test_comp_choice.py", "test_bc_recursion.py",
          "test_bc_channels.py", "test_bc_comp_array.py", "test_bc_if_chain.py",
-         "test_bc_interaction_patterns.py", "test_bc_data_arrays.py")
+         "test_bc_interaction_patterns.py", "test_bc_data_arrays.py",
+         "test_bc_pss_top.py", "test_component_tree.py",
+         "test_run_start_end.py", "test_bc_exec_kinds.py")
 
 
 def enabled() -> bool:
@@ -75,6 +77,9 @@ def run_c(model, seed: int, verbosity: int, seed_mode: str = "keyed"):
         eng.trace(data.extend, ev.EV_MESSAGE)
         try:
             run_sync(eng.call(symbol, (), seed=seed, obj_slots=nobj),
+                     Memory(), RecordingImportProvider())
+            # exec run_end after the action (native.py run_test)
+            run_sync(eng.call("$run_end", (), seed=seed),
                      Memory(), RecordingImportProvider())
         except Exception as e:      # noqa: BLE001 - recorded, compared
             native.explain_unsat(model, e)

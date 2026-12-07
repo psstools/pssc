@@ -114,19 +114,27 @@ def _model(body: str) -> str:
     return HEAD + "  action T : test_a {%s\n  }\n}\n" % body
 
 
-@pytest.mark.parametrize("seed", [1, 2, 3])
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_a_carried_allocation_lives_to_its_last_consumer(tmp_path, monkeypatch, case, seed):
-    body, kept = CASES[case]
-    (tmp_path / "t.pss").write_text(_model(body))
-    monkeypatch.chdir(tmp_path)
-    [r] = run(collect(["t.pss"]), seed=seed, regressions=None)
+def _check(r, kept: bool, engine: str) -> None:
     if kept:
-        # (an activity that cannot go on is a ScopeUnsatError, an ERROR)
-        assert r.status is not Status.PASS and "no values for traversal 'a2'" in r.detail, (
+        # (an activity that cannot go on is a ScopeUnsatError, an ERROR; the
+        # C engine solves the claimer with a2 and names the claimer)
+        what = "'a2'" if engine == "py" else ""
+        assert r.status is not Status.PASS and "no values for traversal %s" % what in r.detail, (
             r.status, r.detail)
     else:
         assert r.status is Status.PASS, r.detail
+
+
+@pytest.mark.parametrize("engine", ["py", "c"])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_a_carried_allocation_lives_to_its_last_consumer(tmp_path, monkeypatch, case, seed, engine):
+    body, kept = CASES[case]
+    (tmp_path / "t.pss").write_text(_model(body))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PSSC_ENGINE", engine)
+    [r] = run(collect(["t.pss"]), seed=seed, regressions=None)
+    _check(r, kept, engine)
 
 
 @pytest.mark.parametrize("case", sorted(c for c, (_, kept) in CASES.items() if kept))
@@ -268,20 +276,18 @@ STATE_CASES = {
 }
 
 
+@pytest.mark.parametrize("engine", ["py", "c"])
 @pytest.mark.parametrize("seed", [1, 2, 3])
 @pytest.mark.parametrize("case", sorted(STATE_CASES))
-def test_a_state_claim_lives_while_current_or_prev(tmp_path, monkeypatch, case, seed):
+def test_a_state_claim_lives_while_current_or_prev(tmp_path, monkeypatch, case, seed, engine):
     # A state pool keeps at most two claimed objects alive: the current one
     # and its `prev`; a third write releases the oldest.
     body, kept = STATE_CASES[case]
     (tmp_path / "t.pss").write_text(STATE + "  action T : test_a {%s\n  }\n}\n" % body)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PSSC_ENGINE", engine)
     [r] = run(collect(["t.pss"]), seed=seed, regressions=None)
-    if kept:
-        assert r.status is not Status.PASS and "no values for traversal 'a2'" in r.detail, (
-            r.status, r.detail)
-    else:
-        assert r.status is Status.PASS, r.detail
+    _check(r, kept, engine)
 
 
 @pytest.mark.parametrize("case", sorted(c for c, (_, kept) in STATE_CASES.items() if kept))

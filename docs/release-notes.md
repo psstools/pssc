@@ -87,6 +87,52 @@ indexed access than the flat methods; the generated root module drops from
 - The compliance adapter for op-model-py takes `layout=` and the suite runs
   in both layouts.
 
+pssc 0.5.0 needs pssparser 3.7.2, zuspec-ir-core 0.5.0, zuspec-be-sv 0.3.0,
+zuspec-be-bc 0.3.0, zuspec-rt-core 0.3.0, zuspec-rt-eng 0.3.0,
+zuspec-solver 0.2.1 and dv-solve 0.7.0; zuspec-be-py 0.3.0 and zuspec-be-sw
+0.2.2 are unchanged. This release brings the C engine (zuspec-rt-eng) to
+parity with the Python VM (pyvm), runs the UVM register bench on it over
+DPI-C, and adds cut points, scenario shapes and a chain planner for
+inference, with a report of why an inference fails. The op-model and
+generated-C targets are unchanged.
+
+### Output changes
+
+- **Repeated traversals get distinct seeds.** On one engine, the first
+  traversal keeps the root seed and the n-th after it uses
+  `fork_seed(root, n)`, on pyvm (the SV shim) and on `pssvm.load`'s Python
+  and C engines. Before, every traversal reused the root seed.
+  `+pssvm.traverse_seed=root` keeps the old behaviour
+  (docs/runtime-options.rst).
+- **`pssvm_plusargs::global` is now `global_opt`** (`global` is an SV
+  keyword). SV code that reads the field must be renamed.
+- **Model images (.zbc) carry scenario shapes and constraint text as
+  written.** Release image hashes move; an image built by 0.4.1 should be
+  rebuilt.
+
+### Additions
+
+- **The C engine runs what pyvm runs.** Buffer and state inference
+  (inferred producers and writers), select and parallel lookahead past
+  branches whose constraints cannot hold, `ctx.raise_irq` returning the
+  handler call, claim lifetimes and escaped memory handles. Unsat
+  activations and inference errors are explained in pyvm's words, and
+  `message()`/`print()` text matches pyvm's.
+- **The UVM bench on the C engine.** `pssc sv-pssvm-path --rt-bc c` selects
+  the C-engine `zsp_rt_bc_pkg`; a UVM bench runs the same plusargs either
+  way. `+pssvm.trace` writes per-run traces on the C engine that feed
+  `cov from-trace`.
+- **`pssc cuts`.** Reports the pieces each export is solved in, their size
+  and scaling class, and per cause the actions tied, the LRM clause and
+  where the constraint is written; `--strict` exits 1 when a piece grows
+  with a count.
+- **Faster, explained inference.** Per-signature solve caching, commit
+  slicing, flow ties and a witness fast path, and scenario shapes for
+  buffer and stream inference (from memory and from an image). An
+  inference failure says why: unsat cores, chains and reachability.
+- **Examples.** `examples/inference`: fifteen inference models with a
+  README and `run_all.sh`.
+
 ## 0.4.1
 
 0.4.1 is 0.4.0, published: the v0.4.0 tag failed CI's version check

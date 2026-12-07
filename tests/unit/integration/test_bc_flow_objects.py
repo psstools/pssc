@@ -130,9 +130,7 @@ component pss_top {
 
 def test_a_reader_sees_the_initial_object_then_the_last_output():
     got = _runs(_STATE.replace("@BODY@", """
-    action T { activity { do Get; do Set; do Get; do Need2; } }"""),
-                # hidden Set chains join the cone (M9a5c); C has none
-                unmirrored="C runs no inferred node (M14)")
+    action T { activity { do Get; do Set; do Get; do Need2; } }"""))
     for g0, st, g1, n2 in got:
         assert g0[:3] == ["Get", "0", "1"]           # initial: mode 0
         assert st[1:4] == ["0", "1", "2"]            # read the initial object
@@ -152,10 +150,10 @@ def test_the_initial_object_is_random_where_unconstrained():
 def test_a_state_input_no_object_satisfies_infers_a_writer():
     """`Need2` before any `Set`: the pool holds the initial object, mode 0,
     so a `Set` is inferred before it (LRM 18.2, M9a5) and `Need2` reads its
-    output. (The C engine runs no inferred node yet: M14.)"""
+    output."""
     model = _lower(_STATE.replace("@BODY@", """
     action T { activity { do Need2; } }"""))
-    model.act_sweep_unmirrored = "C runs no inferred node (M14)"
+    model.act_sweep_unmirrored = "C draws an inferred node's values its own way (C engine parity 3.1d)"
     for seed in range(10):
         lines = []
         run_model(model, seed=seed, solve_backend=NativeBlobBackend(),
@@ -171,7 +169,6 @@ def test_a_state_input_no_writer_satisfies_is_an_error():
     model = _lower(_STATE.replace("@BODY@", """
     action Need3 { input cfg_s cur; constraint cur.mode == 3; }
     action T { activity { do Need3; } }"""))
-    model.act_sweep_unmirrored = "C runs no inferred node (M14)"
     with pytest.raises(ScopeUnsatError, match="Need3"):
         run_model(model, seed=0, solve_backend=NativeBlobBackend(),
                   out=lambda _: None)
@@ -281,7 +278,7 @@ def test_a_pick_with_no_candidate_infers_a_writer_in_its_lane():
     in that lane to feed it."""
     got = _runs(_LANES.replace("@BODY@", """
     action T { activity { do lane_c::R; } }"""), seeds=range(30),
-                unmirrored="C runs no inferred node (M14)")
+                unmirrored="C draws an inferred node's values its own way (C engine parity 3.1d)")
     lanes = set()
     for r in got:
         (lane, v), = [x[1:] for x in r if x[0] == "W"]
@@ -294,8 +291,7 @@ def test_a_pick_with_no_candidate_infers_a_writer_in_its_lane():
 def test_a_pick_no_writer_can_feed_is_an_error():
     with pytest.raises(ScopeUnsatError, match="no arrangement .* none can, at any depth"):
         _runs(_LANES.replace("@BODY@", """
-    action T { activity { do lane_c::R with { i.lane > 5; }; } }"""), seeds=range(1),
-              unmirrored="C runs no inferred node (M14)")
+    action T { activity { do lane_c::R with { i.lane > 5; }; } }"""), seeds=range(1))
 
 
 _SUB = """import std_pkg::*;
@@ -333,7 +329,7 @@ def test_a_producer_is_inferred_in_the_consumers_instance(body):
     consumer's instance is its solve's choice, and the inferred producer
     runs in it and feeds it."""
     got = _runs(_SUB.replace("@BODY@", body), seeds=range(12),
-                unmirrored="C runs no inferred node (M14)")
+                unmirrored="C fails: a component attribute read before the inferred producer's instance is chosen (C engine parity 3.1d)")
     seen = set()
     for r in got:
         fs = sorted(x[1:] for x in r if x[0] == "F")
@@ -364,7 +360,7 @@ component pss_top {
     action P { output data_b o; }
     action T { activity { do C; } }
 }
-""", seeds=range(20), unmirrored="C runs no inferred node (M14)")
+""", seeds=range(20), unmirrored="C draws an inferred node's values its own way (C engine parity 3.1d)")
     for r in got:
         (v, x), = [ln[1:] for ln in r if ln[0] == "C"]
         assert 3 <= int(v) <= 7 and 3 <= int(x) <= 7

@@ -2,7 +2,7 @@
 
 IDENT carries ``time_exp``: one tick is ``10**time_exp`` s. An image without
 one (codegen profile, or the default unit) means -12 (ps). Python shim and
-C engine alike read it (``Engine.time_exp()``, ``pssvm_time_exp``); the SV
+C engine alike read it (``Engine.time_exp()``, ``zbrt_time_exp``); the SV
 host converts ticks with it (pssvm_pkg ``pssvm_platform.wait_time``).
 """
 import pytest

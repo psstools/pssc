@@ -151,6 +151,27 @@ export p::c::a(p::mode_e m);
     assert '"go": pss_imp.go(mode_e\'(req.args[0]));' in text
 
 
+def test_memory_back_door_reaches_the_testbench(tmp_path):
+    # pssunit_pkg's mem_poke/mem_peek are host imports the bench implements
+    # (a claimed transfer fills its source through them); pssunit_pkg's
+    # other imports stay with the host
+    src = """\
+import pssunit_pkg::*;
+component pss_top {
+    action a {
+        exec body {
+            mem_poke(64'h1000, mem_peek(64'h2000, 4), 4);
+        }
+    }
+}
+"""
+    text = sv_api.write(str(_build(tmp_path, "bd", src, "--root", "pss_top")))
+    assert ("pure virtual task mem_poke(input bit [63:0] addr, "
+            "input bit [63:0] data, input int size);") in text
+    assert '"mem_poke": pss_imp.mem_poke(' in text
+    assert '"mem_peek": ' in text and "pss_imp.mem_peek(" in text
+
+
 SIM_TB = """\
 module tb;
   import zsp_rt_bc_pkg::*;
@@ -247,29 +268,40 @@ def _env():
     return env
 
 
-@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
-                    reason="verilator or pyhdl-if not found")
-def test_verilator_runs_the_generated_api(dma, tmp_path):
+def _run_generated_api(dma, tmp_path, impl):
+    """Build SIM_TB over the generated API on engine variant `impl` ("py":
+    pyvm under pyhdl-if; "c": the C engine over DPI-C) and run it; the run's
+    stdout."""
     sv_api.write(str(dma), str(tmp_path / "dma_rt_pkg.sv"))
     (tmp_path / "tb.sv").write_text(SIM_TB)
     d = cli.sv_pssvm_dir()
-    share = Path(hdl_if.share())
-    lib = Path(hdl_if.libs()[0]).parent
+    env = _env()
+    if impl == "py":
+        share = Path(hdl_if.share())
+        lib = Path(hdl_if.libs()[0]).parent
+        link = [f"+incdir+{share / 'dpi'}",
+                "-LDFLAGS", f"-L{lib}", "-LDFLAGS", "-lpyhdl_if",
+                "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
+                "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
+                str(share / "dpi" / "pyhdl_if.sv")]
+    else:
+        r = subprocess.run([sys.executable, "-m", "pssc", "sv-pssvm-path", "--lib"],
+                           capture_output=True, text=True, env=env)
+        assert r.returncode == 0, r.stderr
+        lib = Path(r.stdout.strip())
+        link = ["-LDFLAGS", str(lib), "-LDFLAGS", f"-Wl,-rpath,{lib.parent}"]
+        env.pop("PYTHONPATH")
     r = subprocess.run(
         [VERILATOR, "--binary", "--timing", "-Wno-fatal", "-o", "simv", "--Mdir", "obj",
-         f"+incdir+{share / 'dpi'}",
-         "-LDFLAGS", f"-L{lib}", "-LDFLAGS", "-lpyhdl_if",
-         "-LDFLAGS", f"-Wl,-rpath,{lib}", "-LDFLAGS", "-Wl,--export-dynamic",
-         "-MAKEFLAGS", f"LDFLAGS=-Wl,--no-as-needed,-L{lib},-lpyhdl_if",
-         str(share / "dpi" / "pyhdl_if.sv"), f"+incdir+{cli.sv_rt_bc_dir()}",
-         str(cli.sv_rt_bc_pkg("py")), str(d / cli.SV_PSSVM_PKG),
+         *link, f"+incdir+{cli.sv_rt_bc_dir()}",
+         str(cli.sv_rt_bc_pkg(impl)), str(d / cli.SV_PSSVM_PKG),
          str(d / "pssc_reg_pkg.sv"), "dma_rt_pkg.sv",
          "tb.sv", "--top-module", "tb"],
-        cwd=tmp_path, capture_output=True, text=True, env=_env())
+        cwd=tmp_path, capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr[-3000:]
     r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}"],
                        cwd=tmp_path, capture_output=True, text=True,
-                       timeout=120, env=_env())
+                       timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
     assert "ROOTS dma_c" in out and "ROOT0 ''" in out, out
@@ -284,14 +316,23 @@ def test_verilator_runs_the_generated_api(dma, tmp_path):
     assert "PAR 1 waits=3" in out, out
     assert "BYNAME 1 MEM2PERIPH 2" in out, out
     assert "UNSAT 0 errs=2" in out, out      # the second create, then this
-    assert re.search(r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: no values .*"
-                     r"fixed by the caller: sz=9000", out), out
+    assert re.search(r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: ", out), out
     assert "RANGE 0 errs=3" in out and "out of range for bit[16]" in out, out
     assert ("NOPE 0 no exported action 'nope'; exported: dma_c::par_xfer_a, "
             "dma_c::xfer_a") in out, out
     assert "FATALS 0" in out, out
-    # +pssvm.trace=DIR: each traverse (and each typed call) writes a trace,
-    # named for its action and its count, which `pssc cov from-trace` reads
+    return out
+
+
+#: an unsatisfiable call names the values its caller fixed
+_UNSAT_WHY = (r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: no values .*"
+              r"fixed by the caller: sz=9000")
+
+
+def _traced_cov(dma, tmp_path, ext):
+    """+pssvm.trace=DIR: each traverse (and each typed call) writes a trace,
+    named for its action and its count (``ext``: ``ndjson`` on pyvm,
+    ``pstrace`` on C), which `pssc cov from-trace` reads; its report."""
     tr = tmp_path / "traces"
     r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}",
                         f"+pssvm.trace={tr}"],
@@ -301,12 +342,36 @@ def test_verilator_runs_the_generated_api(dma, tmp_path):
     assert r.returncode == 0, out + r.stderr
     assert "BYNAME 1 MEM2PERIPH 2" in out, out
     files = sorted(p.name for p in tr.iterdir())
-    assert "dma_c.xfer_a.1.ndjson" in files, (files, out)
-    assert f"PSSVM-TRACE: {tr / 'dma_c.xfer_a.1.ndjson'}" in out, out
+    assert f"dma_c.xfer_a.1.{ext}" in files, (files, out)
+    assert f"PSSVM-TRACE: {tr / f'dma_c.xfer_a.1.{ext}'}" in out, out
     assert cli.main(["cov", "from-trace", str(tr), "--image", str(dma),
                      "-o", str(tmp_path / "sim.json")]) == 0
     rep = json.loads((tmp_path / "sim.json").read_text())
     assert rep, rep
+    return rep
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_verilator_runs_the_generated_api_native(dma, tmp_path):
+    """The generated API runs on the C engine over DPI-C as on pyvm (A10d),
+    and +pssvm.trace writes the same per-run traces (G9)."""
+    _run_generated_api(dma, tmp_path, "c")
+    _traced_cov(dma, tmp_path, "pstrace")
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+@pytest.mark.xfail(strict=True, reason="the C engine reports an unsatisfiable solve "
+                   "without pyvm's explanation (A10d)")
+def test_verilator_generated_api_explains_unsat_native(dma, tmp_path):
+    assert re.search(_UNSAT_WHY, _run_generated_api(dma, tmp_path, "c"))
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_verilator_runs_the_generated_api(dma, tmp_path):
+    out = _run_generated_api(dma, tmp_path, "py")
+    assert re.search(_UNSAT_WHY, out), out
+    _traced_cov(dma, tmp_path, "ndjson")
 
 
 def _hashes(path):

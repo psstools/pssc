@@ -123,8 +123,9 @@ def test_a_plain_platform_raises_an_interrupt(src):
     assert s.irqs == [2]
 
 
-def test_raise_irq_returns_the_handler_call(src):
-    # bug 6: a level-triggered double hooks the call it started
+@pytest.mark.parametrize("engine", [None, "c"])
+def test_raise_irq_returns_the_handler_call(src, engine):
+    # bug 6: a level-triggered double hooks the call it started (G6: on C too)
     done = []
 
     class Level(_Board):
@@ -135,7 +136,7 @@ def test_raise_irq_returns_the_handler_call(src):
             self.call = call
 
     board = Level()
-    s = pv.load([src], root="i_f", platform=board)
+    s = pv.load([src], root="i_f", platform=board, engine=engine)
     assert s.run_test("i_f::t_wait") == (1, 0, 0)
     assert done == [board.call]
     # not delivered: nothing to return
@@ -156,9 +157,10 @@ class Dma(pv.Platform):
             call.on_done(lambda call, req: setattr(self, "busy", False))
 
 
-def test_the_documented_double_sees_its_handler_end(src):
+@pytest.mark.parametrize("engine", [None, "c"])
+def test_the_documented_double_sees_its_handler_end(src, engine):
     dma = Dma()
-    s = pv.load([src], root="i_f", platform=dma)
+    s = pv.load([src], root="i_f", platform=dma, engine=engine)
     assert s.run_test("i_f::t_wait") == (1, 0, 0)
     assert s.irqs == [0] and dma.busy is False
 

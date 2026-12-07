@@ -464,20 +464,26 @@ def test_a_run_from_the_image_keeps_the_ledger(tmp_path, seed):
         assert a1 + 128 <= a2 or a2 + 128 <= a1, lines
 
 
-def test_the_c_engine_refuses_address_claims_up_front(tmp_path):
-    # The C engine has no ledger or contiguous placement until M14: it
-    # refuses the image before running anything, saying so (plan §3 rule 5).
+def test_the_c_engine_runs_carried_claims(tmp_path):
+    # The C engine keeps transparent claims in its ledger (c-engine-catchup
+    # A9b1), places contiguous ones (A9b2), and runs the allocations a
+    # buffer object carries (c-engine parity 3.2; values are checked in
+    # test_bc_claim_lifetime on both engines).
     pytest.importorskip("zuspec.rt.eng.host")
     from pssc import driver
     from pssc.testing import bc_session, native, sources
-    from zuspec.rt.eng.host import Engine, NativeError
-    p = tmp_path / "m.pss"
-    p.write_text(REPEATED)
-    c = driver.translate([str(x) for x in sources.all_sources([str(p)])])
-    assert not c.errors, c.errors
-    eng = Engine(native.engine_lib(True), bc_session.lower(c, "pss_top").to_bytes())
-    with pytest.raises(NativeError, match="address claims"):
-        eng.call("T")
+    from zuspec.rt.eng.host import Engine
+    from .test_bc_claim_lifetime import CASES, _model
+
+    def engine(text):
+        p = tmp_path / "m.pss"
+        p.write_text(text)
+        c = driver.translate([str(x) for x in sources.all_sources([str(p)])])
+        assert not c.errors, c.errors
+        return Engine(native.engine_lib(True), bc_session.lower(c, "pss_top").to_bytes())
+    engine(REPEATED).call("T")
+    engine(CONTIG).call("T_par")
+    engine(_model(CASES["claim_kept_to_use"][0])).call("T")
 
 
 # --- F7.3e2: contiguous claims are placed first-fit after the solve ---------

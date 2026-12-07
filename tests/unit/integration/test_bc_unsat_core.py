@@ -140,7 +140,7 @@ def _c_core_lines(src, root="pss_top::T"):
     from .act_sweep import run_c
 
     _, exc = run_c(_lower(src, root), 1, 0)
-    assert exc is not None and "UNSAT" in str(exc).upper(), exc
+    assert exc is not None and any(w in str(exc).upper() for w in ("UNSAT", "SATISFY THE CONSTRAINTS")), exc
     assert "conflicting constraints:" in str(exc)
     return [loc.line for loc in exc.core]
 

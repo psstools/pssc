@@ -2,7 +2,7 @@
 plan F5.6).
 
 After a call on an action entry is DONE, and before it ends, ``obj_field(h,
-name)`` (C: ``pssvm_call_field``) reads field ``name`` of the call's action
+name)`` (C: ``zbrt_call_field``) reads field ``name`` of the call's action
 object, as the ENTRY's object layout names it; an unknown name, or a call
 not yet DONE, is the call's error. Python shim and C engine alike.
 """

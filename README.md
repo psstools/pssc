@@ -59,6 +59,23 @@ pssc.compile("model.pss", target="sv", output_dir="out/")
 The C targets solve rand-field constraints with **dv-solve** — at runtime by
 default, or at compile time (baked) with `--presolve` / the `*-presolved` targets.
 
+## Choosing the engine
+
+A compiled image (`pssc build`) runs on pssc's Python VM (pyvm, the
+reference) or on its C engine (zuspec-rt-eng), with the same results:
+
+- `pssc test ... --engine c` (or `PSSC_ENGINE=c`) runs tests on the C engine;
+  the default is `py`.
+- In a simulator, the `zsp_rt_bc_pkg.sv` variant you compile picks the engine:
+  `pssc sv-pssvm-path --rt-bc py` (pyvm over pyhdl-if) or `--rt-bc c` (the C
+  engine over DPI-C, no Python in the simulator). The plusargs
+  (`+pssvm.impl=vm +pssvm.img=...`, [docs/runtime-options.rst](docs/runtime-options.rst))
+  are the same for both. [examples/fw_wb_dma_uvm](examples/fw_wb_dma_uvm/README.md)
+  runs its UVM regression both ways.
+
+Not yet on the C engine: claims carried in buffers and heap operations (the
+image is refused at load).
+
 ## DV Flow integration
 
 `pssc` ships a [DV Flow Manager](https://dv-flow.github.io/) task package

@@ -226,10 +226,14 @@ fragment:
     shell: pytask
     run: pssvm_gen.PssvmImage
     uptodate: pssvm_gen.UpToDate
-    needs: [reg-model-pss, src]
+    needs: [reg-model-pss, src, mem-map]
     with:
       root: { type: str, value: wb_dma_c }
       impl: { type: str, value: native }
+      exports:
+        type: list
+        value: [wb_dma_c::par_xfer_a, wb_dma_c::par_xfer_claimed_a,
+                wb_dma_c::desc_claimed_a, wb_dma_c::par_xfer_infer_a]
 
   # pssc-debug (pssvm-plan 8d): op-model-rt-api for the `native` build.
   - root: op-model-rt-api-native
