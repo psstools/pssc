@@ -1875,8 +1875,6 @@ def test_sim_claims_match_standalone_dpi_native(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
-@pytest.mark.xfail(strict=True, reason="a claim carried past its action (the run's claim "
-                   "ledger) is refused by the C engine at load until M14")
 def test_sim_escaped_handle_matches_standalone_dpi_native(tmp_path, monkeypatch):
     _corpus_matches_standalone_pyvm(tmp_path, monkeypatch, ["mem/handle_escape"],
                                     min_trace=0, dpi=True)
