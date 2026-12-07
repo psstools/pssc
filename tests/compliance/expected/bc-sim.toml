@@ -38,21 +38,10 @@ reason = "join_select is a subset JOIN, which the C engine refuses up front unti
 verdict = "FAIL"
 reason = "join_branch is a subset JOIN, which the C engine refuses up front until M14 (zbc_engine.c, ZBC_F_SUBSET); the Python engine runs it (lane bc)"
 
-[expected."flow.buffer.infer.data.001"]
-verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers it (M9a3b)"
-
-[expected."flow.inherited.claims.001"]
-verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers it (M9b2a)"
-
 [expected."flow.buffer.infer.chain.001"]
 verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers the chain (M9a4)"
-
-[expected."flow.state.infer_writer.001"]
-verdict = "FAIL"
-reason = "the C engine runs no inferred state writer until M14 (zbc_interp.c act_in_force: INFER never in force), so the reader's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers it (M9a5b)"
+reason = "the C engine infers the chain but draws its values its own way (zbc_interp.c act_shape_probe, not pyvm's Arrangement fair_pick), so src's o.v differs from pyvm's on these seeds (C engine parity 3.1d)"
+seeds = [2, 3, 4, 5, 6, 7, 8]
 
 [expected."flow.stream.infer.001"]
 verdict = "FAIL"
@@ -60,28 +49,16 @@ reason = "the C engine runs no inferred stream partner until M14, and refuses th
 
 [expected."flow.atomic.no_infer_inside.001"]
 verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers it before the atomic block (M9a7a)"
+reason = "the C engine infers the producer inside the atomic block, so `A` prints first; pyvm runs the inferred config before the block (M9a7a; C engine parity 3.1d)"
 
 [expected."resource.prevents_inference.001"]
 verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so read's solve is unsat (a plain unsat: this solve path does not flag the missing inference yet); pyvm infers w_free, the producer whose lock its parallel branch can get (M9a7b)"
-
-[expected."flow.pool.two_pools.001"]
-verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so the consumer's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers it (M9a3b)"
+reason = "on these seeds the C engine's read solve is unsat after `hold` (solve: unsatisfiable): it does not yet pick w_free, the inferred producer whose lock its parallel branch can get, as pyvm does (M9a7b; C engine parity 3.1d)"
+seeds = [1, 2, 3, 5, 7]
 
 [expected."act.uid.001"]
 verdict = "FAIL"
 reason = "the C engine does not number uid slots (image actinit unknown == 2) until M14, and refuses the image up front (zbc_engine.c act_numbers_uids); pyvm numbers them at activation and on each re-traversal (M9a4b3)"
-
-[expected."flow.par.infer.enum.001"]
-verdict = "FAIL"
-reason = "the C engine runs no inferred producer until M14 (zbc_interp.c act_in_force: INFER never in force), so read's solve fails, saying it may need an inferred action (zbrt_host.c err_infer); pyvm infers w1 or w2 (M9a8b)"
-
-[expected."flow.select.infer.enum.001"]
-verdict = "FAIL"
-reason = "the seeds that select read need an inferred producer, which the C engine does not run until M14 (zbc_interp.c act_in_force); pyvm infers w1 or w2 (M9a8b). The seeds are those whose select draw (next_below, the draw's high bits; bug 20) picks read, the same as pyvm's"
-seeds = [1, 3, 4, 6, 7]
 
 [expected."resource.select.lock.enum.001"]
 verdict = "FAIL"
