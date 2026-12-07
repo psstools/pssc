@@ -106,3 +106,53 @@ component pss_top { pool s_t sp; bind sp *;
         eng = Engine(native.engine_lib(True), model.to_bytes())
         entry = next(n for n, e in model.entries.items() if e.coro == model.entry_coro)
         run_sync(eng.call("", obj_slots=native._action_obj(model, entry)))
+
+
+@pytest.mark.parametrize("bound, reads", [("10", False), ("30", True)])
+def test_the_c_engine_select_skips_a_branch_nothing_can_feed(tmp_path, bound, reads):
+    """pyvm Activation._blocked: a select branch whose buffer input no
+    completed object fits and no inferred producer can make is not chosen.
+    The C engine picks the branches pyvm picks, seed for seed."""
+    pytest.importorskip("zuspec.rt.eng.host")
+    from pssc.testing import native
+    from zuspec.be.bc.interp import NativeBlobBackend
+    from zuspec.be.bc.run import RunOpts, run as bc_run
+    from zuspec.rt.eng.host import Engine, run_sync
+    src = tmp_path / "test.pss"
+    src.write_text("""import std_pkg::*;
+component pss_top {
+  buffer buf_s { rand bit[8] v; }
+  pool buf_s bp;
+  bind bp *;
+  action w1 { output buf_s o; constraint o.v < %s; }
+  action read {
+    input buf_s i;
+    constraint i.v > 20;
+    exec body { message(NONE, "read"); }
+  }
+  action other { exec body { message(NONE, "other"); } }
+  action t { activity { repeat (4) { select { do read; do other; } } } }
+}
+""" % bound)
+    sys.path.insert(0, ADAPTERS)
+    try:
+        import pssc_bc
+    finally:
+        sys.path.remove(ADAPTERS)
+    outcome, detail, model = pssc_bc.lower([str(src)], "pss_top::t", [])
+    assert outcome == "ok", detail
+    entry = next(n for n, e in model.entries.items() if e.coro == model.entry_coro)
+    any_read = False
+    for seed in range(4):
+        py = []
+        res = bc_run(model, None, None, seed, RunOpts(
+            solve_backend=NativeBlobBackend(), out=py.append))
+        assert res.ok, res.error
+        c = []
+        eng = Engine(native.engine_lib(True), model.to_bytes())
+        eng.on_message(lambda sev, lvl, text: c.append(text))
+        run_sync(eng.call("", seed=seed, obj_slots=native._action_obj(model, entry)))
+        n_py = sum("read" in l for l in py)
+        assert sum("read" in l for l in c) == n_py
+        any_read |= n_py > 0
+    assert any_read == reads
