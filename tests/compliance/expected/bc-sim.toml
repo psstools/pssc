@@ -38,11 +38,6 @@ reason = "join_select is a subset JOIN, which the C engine refuses up front unti
 verdict = "FAIL"
 reason = "join_branch is a subset JOIN, which the C engine refuses up front until M14 (zbc_engine.c, ZBC_F_SUBSET); the Python engine runs it (lane bc)"
 
-[expected."flow.buffer.infer.chain.001"]
-verdict = "FAIL"
-reason = "the C engine infers the chain but draws its values its own way (zbc_interp.c act_shape_probe, not pyvm's Arrangement fair_pick), so src's o.v differs from pyvm's on these seeds (C engine parity 3.1d)"
-seeds = [2, 3, 4, 5, 6, 7, 8]
-
 [expected."flow.stream.infer.001"]
 verdict = "FAIL"
 reason = "the C engine runs no inferred stream partner until M14, and refuses the image up front (zbc_engine.c act_infers_streams: 'action inference is not supported by the C engine yet'); pyvm infers it (M9a6b)"
@@ -50,11 +45,6 @@ reason = "the C engine runs no inferred stream partner until M14, and refuses th
 [expected."flow.atomic.no_infer_inside.001"]
 verdict = "FAIL"
 reason = "the C engine infers the producer inside the atomic block, so `A` prints first; pyvm runs the inferred config before the block (M9a7a; C engine parity 3.1d)"
-
-[expected."resource.prevents_inference.001"]
-verdict = "FAIL"
-reason = "on these seeds the C engine's read solve is unsat after `hold` (solve: unsatisfiable): it does not yet pick w_free, the inferred producer whose lock its parallel branch can get, as pyvm does (M9a7b; C engine parity 3.1d)"
-seeds = [1, 2, 3, 5, 7]
 
 [expected."act.uid.001"]
 verdict = "FAIL"
