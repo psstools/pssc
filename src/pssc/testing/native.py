@@ -118,6 +118,8 @@ def _act_unsat(model, err, pins):
                 "instance of %s left that the other branches do not lock "
                 "(LRM 11.3.4: concurrent claims are not serialized)"
                 % (err["branch"], n.path or "<root>", n.type_qname, pools)), []
+    if err.get("infer") is not None:
+        return _infer_unsat(t, err["infer"]), []
     probs = getattr(t.tree, "flow_problems", None)
     if probs:
         from zuspec.ir.core.xf.validate import UnsupportedConstructError
@@ -143,6 +145,30 @@ def _act_unsat(model, err, pins):
     text, core = a._conflict(cone, err.get("enabled", []),
                              [(i, cone.vars[i], val) for i, val in pins.items()])
     return (msg + "; " + text if text else msg), core
+
+
+def _infer_unsat(t, inf):
+    """pyvm ``Activation.solve``'s text for a buffer input that no completed
+    object fits and no inferred action can feed (3.1c-3): the engine's
+    ``"infer"`` names the consumer ``node`` and the objects it ``tried``.
+    The arrangement's own reason (pyvm ``ShapeInfer.why``, "none can, at
+    any depth: ...") is not carried; its candidates are."""
+    n = t.nodes[inf["node"]]
+    picks = list(t.tree.nodes[inf["node"]].picks)
+    pk = next((q for q in picks if q.infer_nodes), picks[0])
+    pools = ", ".join(sorted({"%s@%d" % (t.pools[p].name, t.pools[p].inst)
+                              for _, p in pk.pools}))
+    if pk.infer_nodes:
+        nids = pk.infer_nodes[0][1]
+        names = ", ".join("%s (%s)" % (t.nodes[p].path, t.nodes[p].type_qname)
+                          for p in nids) or "none"
+        why = ("no arrangement of the actions that may be inferred for it "
+               "makes one (candidates: %s)" % names)
+    else:
+        why = "no action can be inferred to produce one"
+    return ("no object output to %s so far satisfies buffer input %r of "
+            "traversal %r (%s) (%d tried), and %s" % (
+                pools, pk.ref, n.path or "<root>", n.type_qname, inf["tried"], why))
 
 
 def _cone_unsat(model, err, pins):
