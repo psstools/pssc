@@ -26,10 +26,6 @@ reason = "maps and sets use the HEAP opcode, which the C engine refuses up front
 verdict = "FAIL"
 reason = "random lists use the HEAP opcode, which the C engine refuses up front until M14 (be-bc docs/spec/heap.md s.9)"
 
-[expected."mem.handle.escape.001"]
-verdict = "FAIL"
-reason = "a claim whose handle is stored in a buffer stays live until the buffer's last reader ends (actnode carry lists, bug 29), which the C engine refuses up front (zbc_engine.c act_claims_addrs; c-engine-catchup-plan.md Phase B); in the simulator it runs on pyvm"
-
 [expected."act.join_select.001"]
 verdict = "FAIL"
 reason = "join_select is a subset JOIN, which the C engine refuses up front until M14 (zbc_engine.c, ZBC_F_SUBSET); the Python engine runs it (lane bc)"
