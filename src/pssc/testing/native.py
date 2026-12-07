@@ -7,11 +7,18 @@ once per engine source and cached; libdv_solve is linked only for an image
 that solves.
 
 What the C engine cannot do yet is refused, not run on the Python VM, so a
-test that passes on ``c`` ran there: host-callable bindings, messages
-(``out``), activities with stream pools, resource pools over 63 or a node
-in no known instance (:func:`_plain_activity`), and
-the operations rt-eng lists as gaps (``ENGINE_C_GAPS``). A trace (``--trace``) is
-written from the events the C engine raises (``ENGINE_C_EVENTS``).
+test that passes on ``c`` ran there: heap values (run-time lists, string
+import results), activities with stream pools, resource pools over 64 or a
+node in no known instance (:func:`_plain_activity`), and the operations
+rt-eng lists as gaps (``ENGINE_C_GAPS``). A trace (``--trace``) is written
+from the events the C engine raises (``ENGINE_C_EVENTS``).
+
+The C engine does as pyvm does (c-engine parity, 2026-12): messages
+(``print_message``), interrupts from Python doubles (``Ctx.raise_irq``),
+``select`` skipping a branch that cannot run, parallel lock lookahead,
+action inference of state writers and buffer producers (chains included,
+none inside ``atomic``), address claims carried in buffers and state
+objects, and unsat errors in pyvm's words (:func:`_act_unsat`).
 """
 
 import hashlib
