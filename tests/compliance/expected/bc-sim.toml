@@ -42,10 +42,6 @@ reason = "join_branch is a subset JOIN, which the C engine refuses up front unti
 verdict = "FAIL"
 reason = "the C engine runs no inferred stream partner until M14, and refuses the image up front (zbc_engine.c act_infers_streams: 'action inference is not supported by the C engine yet'); pyvm infers it (M9a6b)"
 
-[expected."flow.atomic.no_infer_inside.001"]
-verdict = "FAIL"
-reason = "the C engine infers the producer inside the atomic block, so `A` prints first; pyvm runs the inferred config before the block (M9a7a; C engine parity 3.1d)"
-
 [expected."act.uid.001"]
 verdict = "FAIL"
 reason = "the C engine does not number uid slots (image actinit unknown == 2) until M14, and refuses the image up front (zbc_engine.c act_numbers_uids); pyvm numbers them at activation and on each re-traversal (M9a4b3)"
