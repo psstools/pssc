@@ -57,7 +57,7 @@ def image(tmp_path_factory):
     d = tmp_path_factory.mktemp("ovr")
     (d / "m.pss").write_text(MODEL)
     out = d / "m.zbc"
-    rc = cli.main(["build", "--api", "--image", str(out), "--root", "p::top_c",
+    rc = cli.main(["build", "--api", "-o", str(out), "--root", "p::top_c",
                    "--root", "p::w_c", "--export-action", "*", str(d / "m.pss")])
     assert rc == 0
     return out

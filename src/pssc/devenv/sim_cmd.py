@@ -52,7 +52,7 @@ def _add_commands(sm) -> None:
     lg = cmd("log", "show a simulation's events (oldest kept first)")
     lg.add_argument("--since", type=int, default=0, metavar="N",
                     help="only events numbered above N")
-    rl = cmd("reload", "hot reload: make a rebuilt image (`pssc build --image`) "
+    rl = cmd("reload", "hot reload: make a rebuilt image (`pssc build -o`) "
              "the simulation's next generation, between runs")
     rl.add_argument("image", nargs="?", metavar="IMAGE",
                     help="the image (default: the one the simulation loaded, "

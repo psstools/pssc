@@ -1,7 +1,7 @@
 Hosting an image from Python
 ============================
 
-``pssc.pssvm`` runs a ``pssc build --image`` image from Python with no
+``pssc.pssvm`` runs a ``pssc build -o`` image from Python with no
 simulator and no generated code. It is the Python face of the VM, as
 ``pssvm_pkg`` is SystemVerilog's (:doc:`simulation`).
 

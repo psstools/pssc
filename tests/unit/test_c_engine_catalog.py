@@ -42,7 +42,7 @@ component pss_top {
 
 def _build(cwd, args, out):
     r = subprocess.run([sys.executable, "-m", "pssc", "build", *args,
-                        "--image", str(out)],
+                        "-o", str(out)],
                        cwd=cwd, capture_output=True, text=True,
                        env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
                             "PSSC_NO_DAEMON": "1"})

@@ -160,7 +160,7 @@ def api_image(tmp_path_factory):
     out = tmp_path_factory.mktemp("img") / "wb_api.zbc"
     r = subprocess.run(
         [sys.executable, "-m", "pssc", "build", "@model.f", ".", "--root", "wb_dma_c",
-         "--api", "--image", str(out)],
+         "--api", "-o", str(out)],
         cwd=WB_TESTS, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     return out

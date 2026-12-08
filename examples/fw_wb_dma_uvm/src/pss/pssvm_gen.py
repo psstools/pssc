@@ -183,7 +183,7 @@ async def OpModelSvVm(ctxt, input):
 
 
 async def PssvmImage(ctxt, input):
-    """The pyvm image of the same sources (`pssc build --api --image`), for
+    """The pyvm image of the same sources (`pssc build --api -o`), for
     the `+pssvm.impl=vm` test cells. Output: an `hdlsim.SimRunArgs` item with
     `+pssvm.impl=vm +pssvm.img=<rundir>/<root>.zbc`, so a run task that needs
     this one starts the model on the engine the image compiled with no
@@ -204,7 +204,7 @@ async def PssvmImage(ctxt, input):
     img = os.path.join(rundir, rootc + ".zbc")
     srcs = _sources(input)
     impl = _params(input, "impl", "vm")
-    argv = ["build", *srcs, "--root", rootc, "--api", "--image", img]
+    argv = ["build", *srcs, "--root", rootc, "--api", "-o", img]
     if impl == "native":
         # no Python in the simulator: refuse Python doubles up front
         argv.append("--native")

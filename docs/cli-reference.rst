@@ -238,7 +238,7 @@ discover and run pssunit tests
    run, then run again with --changed each time a source is saved, until Ctrl-C; each round goes to the daemon
 
 ``--image FILE``
-   run the tests of image FILE (pssc build --image) instead of compiling sources; positionals are test IDs only
+   run the tests of image FILE (pssc build -o) instead of compiling sources; positionals are test IDs only
 
 ``--fixture NAME``
    run only tests rooted in component NAME
@@ -474,8 +474,8 @@ write a model image (.zbc) a test run or a simulation can load
 ``SRC-SPEC``
    PSS file, directory, glob or @filelist, as for pssc test; default: the current directory (optional)
 
-``--image OUT``
-   the image file to write (e.g. out/model.zbc) (required)
+``-o OUT, --output OUT``
+   the image file to write (e.g. out/model.zbc); required
 
 ``--root COMP``
    a root candidate (suite or fixture) to build (repeatable; a glob as for --export-action selects several): the first is the image's root, and each other one's image is nested in it, chosen at run time (see pssc image ls); needed when the sources have several
@@ -503,13 +503,13 @@ write a model image (.zbc) a test run or a simulation can load
 
 Machine-readable output:
 
-- ``--image``: ``zbc-debug`` (zbc-file)
+- ``-o``: ``zbc-debug`` (zbc-file)
 - ``--json``: ``pssc.image/1`` (json)
 
 ``pssc image``
 --------------
 
-inspect a model image (.zbc) written by pssc build --image
+inspect a model image (.zbc) written by pssc build -o
 
 ``pssc image ls``
 ~~~~~~~~~~~~~~~~~
@@ -997,7 +997,7 @@ Machine-readable output:
 ``pssc sim reload``
 ~~~~~~~~~~~~~~~~~~~
 
-hot reload: make a rebuilt image (``pssc build --image``) the simulation's next generation, between runs
+hot reload: make a rebuilt image (``pssc build -o``) the simulation's next generation, between runs
 
 ``--session ID``
    the session, by id or name (default: the only one)
@@ -1368,7 +1368,7 @@ print the path to the bundled SV core package (pssc_reg_pkg)
 ``pssc sv-pssvm-path``
 ----------------------
 
-print the directory of pssvm_pkg.sv (the PSS face of the SV runtime that runs a ``pssc build --image`` image in a simulation), pssvm_uvm_pkg.sv and the generic bench tb/
+print the directory of pssvm_pkg.sv (the PSS face of the SV runtime that runs a ``pssc build -o`` image in a simulation), pssvm_uvm_pkg.sv and the generic bench tb/
 
 ``--file``
    print the path to pssvm_pkg.sv instead of its directory
@@ -1388,7 +1388,7 @@ print the directory of pssvm_pkg.sv (the PSS face of the SV runtime that runs a 
 ``pssc sv-api``
 ---------------
 
-write the typed SV package of a ``pssc build --image`` image, from the image alone: per root candidate T, T_imp_if (the imports), T_imp_base, T_exp_if (the exported actions and exported global functions) and T_rt::create(pssvm_if, imp, ctor args)
+write the typed SV package of a ``pssc build -o`` image, from the image alone: per root candidate T, T_imp_if (the imports), T_imp_base, T_exp_if (the exported actions and exported global functions) and T_rt::create(pssvm_if, imp, ctor args)
 
 ``IMAGE``
    the .zbc image (required)
@@ -1402,7 +1402,7 @@ write the typed SV package of a ``pssc build --image`` image, from the image alo
 ``pssc py-api``
 ---------------
 
-write a typing-only Python module for a ``pssc build --image`` image, from the image alone: per root candidate T, <T>ImportApi and <T> Protocols, its enums and create\_<t>(vm, imp, ctor args). pssc.pssvm runs the image without it
+write a typing-only Python module for a ``pssc build -o`` image, from the image alone: per root candidate T, <T>ImportApi and <T> Protocols, its enums and create\_<t>(vm, imp, ctor args). pssc.pssvm runs the image without it
 
 ``IMAGE``
    the .zbc image (required)

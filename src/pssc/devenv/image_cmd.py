@@ -107,7 +107,7 @@ def cmd_ls(args: argparse.Namespace) -> int:
 def add_parser(sub) -> None:
     """Register `pssc image` on the top-level subparsers *sub*."""
     im = sub.add_parser("image", help="inspect a model image (.zbc) "
-                        "written by pssc build --image")
+                        "written by pssc build -o")
     isub = im.add_subparsers(dest="image_cmd", metavar="QUERY")
     isub.required = True
     ls = isub.add_parser("ls", help="the image's catalog: its roots (API "

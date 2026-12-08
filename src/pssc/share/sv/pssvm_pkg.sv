@@ -1,4 +1,4 @@
-// pssvm_pkg -- the PSS face of running a pssc image (`pssc build --image
+// pssvm_pkg -- the PSS face of running a pssc image (`pssc build -o
 // x.zbc`) inside a simulation; pssc's (`pssc sv-pssvm-path`). Compile it
 // after zsp_rt_bc_pkg -- either variant: pyvm's (zuspec-be-bc) or the C
 // engine's (zuspec-rt-eng) -- which holds the generic run model (the

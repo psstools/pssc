@@ -302,7 +302,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     te.add_argument(
         "--image", dest="image", metavar="FILE",
-        help="run the tests of image FILE (pssc build --image) instead of "
+        help="run the tests of image FILE (pssc build -o) instead of "
         "compiling sources; positionals are test IDs only",
     )
     te.add_argument(
@@ -537,7 +537,7 @@ def build_parser() -> argparse.ArgumentParser:
     spp = sub.add_parser(
         "sv-pssvm-path",
         help="print the directory of pssvm_pkg.sv (the PSS face of the SV "
-             "runtime that runs a `pssc build --image` image in a "
+             "runtime that runs a `pssc build -o` image in a "
              "simulation), pssvm_uvm_pkg.sv and the generic bench tb/",
     )
     spp.add_argument(
@@ -571,7 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sva = sub.add_parser(
         "sv-api",
-        help="write the typed SV package of a `pssc build --image` image, "
+        help="write the typed SV package of a `pssc build -o` image, "
              "from the image alone: per root candidate T, T_imp_if (the "
              "imports), T_imp_base, T_exp_if (the exported actions and "
              "exported global functions) and T_rt::create(pssvm_if, imp, "
@@ -586,7 +586,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pya = sub.add_parser(
         "py-api",
-        help="write a typing-only Python module for a `pssc build --image` "
+        help="write a typing-only Python module for a `pssc build -o` "
              "image, from the image alone: per root candidate T, "
              "<T>ImportApi and <T> Protocols, its enums and "
              "create_<t>(vm, imp, ctor args). pssc.pssvm runs the image "

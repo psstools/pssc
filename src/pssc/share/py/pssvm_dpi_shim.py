@@ -3,7 +3,7 @@
 The engine itself (``Engine``, the host ABI by int handles, and
 ``make_api``, its pyhdl-if ``ZspRtBcPy``) is zuspec-be-bc's
 ``zuspec.be.bc.share.py.pssvm_dpi_shim``. This module adds what pssc's
-tests need: images ``pssc build --image`` writes (tests, hooks), pssc's
+tests need: images ``pssc build -o`` writes (tests, hooks), pssc's
 ``Session`` (doubles, register fake, hot reload), pssunit_pkg's imports and
 checks served in Python, and the workspace daemon (``serve``).
 
@@ -28,7 +28,7 @@ class Engine(_base.Engine):
     # -- set-up ------------------------------------------------------------ #
 
     def _load_image(self, path: str):
-        """Image ``path`` (``pssc build --image``): its tests are the
+        """Image ``path`` (``pssc build -o``): its tests are the
         function items not skipped, its hooks and root from META
         ``pssc.image``. Any other .zbc (a corpus image whose entries are
         actions) loads as be-bc's engine loads it."""

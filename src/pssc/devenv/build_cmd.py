@@ -1,4 +1,4 @@
-"""`pssc build --image OUT`: write a root component's model image (P3.2).
+"""`pssc build -o OUT`: write a root component's model image (P3.2).
 
 The image is the debug-profile ``.zbc`` ``pssc test`` lowers in memory: every
 test, set-up, tear-down, interrupt-handler and mock-hook entry keyed by stable
@@ -517,6 +517,13 @@ def cmd_build(args: argparse.Namespace) -> int:
     from pssc import diag, driver
     from pssc.testing import cmd as _cmd
 
+    if args.image_old is not None:
+        print("pssc: warning: build --image is deprecated; use -o",
+              file=sys.stderr)
+        args.output = args.output or args.image_old
+    if args.output is None:
+        print("pssc: error: build: -o OUT is required", file=sys.stderr)
+        return 2
     try:
         coll = _cmd.collect(args.sources or ["."])
         report: Dict[str, Any] = {}
@@ -558,7 +565,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             for line in why:
                 print(f"  {line}", file=sys.stderr)
             return 2
-    out = args.image
+    out = args.output
     if os.path.dirname(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
     data = model.to_bytes()
@@ -587,8 +594,12 @@ def add_parser(sub) -> None:
     b.add_argument("sources", nargs="*", metavar="SRC-SPEC",
                    help="PSS file, directory, glob or @filelist, as for "
                    "pssc test; default: the current directory")
-    b.add_argument("--image", required=True, metavar="OUT",
-                   help="the image file to write (e.g. out/model.zbc)")
+    b.add_argument("-o", "--output", dest="output", metavar="OUT",
+                   help="the image file to write (e.g. out/model.zbc); "
+                   "required")
+    # The old spelling, before 0.6: hidden, and warned about.
+    b.add_argument("--image", dest="image_old", metavar="OUT",
+                   help=argparse.SUPPRESS)
     b.add_argument("--root", metavar="COMP", action="append", default=None,
                    help="a root candidate (suite or fixture) to build "
                    "(repeatable; a glob as for --export-action selects "
