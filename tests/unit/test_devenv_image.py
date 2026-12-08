@@ -1,4 +1,4 @@
-"""`pssc build --image` (P3.2a): the debug image file and what it carries."""
+"""`pssc build -o` (P3.2a): the debug image file and what it carries."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _build(*argv):
 
 def test_build_writes_a_debug_image(suite, capsys):
     out = suite / "out" / "s.zbc"
-    assert _build(str(suite / "s.pss"), "--image", str(out),
+    assert _build(str(suite / "s.pss"), "-o", str(out),
                   "--generation", "3", "--json") == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["schema"] == build_cmd.SCHEMA
@@ -110,26 +110,36 @@ def test_build_writes_a_debug_image(suite, capsys):
 def test_build_is_reproducible_and_no_sources_drops_them(suite, capsys):
     a, b, c = (str(suite / n) for n in ("a.zbc", "b.zbc", "c.zbc"))
     src = str(suite / "s.pss")
-    assert _build(src, "--image", a) == 0
-    assert _build(src, "--image", b) == 0
+    assert _build(src, "-o", a) == 0
+    assert _build(src, "-o", b) == 0
     with open(a, "rb") as fa, open(b, "rb") as fb:
         assert fa.read() == fb.read()
-    assert _build(src, "--image", c, "--no-sources") == 0
+    assert _build(src, "-o", c, "--no-sources") == 0
     model, _ = build_cmd.read(c)
     assert model.sources == {}
     assert "wrote" in capsys.readouterr().out
 
 
+def test_image_is_the_old_spelling_of_o(suite, capsys):
+    src = str(suite / "s.pss")
+    out = suite / "old.zbc"
+    assert _build(src, "--image", str(out)) == 0
+    assert out.exists()
+    assert "--image is deprecated" in capsys.readouterr().err
+    assert _build(src) == 2
+    assert "-o OUT is required" in capsys.readouterr().err
+
+
 def test_several_roots_need_root(suite, capsys):
     (suite / "o.pss").write_text(OTHER)
     out = str(suite / "x.zbc")
-    assert _build(str(suite), "--image", out) == 2
+    assert _build(str(suite), "-o", out) == 2
     err = capsys.readouterr().err
     assert "--root" in err and "s_f" in err and "o_f" in err
-    assert _build(str(suite), "--image", out, "--root", "o_f") == 0
+    assert _build(str(suite), "-o", out, "--root", "o_f") == 0
     _, meta = build_cmd.read(out)
     assert [t["id"] for t in meta[build_cmd.CATALOG]["tests"]] == ["o_f::t_o"]
-    assert _build(str(suite), "--image", out, "--root", "nope") == 2
+    assert _build(str(suite), "-o", out, "--root", "nope") == 2
 
 
 MIXED = """\
@@ -185,7 +195,7 @@ def test_an_image_from_another_abi_is_refused(suite, monkeypatch):
     from zuspec.be.bc import model as _model
 
     out = suite / "s.zbc"
-    assert _build(str(suite / "s.pss"), "--image", str(out)) == 0
+    assert _build(str(suite / "s.pss"), "-o", str(out)) == 0
     monkeypatch.setattr(_model, "ABI_ID", _model.ABI_ID + 1)
     with pytest.raises(build_cmd.BuildError, match="rebuild"):
         build_cmd.load(str(out))
@@ -195,7 +205,7 @@ def test_an_image_from_another_abi_is_refused(suite, monkeypatch):
 def mixed_image(tmp_path):
     (tmp_path / "m.pss").write_text(MIXED)
     out = str(tmp_path / "m.zbc")
-    assert _build(str(tmp_path / "m.pss"), "--image", out) == 0
+    assert _build(str(tmp_path / "m.pss"), "-o", out) == 0
     (tmp_path / "m.pss").unlink()       # the image alone must do
     return out
 

@@ -58,7 +58,7 @@ def image(tmp_path_factory):
     out = tmp_path_factory.mktemp("img") / "wb.zbc"
     r = subprocess.run(
         [sys.executable, "-m", "pssc", "build", "@model.f", ".", "--root", "wb_dma_fx_c",
-         "--image", str(out)],
+         "-o", str(out)],
         cwd=WB_TESTS, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     return out
@@ -598,7 +598,7 @@ def _image(tmp_path, name, text, root):
     out = tmp_path / f"{name}.zbc"
     r = subprocess.run(
         [sys.executable, "-m", "pssc", "build", f"{name}.pss", "--root", root,
-         "--image", str(out)],
+         "-o", str(out)],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     return out
@@ -1008,7 +1008,7 @@ def _str_image(tmp_path):
     (tmp_path / "s.pss").write_text(STR_PSS)
     img = tmp_path / "s.zbc"
     r = subprocess.run([sys.executable, "-m", "pssc", "build", "s.pss", "--root", "c_tb",
-                        "--image", str(img)], cwd=tmp_path, capture_output=True,
+                        "-o", str(img)], cwd=tmp_path, capture_output=True,
                        text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     return img
@@ -1361,7 +1361,7 @@ def test_verilator_handles_dpi_native(tmp_path, opts):
         [sys.executable, "-m", "pssc", "build", "h.pss", "--api", "--root", "pss_top",
          "--root", "sub_c", "--export-action", "pss_top::xfer",
          "--export-action", "sub_c::go", "--export-action", "pss_top::hold",
-         "--image", str(img)],
+         "-o", str(img)],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     _build_dpi(tmp_path, _handle_tb())

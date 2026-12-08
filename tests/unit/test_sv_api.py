@@ -42,7 +42,7 @@ except ImportError:  # pragma: no cover
 def _build(tmp_path, name, src, *argv):
     (tmp_path / f"{name}.pss").write_text(src)
     out = tmp_path / f"{name}.zbc"
-    assert cli.main(["build", "--api", "--image", str(out),
+    assert cli.main(["build", "--api", "-o", str(out),
                      str(tmp_path / f"{name}.pss"), *argv]) == 0
     return out
 

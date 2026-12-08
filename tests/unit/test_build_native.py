@@ -63,7 +63,7 @@ def suite(tmp_path, monkeypatch):
 
 def _build(suite, mod, text, *argv):
     (suite / f"{mod}.py").write_text(text)
-    return cli.main(["build", "s.pss", "--image", "out/s.zbc", "--native",
+    return cli.main(["build", "s.pss", "-o", "out/s.zbc", "--native",
                      "--platform", f"py:{mod}", *argv])
 
 
@@ -87,11 +87,11 @@ def test_doubles_of_nothing_in_the_image_and_no_platform_build(
         suite, capsys):
     assert _build(suite, "p49c_else", ELSEWHERE) == 0
     assert (suite / "out" / "s.zbc").exists()
-    assert cli.main(["build", "s.pss", "--image", "out/t.zbc",
+    assert cli.main(["build", "s.pss", "-o", "out/t.zbc",
                      "--native"]) == 0
 
 
 def test_without_native_the_same_doubles_build(suite):
     (suite / "p49c_mock2.py").write_text(MOCK)
-    assert cli.main(["build", "s.pss", "--image", "out/s.zbc",
+    assert cli.main(["build", "s.pss", "-o", "out/s.zbc",
                      "--platform", "py:p49c_mock2"]) == 0

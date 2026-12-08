@@ -3,7 +3,7 @@ simulation (plan P3.6c2).
 
 The simulation (a testbench run with ``+pssvm.serve=NAME``, see
 ``pssc sim``) keeps running; each ``pssc test`` builds the image of the
-sources (``pssc build --image``) to ``.pssunit/sim/<session>.zbc``, hot
+sources (``pssc build -o``) to ``.pssunit/sim/<session>.zbc``, hot
 reloads it into the session when it differs from the image last sent there,
 then has the session run the selected tests and reports them. With
 ``--watch`` every save does that again: the edit-run loop without restarting

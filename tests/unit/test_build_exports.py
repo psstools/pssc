@@ -1,4 +1,4 @@
-"""`pssc build --image --export-action`, `--root` candidates and `pssc
+"""`pssc build -o --export-action`, `--root` candidates and `pssc
 image ls` (docs/design/pssvm-in-practice.md §3.0.7; pssvm plan steps 3, 4).
 
 The exported set is flagged on the image's ENTRY rows
@@ -109,7 +109,7 @@ def src(tmp_path):
 
 def _build(src, model, root, *argv, json_out=False):
     out = src / f"{model}.zbc"
-    args = ["build", "--api", "--image", str(out), "--root", root,
+    args = ["build", "--api", "-o", str(out), "--root", root,
             str(src / f"{model}.pss"), *argv]
     if json_out:
         args.append("--json")

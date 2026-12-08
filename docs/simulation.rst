@@ -6,7 +6,7 @@ A testbench written against op-model-sv's API (``<root>_exp_if``,
 ways:
 
 - **gen**: op-model-sv's generated SystemVerilog classes;
-- **vm**: the compiled image (``pssc build --image``) run by an engine in the
+- **vm**: the compiled image (``pssc build -o``) run by an engine in the
   simulation, over ``pssvm_pkg``. The image can be rebuilt without
   recompiling the testbench.
 
@@ -22,7 +22,7 @@ API call has an entry:
 
 .. code-block:: text
 
-   $ pssc build @model.f . --root wb_dma_c --api --image wb_api.zbc
+   $ pssc build @model.f . --root wb_dma_c --api -o wb_api.zbc
 
 The ``op-model-sv-vm`` target
 -----------------------------
@@ -134,7 +134,7 @@ spy), since nothing could run it in the simulator:
 
 .. code-block:: text
 
-   $ pssc build <model .pss files> --root wb_dma_c --api --image wb_api.zbc --native
+   $ pssc build <model .pss files> --root wb_dma_c --api -o wb_api.zbc --native
 
 ``pssc sv-pssvm-path --lib`` prints the C engine's DPI library (built and
 cached on first use, with dv-solve linked when it is installed). Compile the
@@ -188,7 +188,7 @@ The ``pssc`` dv-flow package has a task for the image and one that runs it:
      - { name: img, uses: pssc.Image, needs: [pss], with: { root: wb_dma_c, api: true } }
      - { name: test, uses: pssc.Test, needs: [img], with: { k: "smoke*" } }
 
-``pssc.Image`` runs ``pssc build --image`` and emits ``img.zbc`` (the task
+``pssc.Image`` runs ``pssc build -o`` and emits ``img.zbc`` (the task
 name, or its ``image:`` parameter) as a ``pssVmImage`` fileset. Its other
 parameters are ``pssc build``'s: ``root``, ``api``, ``sources_in_image``
 (``false`` is ``--no-sources``) and ``args``. ``pssc.Test`` runs
@@ -382,7 +382,7 @@ design state.
    FAIL  tests_c::t_v
    sim1: 0 passed, 1 failed
    $ # fix the source, then rebuild the image in place
-   $ pssc build dut.pss t.pss --root tests_c --image /work/rl.zbc
+   $ pssc build dut.pss t.pss --root tests_c -o /work/rl.zbc
    $ pssc sim reload
    sim1: generation 1 -> 2 (/work/rl.zbc)
      changed: ['tests_c::t_v']

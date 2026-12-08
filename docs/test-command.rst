@@ -118,7 +118,7 @@ round goes to the daemon, which keeps the pipeline warm; its output (with
 ``--json``, its events, ``run.start`` to ``run.end``) appears as it ends.
 Ctrl-C stops watching; the exit code is the last round's.
 
-``--image FILE`` runs the tests of an image file ``pssc build SRC --image
+``--image FILE`` runs the tests of an image file ``pssc build SRC -o
 FILE`` wrote, with no sources and no lowering: positionals are test IDs only,
 and ``-k``, ``-m``, ``--fixture``, ``--group``, ``--lf``, ``--collect-only``,
 ``-j`` and ``--trace`` work as usual. What needs the sources (``--changed``,
@@ -423,7 +423,7 @@ Other execution flags
 ``--platform sim:SESSION``
    Run the tests in a server-mode simulation (``+pssvm.serve=SESSION``, see
    :doc:`simulation`) instead of pyvm. ``pssc test`` builds the image of the
-   sources' root (as ``pssc build --image``) to ``.pssunit/sim/SESSION.zbc``,
+   sources' root (as ``pssc build -o``) to ``.pssunit/sim/SESSION.zbc``,
    hot reloads it into the session when it differs from the image last sent
    there, runs the selected tests in the session and prints the failures and
    the counts; exit 1 when one fails, 3 when the session cannot be reached or
@@ -592,7 +592,7 @@ option                  effect
 ``--changed``           skip tests that passed with nothing in their slice changed
 ``--base REV``          with ``--changed``: run tests whose slice differs at git ``REV``
 ``--watch``             run again with ``--changed`` on each save, until Ctrl-C
-``--image FILE``        run the tests of image ``FILE`` (``pssc build --image``)
+``--image FILE``        run the tests of image ``FILE`` (``pssc build -o``)
 ``--pssunit-lib FILE``  the pssunit library's files, in order (cfg,
                         ``pssunit_pkg.pss``, ``pssunit_mock_pkg.pss``), in place
                         of the bundled ``pssunit_pkg``

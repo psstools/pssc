@@ -1,5 +1,15 @@
 # pssc release notes
 
+## Unreleased
+
+### CLI changes
+
+- **`pssc build` writes its image with `-o OUT` (`--output`).** `--image`
+  named the output here but an input image in `pssc test`, `pssc trace` and
+  `pssc cov`. `pssc build --image OUT` still works, with a deprecation
+  warning, and will be removed in a later release. The dv-flow `pssc.Image`
+  task passes `-o`.
+
 ## 0.6.0
 
 op-model-py now writes a Python **package** with register objects, instead

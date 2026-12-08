@@ -195,7 +195,7 @@ def test_verilator_serve(pssd, tmp_path, capsys):
     env = st._env()
     r = subprocess.run(
         [os.sys.executable, "-m", "pssc", "build", "@model.f", ".", "--root",
-         "wb_dma_fx_c", "--image", str(img)],
+         "wb_dma_fx_c", "-o", str(img)],
         cwd=st.WB_TESTS, capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     st._build(tmp_path, st.RUNNER_TB)
@@ -392,7 +392,7 @@ def _rl_image(d, v, more=False):
     (d / "t.pss").write_text(RL_TESTS % {"more": "dut_c dut2;" if more else ""})
     img = d / "rl.zbc"
     assert cli.main(["build", str(d / "dut.pss"), str(d / "t.pss"), "--root",
-                     "tests_c", "--image", str(img)]) == 0
+                     "tests_c", "-o", str(img)]) == 0
     return img
 
 
@@ -870,7 +870,7 @@ def test_verilator_dbgsig(tmp_path):
     (tmp_path / "d.pss").write_text(DBGSIG_PSS)
     img = tmp_path / "d.zbc"
     assert cli.main(["build", str(tmp_path / "d.pss"), "--root", "tests_c",
-                     "--image", str(img)]) == 0
+                     "-o", str(img)]) == 0
     tb = st.RUNNER_TB.replace("  endclass", (
         "    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);\n"
         "      #5; ret = 0;\n"
