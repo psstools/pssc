@@ -211,8 +211,8 @@ def test_a_domain_is_a_constraint(tmp_path, decl, want):
                                         "supported yet"),
     ("ref b_s a;\n  buffer b_s { }", "field 'a' is a reference to buffer object 'b_s' "
                    "(`ref b_s`), which is not supported yet"),
-    ("typedef bit[8] b_t;", "a typedef in component 'pss_top' is not "
-                            "supported yet"),
+    # A typedef in a component body is translated since 4df076e
+    # (`_body_typedef`, `scoped_typedefs`); test_type_body_registry covers it.
 ])
 def test_a_type_with_no_ir_form_is_refused_with_its_line(tmp_path, decl,
                                                           what):

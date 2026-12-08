@@ -321,7 +321,11 @@ component pss_top {
     assert "add_region" in "\n".join(str(x) for x in ei.value.errors)
 
 
-def test_other_op_model_targets_still_refuse_add_region(tmp_path):
+@pytest.mark.parametrize("target", ["op-model-sv", "op-model-cpp"])
+def test_other_op_model_targets_still_refuse_add_region(tmp_path, target):
+    """op-model-py and op-model-c lower a transparent add_region in solve
+    context (C since 6871aee); the targets on the base legality table
+    still refuse it."""
     with pytest.raises(CompileError) as ei:
         _compile(tmp_path, """
 component pss_top {
@@ -332,5 +336,5 @@ component pss_top {
     h = sys_mem.add_region(r);
   }
   target function void g() { }
-}""", target="op-model-c")
+}""", target=target)
     assert "add_region" in "\n".join(str(x) for x in ei.value.errors)

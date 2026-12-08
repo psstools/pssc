@@ -239,3 +239,29 @@ and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
 - 2026-12-02: Phase 3 done. pssc 0.4.1 (370e8fc; v0.4.0 failed its tag
   check, nothing published) and agent-skills-pss 0.2.0 on PyPI. Every release of
   the chain is published; zuspec-be-sv stays 0.2.0.
+- 2026-12-07: pssc 0.5.0 (fd16021, the C-engine release) was tagged and
+  published before the op-model-py package branch merged (8a936cc), so the
+  package layout is NOT in 0.5.0, although the merged release notes said
+  it was. **pssc 0.6.0 carries it**: `BASE="0.6.0"`, the package notes moved
+  under `## 0.6.0` (the 0.5.0 section is what shipped), the module escape
+  hatch now goes in 0.7, and the `PyOpModelBackend` hooks are
+  `since="0.6.0"` (code and `docs/override-surface.json`). Dependency
+  floors are unchanged: every dependency is at its released tag with no
+  commits since, and PyPI has each of them (checked 2026-12-07). No
+  dependency release is needed. Also fixed a stale test
+  (`test_other_op_model_targets_still_refuse_add_region`: op-model-c
+  accepts add_region since 6871aee; CI does not run pytest, so it never
+  surfaced). To release, after review: commit, then
+  `git tag v0.6.0 && git push origin main v0.6.0`; GitHub publishes
+  (release authority), watch its Actions run.
+  Test run for 0.6.0 (tests/unit in six slices, the 6 GB session cgroup
+  kills one process over the whole suite; tests/progseq `-k "golden or
+  op_model_py or py_"`): everything passes except two pre-existing
+  failures that also fail at v0.5.0 (fd16021) and the branch tip, so they
+  are not from this change: `test_ir_types.py` expected a typedef in a
+  component to be refused (translated since 4df076e; stale row removed
+  here), and `test_sim_tb.py::test_sim_inferred_actions_match_standalone_dpi_native[shapes]`
+  (the DPI-native run reports `write2 o.v=9` where the standalone run has
+  8; added in e09c38f; open, not investigated). The untracked
+  `docs/design/py-reg-fields-plan.md` fails `test_doc_references` until it
+  gets the archived-note banner or an allow-list entry.

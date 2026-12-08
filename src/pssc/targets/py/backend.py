@@ -191,7 +191,7 @@ class PyOpModelBackend(object):
             ("components", self.emit_components),
         ]
 
-    @overridable(since="0.5.0", stability="provisional")
+    @overridable(since="0.6.0", stability="provisional")
     def package_modules(self, model) -> List[Tuple[str, Sequence[Tuple[str, Any]]]]:
         """`[(relpath, [(section, emit)])]` -- every file written, in order.
 
@@ -229,7 +229,7 @@ class PyOpModelBackend(object):
             files.append((rel, secs))
         return files
 
-    @overridable(since="0.5.0", stability="provisional")
+    @overridable(since="0.6.0", stability="provisional")
     def insert_module(self, modules, after: str, relpath: str,
                       sections) -> List[Tuple[str, Sequence[Tuple[str, Any]]]]:
         """A copy of *modules* (a `package_modules` list) with the file
@@ -528,7 +528,7 @@ class PyOpModelBackend(object):
         return "\n".join(lines + ["", ""] + reg.tuple_lines(
             "__all__", names, ""))
 
-    @overridable(since="0.5.0", stability="provisional")
+    @overridable(since="0.6.0", stability="provisional")
     def init_exports(self, model) -> List[Tuple[str, str]]:
         """`[(module relpath, name)]` the package's `__init__.py` imports
         and lists in `__all__`: the root class, the import-API Protocol and

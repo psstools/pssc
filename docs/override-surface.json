@@ -258,15 +258,15 @@
     },
     "pssc.targets.py.backend.PyOpModelBackend": {
       "init_exports": {
-        "since": "0.5.0",
+        "since": "0.6.0",
         "stability": "provisional"
       },
       "insert_module": {
-        "since": "0.5.0",
+        "since": "0.6.0",
         "stability": "provisional"
       },
       "package_modules": {
-        "since": "0.5.0",
+        "since": "0.6.0",
         "stability": "provisional"
       }
     }

@@ -1,11 +1,11 @@
 # pssc release notes
 
-## 0.5.0
+## 0.6.0
 
 op-model-py now writes a Python **package** with register objects, instead
 of one module with a flat accessor method per register. The runtime is
 vendored inside the package, so the output still needs nothing installed.
-The 0.4.1 single-module output stays available for one release behind
+The 0.5.0 single-module output stays available for one release behind
 `--py-layout module --py-reg-api methods`. Other targets are unchanged.
 
 ### Output changes
@@ -32,7 +32,7 @@ The 0.4.1 single-module output stays available for one release behind
 - **Registers are objects.** A component holds one object per register
   group; a body reaches a register through it:
 
-  | 0.4.1 | 0.5.0 |
+  | 0.5.0 | 0.6.0 |
   |---|---|
   | `dut.g_R_read()` | `dut.g.R.read()` |
   | `dut.g_R_write(v)` | `dut.g.R.write(v)` |
@@ -42,7 +42,7 @@ The 0.4.1 single-module output stays available for one release behind
   | `import wb_dma` (a module) | `import wb_dma` (a package; `from wb_dma import WbDma`) |
 
   A register array has `len()` and can be iterated; an index out of range
-  raises `IndexError` (the 0.4.1 accessors did not check). A read-only
+  raises `IndexError` (the 0.5.0 accessors did not check). A read-only
   register has no `write` and a write-only one no `read`: calling it raises
   `AttributeError` naming the register's access. In the async form every
   `read`/`write` is awaited; `addr` is a plain property. A `set_handle` in
@@ -55,8 +55,8 @@ The 0.4.1 single-module output stays available for one release behind
   docstring names `<pkg>._rt.MemoryBus` and `<pkg>._rt.check_import_api`.
 
 - **The escape hatch.** `--py-layout module` (implies `--py-reg-api
-  methods`) writes the 0.4.1 module beside `pssc_rt.py`, byte for byte.
-  It will be removed in 0.6. `--py-layout package --py-reg-api methods` and
+  methods`) writes the 0.5.0 module beside `pssc_rt.py`, byte for byte.
+  It will be removed in 0.7. `--py-layout package --py-reg-api methods` and
   `--py-layout module --py-reg-api objects` are refused.
 
 - **`--no-core-copy` is refused under the package layout**: the runtime
@@ -86,6 +86,12 @@ indexed access than the flat methods; the generated root module drops from
   package or module, as a fresh copy.
 - The compliance adapter for op-model-py takes `layout=` and the suite runs
   in both layouts.
+
+pssc 0.6.0 needs the same toolchain as 0.5.0 (pssparser 3.7.2,
+zuspec-ir-core 0.5.0, zuspec-be-bc 0.3.0, zuspec-be-sv 0.3.0, zuspec-rt-core
+0.3.0, zuspec-rt-eng 0.3.0, zuspec-solver 0.2.1, dv-solve 0.7.0).
+
+## 0.5.0
 
 pssc 0.5.0 needs pssparser 3.7.2, zuspec-ir-core 0.5.0, zuspec-be-sv 0.3.0,
 zuspec-be-bc 0.3.0, zuspec-rt-core 0.3.0, zuspec-rt-eng 0.3.0,

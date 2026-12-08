@@ -29,7 +29,7 @@ handles push and release mechanics.
 | 5 | PY4: register object model in `_rt`; generated group classes | done (5.1, 5.2a, 5.2b) |
 | 6 | PY5 + PY6 + PY7: lowering to objects, constructors, import demand; `--py-reg-api` | done (6.1-6.6; 6.4: `ImportDemand`, cross-checked against the text scan) |
 | 7 | Acceptance: traffic differential, two-package coexistence, perf bench, compliance in both forms | done (7.4: `scripts/bench_py_regs.py`, `py-package-reg-objects-bench.md`, BoundReg kept per group; `test_op_model_py_traffic_equiv.py`; compliance parametrised over layout; files == manifest in test_manifest; v0.4.1 worktree run not done) |
-| 8 | Docs, release notes, 0.5.0 version bump (no tag or push) | done: 8.1 user docs and docstrings, 8.2 fixture plugin `op-model-acme-py` and the custom-generator-styles subsection quoting it, 8.3 release notes, 8.4 `BASE="0.5.0"` |
+| 8 | Docs, release notes, version bump (no tag or push) | done: 8.1 user docs and docstrings, 8.2 fixture plugin `op-model-acme-py` and the custom-generator-styles subsection quoting it, 8.3 release notes, 8.4 version bump. **Renumbered to 0.6.0 (2026-12-07):** v0.5.0 was tagged and published from `fd16021` (the C-engine release) before this work merged, so the package layout ships in 0.6.0 and the module escape hatch is removed in 0.7 |
 | 9 | Reply to the requester (`request-reply.md`, repo root, untracked) | not started |
 
 Each phase ends with these suites green, and their counts recorded here:

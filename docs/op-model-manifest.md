@@ -124,7 +124,7 @@ gives
 {"name": "wb_dma/_rt/regs.py",            "role": "runtime"}
 ```
 
-(abridged), and nothing outside `wb_dma/`. Before 0.5.0 `name` was a bare
+(abridged), and nothing outside `wb_dma/`. Before 0.6.0 `name` was a bare
 file name.
 
 A file another generated file includes carries `"include": true`, and is not a

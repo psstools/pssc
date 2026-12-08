@@ -1,3 +1,3 @@
-BASE="0.5.0"
+BASE="0.6.0"
 SUFFIX=""
 version="%s%s" % (BASE, SUFFIX)
