@@ -573,7 +573,7 @@ package:
     consumes:
     - filetype: pssSource
     - type: pssc.PsscArgs
-    desc: Build the image a test run or a simulation loads (pssc build --image)
+    desc: Build the image a test run or a simulation loads (pssc build -o)
     doc: |
       Emits `<image>.zbc` as a `pssVmImage` fileset. A simulation's run step
       needs it; its build step needs only SystemVerilog (the op-model-sv-vm

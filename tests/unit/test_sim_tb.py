@@ -61,7 +61,7 @@ def _image(tmp_path, name, text, root):
     out = tmp_path / f"{name}.zbc"
     r = subprocess.run(
         [sys.executable, "-m", "pssc", "build", f"{name}.pss", "--root", root,
-         "--image", str(out)],
+         "-o", str(out)],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     return out
@@ -441,7 +441,7 @@ def _check_sv_api(tmp_path):
     d.mkdir()
     (d / "act.pss").write_text(ACT_PSS)
     img, pkg = d / "act.zbc", d / "act_rt_pkg.sv"
-    for argv in (["build", "--api", "--image", str(img), "--root", "pss_top",
+    for argv in (["build", "--api", "-o", str(img), "--root", "pss_top",
                   str(d / "act.pss")],
                  ["sv-api", str(img), "--package", "act_rt_pkg", "-o", str(pkg)]):
         r = subprocess.run([sys.executable, "-m", "pssc", *argv],

@@ -410,7 +410,7 @@ $ pssc model explain 0x88 <wb_dma sources> --root wb_dma_c
 ## `pssc image`
 
 ```
-pssc build --image OUT.zbc --root COMP [--root COMP ...] [--export-action PATTERN ...] [SRC-SPEC...]
+pssc build -o OUT.zbc --root COMP [--root COMP ...] [--export-action PATTERN ...] [SRC-SPEC...]
 pssc image ls IMAGE [--json]
 ```
 
@@ -534,7 +534,7 @@ pssc sv-core-path [--file]
 ## `pssc sv-pssvm-path`
 
 Print the install path of the SystemVerilog runtime that runs a
-`pssc build --image` image inside a simulation. It is two layers:
+`pssc build -o` image inside a simulation. It is two layers:
 `zsp_rt_bc_pkg`, the generic runtime, shipped by zuspec-be-bc (and the C
 variant by zuspec-rt-eng) -- the testbench extends `zsp_rt_bc_platform_if`
 (bus accesses, imports, time) and `zsp_rt_bc_ctxt::call` drives the engine
@@ -600,7 +600,7 @@ pssc sv-pssvm-path [--file | --rt-bc {py,c} | --rt-bc-incdir | --py | --lib]
 
 ## `pssc sv-api`
 
-Write the typed SystemVerilog package of a `pssc build --image` image, from
+Write the typed SystemVerilog package of a `pssc build -o` image, from
 the image alone. For each root candidate `T` of the image it declares
 `T_imp_if extends pss_mem_if` (every import the image declares, reachable
 under `T` or not, so one package serves every image built against the same

@@ -177,7 +177,7 @@ fragment:
       type: pssSource
       include: [wb_dma_mem_map.pss, wb_dma_claimed_xfer.pss, wb_dma_infer_xfer.pss, wb_dma_irq.pss]
 
-  # pssc-debug: the pyvm image of the same model (`pssc build --api --image`),
+  # pssc-debug: the pyvm image of the same model (`pssc build --api -o`),
   # for the `+pssvm.impl=vm` cells (`dfm run uvm.tests-vm`). Its output is the
   # SimRunArgs `+pssvm.impl=vm +pssvm.img=<rundir>/wb_dma_c.zbc`. The par_xfer
   # actions are exported: the bench runs them through `op-model-rt-api`.

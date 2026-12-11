@@ -452,7 +452,7 @@ def collect_image(path: str, ids: Sequence[str] = (),
                   k: Optional[str] = None, fixture: Optional[str] = None,
                   group: Optional[str] = None, tags: Sequence[str] = ()):
     """``(Collection, images)`` of image file ``path`` (``pssc build
-    --image``): its tests, filtered as ``collect`` filters, with no IR
+    -o``): its tests, filtered as ``collect`` filters, with no IR
     context, and the image keyed by root for ``runner.run`` so nothing is
     lowered."""
     from ..devenv import build_cmd

@@ -68,7 +68,7 @@ OUTPUTS = {
     ("cov", "diff"): [{"when": ["--json"], "schema": "pssc.cov-diff/1",
                        "format": "json",
                        "file": "docs/schemas/pssc.cov-diff-1.json"}],
-    ("build",): [{"when": ["--image"], "schema": "zbc-debug", "format": "zbc-file"},
+    ("build",): [{"when": ["-o"], "schema": "zbc-debug", "format": "zbc-file"},
                  {"when": ["--json"], "schema": "pssc.image/1", "format": "json"}],
     ("image", "ls"): [{"when": ["--json"], "schema": "pssc.image-catalog/1",
                        "format": "json",
@@ -193,7 +193,8 @@ def _sub_helps(parser) -> dict:
 def _plain(parser):
     return [a for a in parser._actions
             if not isinstance(a, (argparse._SubParsersAction,
-                                  argparse._HelpAction))]
+                                  argparse._HelpAction))
+            and a.help is not argparse.SUPPRESS]
 
 
 _KINDS = {

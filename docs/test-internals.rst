@@ -235,7 +235,7 @@ change and being a rewrite. The MVP runs sequentially so failure output stays
 ordered.
 
 An image can also be **written to a file and run from it**:
-``pssc build SRC --image out/x.zbc`` writes one root's debug image, and
+``pssc build SRC -o out/x.zbc`` writes one root's debug image, and
 ``pssc test --image out/x.zbc [IDS] [-k ...]`` lists (``--collect-only``) and
 runs its tests with no sources and no lowering. The file is a ``.zbc`` (the
 container format of zuspec-be-bc's spec ``zbc-format``) whose ``META`` section carries pssc's documents:

@@ -1,6 +1,6 @@
 """Image and test tasks: the pyvm image a simulation loads, and a test run.
 
-``Image`` runs ``pssc build --image`` over its ``pssSource`` inputs and emits
+``Image`` runs ``pssc build -o`` over its ``pssSource`` inputs and emits
 the ``.zbc`` as a ``pssVmImage`` fileset. A simulation's run step needs the
 image; its build step needs only SystemVerilog (the ``op-model-sv-vm`` facade,
 or a TB). A PSS edit then rebuilds the image and reruns the simulation, but
@@ -108,7 +108,7 @@ async def Image(ctxt, input):
             and not _missing_cached_files([out])):
         return TaskDataResult(changed=False, output=[out], memento=prev)
 
-    rc = await _run_pssc(["build", *sources, "--image", name, *opts],
+    rc = await _run_pssc(["build", *sources, "-o", name, *opts],
                          out_dir, "pssc_build")
     if rc != 0:
         ctxt.error("pssc.Image: pssc build exited with status %d (see %s)"

@@ -48,7 +48,7 @@ export target tmr_c::blink_a();
 def _build(tmp, name, src, root):
     (tmp / f"{name}.pss").write_text(src)
     out = tmp / f"{name}.zbc"
-    assert cli.main(["build", "--api", "--image", str(out), "--root", root,
+    assert cli.main(["build", "--api", "-o", str(out), "--root", root,
                      str(tmp / f"{name}.pss")]) == 0
     return out
 

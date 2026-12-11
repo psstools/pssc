@@ -63,7 +63,7 @@ component dma_c {
 def _engine(tmp_path, src, root, *argv):
     (tmp_path / "m.pss").write_text(src)
     img = tmp_path / "m.zbc"
-    assert cli.main(["build", "--api", "--image", str(img), "--root", root,
+    assert cli.main(["build", "--api", "-o", str(img), "--root", root,
                      *argv, str(tmp_path / "m.pss")]) == 0
     e = shim.Engine()
     assert e.load(str(img)) == 0, e.error(0)
@@ -130,7 +130,7 @@ def test_pss_top_where_the_instance_is_not_known_is_refused():
 
 def test_a_name_the_root_lacks_is_refused_for_that_root(tmp_path):
     (tmp_path / "m.pss").write_text(ROOT_SRC.replace("pss_top.cfg.v;", "pss_top.nope.v;"))
-    assert cli.main(["build", "--api", "--image", str(tmp_path / "m.zbc"),
+    assert cli.main(["build", "--api", "-o", str(tmp_path / "m.zbc"),
                      "--root", "dma_c", str(tmp_path / "m.pss")]) != 0
 
 
