@@ -1,6 +1,9 @@
 # pssc release notes
 
-## Unreleased
+## 0.7.0
+
+The `pssc build` output flag. Nothing else changes; the
+`--py-layout module` escape hatch is still there and goes in 0.8.
 
 ### CLI changes
 
@@ -66,7 +69,7 @@ The 0.5.0 single-module output stays available for one release behind
 
 - **The escape hatch.** `--py-layout module` (implies `--py-reg-api
   methods`) writes the 0.5.0 module beside `pssc_rt.py`, byte for byte.
-  It will be removed in 0.7. `--py-layout package --py-reg-api methods` and
+  It will be removed in 0.8 (the 0.6.0 notes said 0.7). `--py-layout package --py-reg-api methods` and
   `--py-layout module --py-reg-api objects` are refused.
 
 - **`--no-core-copy` is refused under the package layout**: the runtime

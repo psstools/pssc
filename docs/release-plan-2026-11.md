@@ -265,3 +265,11 @@ and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
   8; added in e09c38f; open, not investigated). The untracked
   `docs/design/py-reg-fields-plan.md` fails `test_doc_references` until it
   gets the archived-note banner or an allow-list entry.
+- 2026-12-11: pssc 0.7.0: `pssc build -o OUT` (PR #44, e002161);
+  `--image` stays as a hidden, deprecated alias. The `--py-layout module`
+  escape hatch is NOT removed, against the 0.6.0 notes; it moves to 0.8
+  (release notes and progseq.rst updated). Gate for #44: the unit suite
+  (one shard re-run per file under the 6 GB cgroup) and T1 probes pass;
+  every compliance and unit failure also fails on main 427a479 with the
+  same counts (most are `No module named 'z3'` in the packet venv). The
+  hands-on labs 01 and 14 and the platform system cases pass on it.

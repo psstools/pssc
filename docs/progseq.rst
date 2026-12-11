@@ -496,7 +496,7 @@ keyword is changed), ``--py-await {sync,async}`` (default ``sync``), and
 ``--py-layout {package,module}`` with ``--py-reg-api {objects,methods}``.
 ``--py-layout module`` writes the 0.5.0 single module beside ``pssc_rt.py``,
 with one flat accessor per register (``dut.g_R_read()``); it is kept for one
-release and will be removed in 0.7. ``package`` goes with ``objects`` and
+release and will be removed in 0.8. ``package`` goes with ``objects`` and
 ``module`` with ``methods``: the other pairings are refused, as is
 ``--no-core-copy`` under the package layout (the runtime is part of it).
 For size and speed of the two forms see
