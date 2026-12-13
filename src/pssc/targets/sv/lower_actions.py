@@ -98,6 +98,8 @@ def _is_struct_field(ctx: LoweringContext, field: ir.Field) -> bool:
     if (not isinstance(dtype, ir.DataTypeStruct)
             or isinstance(dtype, (ir.DataTypeClass, ir.DataTypeComponent))):
         return False
+    if id(dtype) in ctx.value_struct_ids:
+        return False        # a register value struct is a `struct packed`
     return getattr(dtype, 'flow_kind', None) is None
 
 

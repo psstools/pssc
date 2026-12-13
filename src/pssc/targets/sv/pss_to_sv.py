@@ -71,6 +71,7 @@ def _split_reg_model(ctx, components, structs) -> str:
     structs[:] = [(q, s) for q, s in structs if id(s) not in vstructs]
     body, _, _ = lower_register_model(groups)
     ctx.uses_reg_model = True
+    ctx.value_struct_ids = vstructs
     return body
 
 
