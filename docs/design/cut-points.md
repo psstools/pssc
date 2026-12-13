@@ -119,7 +119,8 @@ ACT = be-bc `interp/activation.py`):
     sequences stay O(1).
   - `constraint foreach` over a handle array, and `R[0].a.x` across
     replicate iterations, are refused today. They will be O(N) once
-    supported.
+    supported. (Since 2026-12, see `docs/design/replicate-design.md`: `R[0].a.x`
+    and `foreach (R[i])` across copies are supported.)
 
 **Cuts taken today that are not exact.** These must be reported, not just
 sped up:

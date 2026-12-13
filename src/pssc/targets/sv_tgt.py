@@ -57,13 +57,20 @@ class SvTarget(Target):
 
     def run(self, ctx, opts: argparse.Namespace) -> List[Path]:
         from .. import _generate_sv_from_ctx
+        from ..diag import Refusal
 
-        return _generate_sv_from_ctx(
-            ctx,
-            str(getattr(opts, "output_dir", ".") or "."),
-            multi_file=getattr(opts, "sv_multi_file", True),
-            include_runtime=getattr(opts, "rt_pkg", True),
-            projection=getattr(opts, "sv_projection", "oo_api"),
-            export_actions=getattr(opts, "export_actions", None),
-            package_name=getattr(opts, "sv_package_name", "zsp_gen_pkg"),
-        )
+        try:
+            return _generate_sv_from_ctx(
+                ctx,
+                str(getattr(opts, "output_dir", ".") or "."),
+                multi_file=getattr(opts, "sv_multi_file", True),
+                include_runtime=getattr(opts, "rt_pkg", True),
+                projection=getattr(opts, "sv_projection", "oo_api"),
+                export_actions=getattr(opts, "export_actions", None),
+                package_name=getattr(opts, "sv_package_name", "zsp_gen_pkg"),
+            )
+        except Refusal as e:
+            from ..driver import CompileError
+            raise CompileError(
+                "a construct cannot be lowered to SystemVerilog",
+                [e.located()]) from e

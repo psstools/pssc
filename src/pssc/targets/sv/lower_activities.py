@@ -237,6 +237,52 @@ def lower_activity_for(
     return _lower_activity_impl(ctx, activity, comp_expr, parent_dtype=parent_dtype)
 
 
+def replicate_label_ref(activity) -> Optional[ir.ActivityStmt]:
+    """The first activity statement that names a copy of a labeled
+    replicate (``R[k].a.x`` in a ``with``, a ``bind`` or a constraint), or
+    None.
+
+    Neither SV target keeps a handle per copy (sv-native writes ``R[1].a.x``
+    verbatim, sv-pure drops it), so such a model is refused (design D8).
+    """
+    labels: set = set()
+
+    def _labels(n) -> None:
+        if isinstance(n, ir.ActivityReplicate) and n.label:
+            labels.add(n.label)
+        for v in _children(n):
+            _labels(v)
+
+    def _children(n):
+        if not dc.is_dataclass(n):
+            return
+        for f in dc.fields(n):
+            v = getattr(n, f.name)
+            for it in (v if isinstance(v, (list, tuple)) else [v]):
+                if dc.is_dataclass(it) and not isinstance(it, type):
+                    yield it
+
+    def _names_label(e) -> bool:
+        if (isinstance(e, ir.ExprAttribute) and e.attr in labels
+                and isinstance(e.value, ir.TypeExprRefSelf)):
+            return True
+        return any(_names_label(c) for c in _children(e)
+                   if not isinstance(c, ir.ActivityStmt))
+
+    def _find(n):
+        if isinstance(n, ir.ActivityStmt) and _names_label(n):
+            return n
+        for c in _children(n):
+            if isinstance(c, ir.ActivityStmt):
+                hit = _find(c)
+                if hit is not None:
+                    return hit
+        return None
+
+    _labels(activity)
+    return _find(activity) if labels else None
+
+
 def _lower_activity_impl(
     ctx: LoweringContext,
     activity: ir.ActivitySequenceBlock,
@@ -248,6 +294,9 @@ def _lower_activity_impl(
     Runs flow-object analysis when ctx.ir_ctx is available to produce
     correct producer/consumer wiring code.
 
+    A reference to a copy of a labeled replicate is refused (see
+    ``replicate_label_ref``).
+
     Args:
         ctx: Lowering context.
         activity: The top-level activity sequence block.
@@ -256,6 +305,12 @@ def _lower_activity_impl(
     Returns:
         List of SV statement lines forming the activity task body.
     """
+    ref = replicate_label_ref(activity)
+    if ref is not None:
+        from ...diag import Refusal
+        raise Refusal(
+            "a reference to a copy of a labeled replicate (R[k]) is not "
+            "supported on SystemVerilog targets", ref)
     # Run flow + activity analysis to discover bindings and pipeline chains
     fctx: Optional[_FlowCtx] = None
     plan = None
@@ -932,6 +987,40 @@ def _find_head_traversal(stmt: ir.ActivityStmt) -> Optional[ir.ActivityStmt]:
     return None
 
 
+def _replicate_branches(
+    ctx: LoweringContext,
+    repl: ir.ActivityReplicate,
+    comp_expr: str,
+    fctx: Optional[_FlowCtx] = None,
+) -> List[str]:
+    """The copies of a replicate that is a branch of a parallel, as one
+    ``begin..end`` fork branch each (design D8).
+
+    Only a constant count is lowered: copy ``k`` binds the index variable to
+    ``k`` in an automatic local, and its handles are locals of its own
+    ``begin..end``, so copies do not share state. Any other count is refused
+    (sv-pure forks a variable number of copies; this target does not).
+    """
+    from ...diag import Refusal
+    cnt = repl.count
+    if not (isinstance(cnt, ir.ExprConstant) and isinstance(cnt.value, int)
+            and not isinstance(cnt.value, bool)):
+        raise Refusal(
+            "replicate with a non-constant count under parallel is not "
+            "supported on sv-native; use target sv-pure or a constant count",
+            repl.count, repl)
+    lines: List[str] = []
+    for k in range(max(cnt.value, 0)):
+        lines.append("begin")
+        if repl.index_var:
+            lines.append(f"  automatic int {repl.index_var} = {k};")
+        for s in repl.body:
+            for l in _lower_activity_stmt(ctx, s, comp_expr, fctx):
+                lines.append(f"  {l}")
+        lines.append("end")
+    return lines
+
+
 def _lower_parallel(
     ctx: LoweringContext,
     par: ir.ActivityParallel,
@@ -962,6 +1051,11 @@ def _lower_parallel(
     lines.append("fork")
 
     for i, s in enumerate(par.stmts):
+        if isinstance(s, ir.ActivityReplicate):
+            # Its copies are branches of this parallel (LRM 13.5.3).
+            for l in _replicate_branches(ctx, s, comp_expr, fctx):
+                lines.append(f"  {l}")
+            continue
         branch_lines = _lower_activity_stmt(ctx, s, comp_expr, fctx)
         # Wrap each branch in begin/end if not already
         if len(branch_lines) == 1 and not branch_lines[0].startswith("begin"):

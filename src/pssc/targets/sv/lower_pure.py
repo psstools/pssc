@@ -26,6 +26,7 @@ from zuspec.be.sv.ir.core_to_sv import translate_class, translate_stmts
 
 from .context import LoweringContext
 from .lower_constraints import lower_constraint_func_ir
+from .lower_activities import replicate_label_ref
 from .emit_files import emit_files
 
 _FLOW_RESOURCE_KINDS = (FieldKind.Input, FieldKind.Output,
@@ -465,10 +466,54 @@ class _BindMaps:
     stream_puts: dict      # producer-handle -> [(channel_var, out_field)]
     resource_claims: dict  # handle -> [(field, pool_var, claim_var, mode)]
     anon_names: dict       # id(ActivityAnonTraversal) -> synthetic handle name
+    #: handle -> its SV class name, so a concurrent replicate copy can declare
+    #: its own handle of that type (`_concurrent_replicate`).
+    handle_sv: dict = dc.field(default_factory=dict)
+    #: (count expr, limit): a rand-count replicate under parallel/schedule
+    #: whose copies lock a pool can run no more copies than the pool holds
+    #: (`_replicate_lock_limits`); lowered to `count <= limit` on the action.
+    count_limits: list = dc.field(default_factory=list)
 
 
 def _empty_binds() -> _BindMaps:
     return _BindMaps({}, {}, {}, {}, {}, {}, {})
+
+
+def _concurrent_replicate(node, bm: "_BindMaps") -> List[svs.SVStmt]:
+    """A replicate that is a branch of `parallel`/`schedule`: each copy is its
+    own process (replicate-design §3.8), not one branch holding a loop.
+
+    ``for (int _rk = 0; _rk < count; _rk++) fork automatic int i = _rk;
+    <per-copy handles> begin <body> end join_none`` then ``wait fork;``. The
+    enclosing fork branch is a process of its own, so `wait fork` waits for
+    exactly these copies. Each copy re-declares the handles its body traverses
+    (and their resource-claim ids) in the fork's scope, shadowing the
+    activity-level ones, so copies do not share an action object.
+    """
+    body: List[svs.SVStmt] = []
+    for s in node.body:
+        body.extend(_lower_activity(s, bm))
+    handles: List[str] = []
+
+    def _add(h):
+        if h not in handles:
+            handles.append(h)
+    for s in node.body:
+        _walk(s, ir.ActivityTraversal, lambda t: _add(t.handle))
+        _walk(s, ir.ActivityAnonTraversal,
+              lambda t: _add(bm.anon_names.get(id(t))))
+    decls: List[svs.SVStmt] = []
+    if node.index_var:
+        decls.append(svs.SVStmtRaw(text=f"automatic int {node.index_var} = _rk;"))
+    for h in handles:
+        if h is None or h not in bm.handle_sv:
+            continue
+        decls.append(svs.SVVarDecl(name=h, dtype=bm.handle_sv[h]))
+        for (_f, _pool, claim_var, _mode) in bm.resource_claims.get(h, []):
+            decls.append(svs.SVStmtRaw(text=f"int {claim_var};"))
+    fork = svs.SVStmtFork(decls=decls, branches=[body], join="join_none")
+    return [svs.SVStmtFor(var="_rk", limit=node.count, body=[fork]),
+            svs.SVStmtRaw(text="wait fork;")]
 
 
 def _output_flow(at, field):
@@ -544,7 +589,9 @@ def _lower_activity(node, bm: "_BindMaps") -> List[svs.SVStmt]:
         out.extend(_traversal_stmts(name, bm))
         return out
     if isinstance(node, (ir.ActivityParallel, ir.ActivitySchedule)):
-        return [svs.SVStmtFork(branches=[_lower_activity(s, bm) for s in node.stmts])]
+        return [svs.SVStmtFork(branches=[
+            _concurrent_replicate(s, bm) if isinstance(s, ir.ActivityReplicate)
+            else _lower_activity(s, bm) for s in node.stmts])]
     if isinstance(node, (ir.ActivityRepeat, ir.ActivityReplicate)):
         body: List[svs.SVStmt] = []
         for s in node.body:
@@ -560,7 +607,73 @@ def _lower_activity(node, bm: "_BindMaps") -> List[svs.SVStmt]:
         f"_lower_activity: unsupported {type(node).__name__}")
 
 
-def _lower_compound_activity(ctx, dtype) -> List[svs.SVStmt]:
+def _count_is_class_expr(e) -> bool:
+    """True if a replicate count only names the action's own fields (so it
+    can appear in a class constraint), not a loop index or other local."""
+    if isinstance(e, ir.TypeExprRefSelf):
+        return True
+    if type(e).__name__.startswith(("ExprRef", "TypeExprRef")):
+        return False
+    if dc.is_dataclass(e):
+        for f in dc.fields(e):
+            v = getattr(e, f.name)
+            for it in (v if isinstance(v, list) else [v]):
+                if dc.is_dataclass(it) and not _count_is_class_expr(it):
+                    return False
+    return True
+
+
+def _sure_locks(node, bm: "_BindMaps", handle_type) -> dict:
+    """Pool var -> exclusive claims *node* surely makes while it runs (a lower
+    bound: traversals reached through sequence/parallel/schedule only)."""
+    out: dict = {}
+    if isinstance(node, ir.ActivitySequenceBlock):
+        subs = node.stmts
+    elif isinstance(node, (ir.ActivityParallel, ir.ActivitySchedule)):
+        subs = node.stmts
+    elif isinstance(node, (ir.ActivityTraversal, ir.ActivityAnonTraversal)):
+        h = node.handle if isinstance(node, ir.ActivityTraversal) \
+            else bm.anon_names.get(id(node))
+        for (_f, pool, _cv, mode) in bm.resource_claims.get(h, []):
+            if mode == "lock":
+                out[pool] = out.get(pool, 0) + 1
+        return out
+    else:
+        return out
+    for s in subs:
+        for k, v in _sure_locks(s, bm, handle_type).items():
+            out[k] = out.get(k, 0) + v
+    return out
+
+
+def _replicate_lock_limits(activity, bm: "_BindMaps", handle_type, caps) -> None:
+    """P6.4 (sv-pure analogue of ir-core `_lock_limits`, P5.7): the copies of
+    a rand-count replicate that is a branch of parallel/schedule lock at once
+    (LRM 11.3.4 a), so ``count <= (size - fixed) // per`` per pool (*per* one
+    copy's locks, *fixed* the other branches'). Records `bm.count_limits`."""
+    def visit(par):
+        for i, br in enumerate(par.stmts):
+            if not isinstance(br, ir.ActivityReplicate) \
+                    or isinstance(br.count, ir.ExprConstant) \
+                    or not _count_is_class_expr(br.count):
+                continue
+            per: dict = {}
+            for s in br.body:
+                for k, v in _sure_locks(s, bm, handle_type).items():
+                    per[k] = per.get(k, 0) + v
+            fixed: dict = {}
+            for j, o in enumerate(par.stmts):
+                if j != i:
+                    for k, v in _sure_locks(o, bm, handle_type).items():
+                        fixed[k] = fixed.get(k, 0) + v
+            lims = [max(0, caps[k] - fixed.get(k, 0)) // n
+                    for k, n in per.items() if n and k in caps]
+            if lims:
+                bm.count_limits.append((br.count, min(lims)))
+    _walk(activity, (ir.ActivityParallel, ir.ActivitySchedule), visit)
+
+
+def _lower_compound_activity(ctx, dtype, limits: Optional[list] = None) -> List[svs.SVStmt]:
     """Lower a compound action's activity with flow binding + constraint
     forwarding (design §6.1/§6.3). Buffer/state binds are sequential value
     injection; stream binds use a fork + channel (put/get)."""
@@ -572,6 +685,9 @@ def _lower_compound_activity(ctx, dtype) -> List[svs.SVStmt]:
                 handle_type[f.name] = at
 
     bm = _empty_binds()
+    for f in dtype.fields:
+        if f.name in handle_type:
+            bm.handle_sv[f.name] = ctx.resolve_sv_class_name(f.datatype.ref_name)
     top_decls: List[svs.SVStmt] = []
 
     # Anonymous traversals (`do X`): assign a synthetic handle, register its type
@@ -586,6 +702,7 @@ def _lower_compound_activity(ctx, dtype) -> List[svs.SVStmt]:
         anon_counter[0] += 1
         handle_type[name] = at
         bm.anon_names[id(anon)] = name
+        bm.handle_sv[name] = ctx.resolve_sv_class_name(anon.action_type)
         top_decls.append(svs.SVVarDecl(
             name=name, dtype=ctx.resolve_sv_class_name(anon.action_type)))
     _walk_anon(dtype.activity_ir, _assign)
@@ -601,13 +718,15 @@ def _lower_compound_activity(ctx, dtype) -> List[svs.SVStmt]:
         if at is None:
             return
         handle_type[name] = at
+        bm.handle_sv[name] = ctx.resolve_sv_class_name(decl.type_qname)
         top_decls.append(svs.SVVarDecl(
-            name=name, dtype=ctx.resolve_sv_class_name(decl.type_qname)))
+            name=name, dtype=bm.handle_sv[name]))
     _walk(dtype.activity_ir, ir.ActivityFieldDecl, _declare)
 
     # Resource pools (design §7): one pool per resource type used by a traversed
     # action, declared at the activity top; each lock/share field claims from it.
     pool_vars = {}  # resource type name -> pool var
+    pool_caps = {}  # pool var -> capacity
     for h, at in handle_type.items():
         for f in at.fields:
             if f.kind not in (FieldKind.Lock, FieldKind.Share):
@@ -618,6 +737,7 @@ def _lower_compound_activity(ctx, dtype) -> List[svs.SVStmt]:
                 pvar = f"_rp_{ctx.mangle_name(rtype)}"
                 pool_vars[rtype] = pvar
                 cap = _pool_capacity(ctx.ir_ctx, rtype)
+                pool_caps[pvar] = cap
                 top_decls.append(svs.SVStmtRaw(
                     text=f"zsp_resource_pool #({rcls}) {pool_vars[rtype]} = new({cap});"))
             claim_var = f"_cid_{h}_{f.name}"
@@ -673,6 +793,9 @@ def _lower_compound_activity(ctx, dtype) -> List[svs.SVStmt]:
             bm.pre_stmts.setdefault(h, []).extend(pre)
             bm.inject.setdefault(h, []).append((f.name, infvar, pf))
 
+    _replicate_lock_limits(dtype.activity_ir, bm, handle_type, pool_caps)
+    if limits is not None:
+        limits.extend(bm.count_limits)
     return top_decls + _lower_activity(dtype.activity_ir, bm)
 
 
@@ -703,6 +826,8 @@ def is_pure_supported(ir_ctx, export_actions: Optional[List[str]] = None) -> boo
         act = getattr(dt, "activity_ir", None)
         if act is not None and not _activity_supported(act):
             return False
+        if act is not None and replicate_label_ref(act) is not None:
+            return False  # sv-native refuses it, located (design D8)
         if act is not None and not _block_handles_distinct(dt):
             return False
         if act is not None and not _inference_feasible(ir_ctx, dt):
@@ -773,7 +898,13 @@ def lower_pure_action(ctx: LoweringContext, dtype, sv_name: str) -> SVClass:
 
     activity_ir = getattr(dtype, "activity_ir", None)
     if activity_ir is not None:
-        act_stmts = _lower_compound_activity(ctx, dtype)
+        limits: list = []
+        act_stmts = _lower_compound_activity(ctx, dtype, limits)
+        for i, (count, lim) in enumerate(limits):
+            constraints.append(ir.ConstraintBlock(
+                name=f"_c_replicate_locks_{i}", items=[ir.ConstraintExpr(
+                    expr=ir.ExprCompare(left=count, ops=[ir.CmpOp.LtE],
+                                        comparators=[ir.ExprConstant(value=lim)]))]))
         tasks.append(SVTaskDecl(
             name="activity", is_virtual=True,
             body=act_stmts if act_stmts else None,

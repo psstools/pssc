@@ -47,9 +47,11 @@ def test_replicate_beside_other_branches():
 
 
 @pytest.mark.parametrize("kind", ["parallel", "schedule"])
-def test_a_non_constant_count_is_refused_with_a_location(kind):
-    src = _SRC % ("rand bit[2] n;", "%s { replicate (n) do Q; }" % kind)
+def test_an_unbounded_count_is_refused_with_a_location(kind):
+    # a bounded count is BOUNDED (P5.1, test_replicate_gaps.py::test_l3_*)
+    src = _SRC % ("rand int n;", "%s { replicate (n) do Q; }" % kind)
     with pytest.raises(UnsupportedConstructError,
-                       match="directly inside %s.*constant" % kind) as ei:
+                       match="bounded count because its copies are the "
+                       "branches of the enclosing %s" % kind) as ei:
         _lower(src)
     assert ei.value.loc is not None and ei.value.loc.line == 6

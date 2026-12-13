@@ -98,6 +98,9 @@ def lower_component(ctx: LoweringContext, dtype: ir.DataTypeComponent) -> SVClas
         ctor_body.append(f'{pool.name} = new({capacity});')
 
     # `regs.set_handle(h)` in exec init_down: rebuild the group at `h`.
+    # The statement is consumed here; the init_down method below omits it
+    # (a pssc_reg_pkg group has no `set_handle`).
+    bound_stmts = set()
     if reg_groups:
         from ..progseq_model import exec_kind
         from .lower_exprs import lower_expr
@@ -115,6 +118,7 @@ def lower_component(ctx: LoweringContext, dtype: ir.DataTypeComponent) -> SVClas
                     expr=lambda e: lower_expr(ctx, e), pad="")
                 if lines and not lines[0].startswith("super."):
                     ctor_body.extend(lines)
+                    bound_stmts.add(id(st))
 
     # Constructor
     ctor = SVFunctionDecl(
@@ -134,7 +138,8 @@ def lower_component(ctx: LoweringContext, dtype: ir.DataTypeComponent) -> SVClas
     for func in dtype.functions:
         if getattr(func, 'is_import', False) or not func.body:
             continue
-        _lower_comp_function(ctx, func, functions, tasks)
+        _lower_comp_function(ctx, func, functions, tasks,
+                             skip=bound_stmts)
 
     return SVClass(
         name=sv_name,
@@ -145,7 +150,8 @@ def lower_component(ctx: LoweringContext, dtype: ir.DataTypeComponent) -> SVClas
     )
 
 
-def _lower_comp_function(ctx: LoweringContext, func, functions, tasks) -> None:
+def _lower_comp_function(ctx: LoweringContext, func, functions, tasks,
+                         skip=frozenset()) -> None:
     """Lower a component function with a body to a method of its class.
 
     A ``target`` function may consume time (it typically calls a target
@@ -153,6 +159,8 @@ def _lower_comp_function(ctx: LoweringContext, func, functions, tasks) -> None:
     back through a leading ``output`` argument. Any other function becomes a
     virtual function. Import calls in the body go through the component's
     own ``import_if`` handle (wired from the root by the OO projection).
+    Statements in ``skip`` (by identity) were lowered elsewhere -- a register
+    group's ``set_handle``, which the constructor performs -- and are left out.
     """
     from .lower_stmts import lower_stmts
 
@@ -174,7 +182,8 @@ def _lower_comp_function(ctx: LoweringContext, func, functions, tasks) -> None:
             ret_out += "_"
     ctx.ret_out_name = ret_out
     try:
-        body = lower_stmts(ctx, func.body)
+        body = lower_stmts(ctx, [st for st in func.body
+                                 if id(st) not in skip])
     finally:
         ctx.import_if_ref, ctx.ret_out_name = saved
 

@@ -23,6 +23,7 @@ component pss_top {
   action B { exec body { message(NONE, "B"); } }
   action T {
     rand bit[4] n;
+    rand int m;
     activity {
       select {
         BRANCH
@@ -68,7 +69,8 @@ def test_a_label_array_copy_is_a_branch_named_by_its_label():
 
 
 @pytest.mark.parametrize("branch, msg", [
-    ("replicate (i : n) do A;", "count must be a constant"),
+    # n is `bit[4]` (capacity 15, P5.4 expands it); `m` has no bound
+    ("replicate (i : m) do A;", "needs a bounded count"),
 ])
 def test_a_replicate_that_cannot_expand_is_refused_with_its_location(branch, msg):
     with pytest.raises(UnsupportedConstructError) as e:

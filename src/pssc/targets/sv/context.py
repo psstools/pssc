@@ -46,6 +46,8 @@ class LoweringContext:
     # it without linking the C impl produces undefined-symbol errors).
     uses_dpi_solver: bool = dc.field(default=False)
     uses_reg_model: bool = dc.field(default=False)
+    # ids of register value structs: SV `struct packed`, not classes
+    value_struct_ids: set = dc.field(default_factory=set)
 
     # How exec-body code reaches the import API. Action bodies reach it
     # through the root component (``comp.import_if``); a component's own

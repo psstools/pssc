@@ -98,6 +98,8 @@ def _is_struct_field(ctx: LoweringContext, field: ir.Field) -> bool:
     if (not isinstance(dtype, ir.DataTypeStruct)
             or isinstance(dtype, (ir.DataTypeClass, ir.DataTypeComponent))):
         return False
+    if id(dtype) in ctx.value_struct_ids:
+        return False        # a register value struct is a `struct packed`
     return getattr(dtype, 'flow_kind', None) is None
 
 
@@ -346,7 +348,10 @@ def lower_action(
                     is_virtual=True,
                     body_lines=_body_lines,
                 ))
-        except Exception:
+        except Exception as e:
+            from ...diag import Refusal
+            if isinstance(e, Refusal):
+                raise  # the model's error: report it, located
             pass  # graceful degradation; leave body() as inherited no-op
 
     cls = SVClass(

@@ -104,6 +104,17 @@ and calls `constraint_mode(0)` on them to prevent parent randomize traversal.
 
 ---
 
+### L7 — `replicate` with a rand count under `parallel` (sv-native)
+
+`replicate_indexed.pss` (`run_all_lanes`) runs `parallel { replicate
+(num_lanes) { do init_lane; } }`. sv-native lowers a replicate under
+`parallel` as one fork branch per copy, which needs a constant count; any
+other count is refused with its location (docs/design/replicate-design.md,
+decision D8). Before, it was silently run one copy after another. The
+sv-pure target forks a variable number of copies.
+
+---
+
 ## Summary
 
 | ID  | Feature                                   | Status  |
@@ -114,5 +125,6 @@ and calls `constraint_mode(0)` on them to prevent parent randomize traversal.
 | L4  | Pool name from declaration (workaround)   | workaround in place |
 | L5  | `join_first/none/select` keywords         | needs pssparser fix |
 | L6  | Class-level action handle construction    | FIXED   |
+| L7  | Rand replicate count under `parallel`     | refused on sv-native (by design) |
 
 All 12 simulation patterns pass under VCS W-2024.09.

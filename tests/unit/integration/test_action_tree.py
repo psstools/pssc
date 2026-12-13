@@ -152,15 +152,16 @@ def test_an_action_that_traverses_itself_is_refused(body, chain):
     assert chain in str(e.value)
 
 
-def test_a_labeled_replicate_needs_a_constant_count():
+def test_a_labeled_replicate_needs_a_bounded_count():
+    # (a count with a capacity, e.g. `rand bit[2] k`, is BOUNDED: replicate P4.1)
     ctx = _translate("""\
 component pss_top {
     action L { }
-    action T { rand bit[2] k; activity { replicate (k) R[]: do L; } }
+    action T { rand int k; activity { replicate (k) R[]: do L; } }
 }
 """)
     with pytest.raises(UnsupportedConstructError,
-                       match=r"iteration label \(R\[\]\) needs a constant count"):
+                       match=r"needs a bounded count because its iteration label \(R\[\]\).*'k' has no upper bound below 64"):
         PSSToScenarioPass(root="pss_top", exports=["T"]).lower(ctx)
 
 

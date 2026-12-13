@@ -778,8 +778,15 @@ free, which is the lookahead. A node in no cone solves its own problem, so a
 model with no cone keeps its bytecode (P1-D3). `SCOPE_ENTER` marks entry to an
 activity block, which resets the handles traversed in it (13.4.8). Traversal
 initializers run in the parent, on the child's slots, and the child then starts
-past its own initial values (`INSTR_F_INITED`). A labeled `replicate` is
-unrolled onto its nodes. The run-time side is `interp/activation.py`, specified
+past its own initial values (`INSTR_F_INITED`). Each `replicate` site is
+one record, ir-core's `ScNodeArray` (`action_tree.py` `node_array`), which
+every consumer reads rather than re-testing the statement. Coupling decides
+the realization: a label array, or a later node reaching into the copies,
+gives each copy its own nodes (UNROLL for a constant count; BOUNDED, copy k
+guarded by `count > k`, for a rand count with a bound of at most 64); else
+one reused node (LOOP). No new opcode takes a slot from a register: copies
+are built from the existing scopes and branches (be-bc
+`docs/spec/activation.md`, "Replicate copies"). The run-time side is `interp/activation.py`, specified
 in be-bc's `docs/spec/activation.md`. The native engine implements the base
 offset and refuses the rest before running anything (P1-D6). Tests:
 `test_lookahead.py` (Ex 179/180/183/184, 200 seeds) and `test_scope_solve.py`

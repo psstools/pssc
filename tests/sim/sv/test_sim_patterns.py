@@ -42,7 +42,10 @@ pytestmark = [
 # See tests/patterns/KNOWN_LIMITATIONS.md for details.
 # Map pattern stem -> (limitation_id, short reason)
 # ---------------------------------------------------------------------------
-_KNOWN_FAILURES: dict = {}
+_KNOWN_FAILURES: dict = {
+    "replicate_indexed": ("L7", "a rand replicate count under parallel is "
+                          "refused on sv-native (replicate-design D8)"),
+}
 
 # The patterns moved into this package with the rest of the migration from
 # zuspec-fe-pss; this file kept pointing at the old location, which stopped

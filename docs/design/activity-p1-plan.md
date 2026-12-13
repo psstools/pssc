@@ -350,6 +350,9 @@ Each lands with its tests; the progress log (§8) records the counts.
     yet and stays refused;
   - a constraint naming a replicate iteration (`R[1]…`) stays unresolved;
   - `replicate` directly in `parallel`/`schedule` stays refused.
+  (Since 2026-12, see `docs/design/replicate-design.md`: `R[k]` constraints
+    resolve, and a replicate under `parallel`/`schedule` runs its copies as
+    branches, with a constant or a bounded rand count.)
 
 ### P1.5 Components: instance tree, `comp`, non-root actions
 

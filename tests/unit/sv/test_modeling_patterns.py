@@ -47,6 +47,13 @@ _PATTERNS_DIR = _TESTS_ROOT / "patterns"
 assert _PATTERNS_DIR.is_dir(), f"Patterns directory not found: {_PATTERNS_DIR}"
 
 _PATTERN_FILES: List[pathlib.Path] = sorted(_PATTERNS_DIR.glob("*.pss"))
+
+# Patterns sv-native refuses by design, with the refusal's text
+# (tests/patterns/KNOWN_LIMITATIONS.md).
+_REFUSED = {
+    # L7: `parallel { replicate (num_lanes) ... }` with a rand count (D8)
+    "replicate_indexed": "non-constant count under parallel",
+}
 assert _PATTERN_FILES, f"No .pss files in {_PATTERNS_DIR}"
 
 
@@ -73,6 +80,11 @@ def test_pattern_generates_sv(pss_file: pathlib.Path):
     )
 
     # --- SV lowering ---
+    if pss_file.stem in _REFUSED:
+        from pssc.diag import Refusal
+        with pytest.raises(Refusal, match=_REFUSED[pss_file.stem]):
+            pss_to_sv(ctx)
+        return
     sv_nodes = pss_to_sv(ctx)
     assert sv_nodes, f"pss_to_sv() returned no nodes for {pss_file.name}"
 
