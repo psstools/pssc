@@ -348,7 +348,10 @@ def lower_action(
                     is_virtual=True,
                     body_lines=_body_lines,
                 ))
-        except Exception:
+        except Exception as e:
+            from ...diag import Refusal
+            if isinstance(e, Refusal):
+                raise  # the model's error: report it, located
             pass  # graceful degradation; leave body() as inherited no-op
 
     cls = SVClass(

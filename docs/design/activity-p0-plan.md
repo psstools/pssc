@@ -448,7 +448,8 @@ F3 in commit 4.
   count, index_var)`. That is trace-equivalent while nothing refers to
   per-iteration instances. A **labeled** replicate raises
   `UnsupportedConstructError` ("P1: replicate labels name per-iteration
-  instances").
+  instances"). (Since 2026-12, see `docs/design/replicate-design.md`: a labeled replicate
+  runs, each copy on its own nodes.)
 - Tests: `test_activity_bc_runs.py::{test_repeat_while_runs_until_false, test_replicate_runs_count_times, test_labeled_replicate_rejected}`.
 
 ### P0.24 Compound `pre_solve`/`post_solve`
@@ -529,6 +530,8 @@ Expected P0 table (the rest of §2.2 of the design stays "rejects"):
 |---|---|
 | SequenceBlock, Parallel (ALL/NONE/FIRST), Repeat, DoWhile, IfElse, Match, Select, Atomic, Traversal, AnonTraversal, Replicate (unlabeled), Schedule (non-interacting) | lowers |
 | Parallel (SELECT/BRANCH), Foreach, Replicate (labeled), Schedule (interacting), Constraint, Bind, SchedulingConstraint, Super, WhileDo, Fill, Chain, ConstraintForall, inline `with` | rejects |
+
+(Since 2026-12, see `docs/design/replicate-design.md`: labeled replicates, and replicates under `parallel`/`schedule`/`select`, now lower.)
 
 ---
 

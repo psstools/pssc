@@ -316,8 +316,11 @@ The table below summarises every PSS construct and its current support status in
 | `if`/`else` | `if ... begin ... end else begin ... end` | ✅ |
 | `match` | `case ... endcase` | ✅ |
 | `select { [w]: ... }` | Weighted random branch (shuffle or `std::randomize`) | ✅ |
-| `replicate (N) { ... }` | `fork` with loop over body | ✅ |
-| `replicate (i: N) { ... }` | `fork` with indexed loop | ✅ |
+| `replicate (N) { ... }` in a sequence | Loop over the body; copies run one after another | ✅ |
+| `replicate (i: N) { ... }` | Indexed loop; `i` is the copy's index | ✅ |
+| `replicate` directly in `parallel`/`schedule` | sv-pure: one process per copy (`fork ... join_none` in a loop, then `wait fork`), each with its own action handles; sv-native: a constant count becomes N `fork` branches | ✅ sv-pure; 🔶 sv-native (constant count only) |
+| Rand `replicate` count under `parallel` | sv-pure: solved with a constraint that keeps the count within what the resource pools allow when the copies lock; sv-native: refused with the statement's location | 🔶 sv-pure only |
+| Labeled replicate `R[]: { ... }` | The label alone changes nothing; a reference to one copy (`R[k].x` in a `with`, `bind` or activity constraint) is refused with its location on both targets | 🔶 |
 | `atomic { ... }` | Semaphore `get(1)` / `put(1)` guard | ✅ |
 | `super` traversal | `super.activity()` | ✅ |
 

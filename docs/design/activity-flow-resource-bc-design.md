@@ -265,6 +265,8 @@ above are the evidence as found; this is what changed.
   - `atomic` bodies run.
   - `repeat … while` lowers to a do-while.
   - `replicate` lowers only in a sequential scope and only unlabeled.
+    (Since 2026-12, see `docs/design/replicate-design.md`: labeled, and under
+    `parallel`/`schedule`/`select`, with a constant or bounded rand count.)
   - A compound action runs its own `pre_solve`/`post_solve`.
   - `schedule` runs only when its members do not interact; otherwise it is
     refused (D4).
