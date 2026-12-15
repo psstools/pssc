@@ -1,0 +1,124 @@
+"""`--allow`: pssparser's language extensions, passed through pssc.
+
+pssparser decides what an extension accepts (`packages/pssparser/docs/extensions.rst`);
+pssc passes the enabled set to it, and shows every use as a warning even
+though it shows no other front-end warning.
+"""
+import pytest
+
+from pssc import driver
+from pssc.cli import main
+
+# The last constraint of the block has no ';' (PSS151).
+NO_SEMI = """component pss_top {
+    action A {
+        rand bit[8] x;
+        constraint { x < 10 }
+    }
+}
+"""
+
+ALLOWED_IN_SOURCE = """component pss_top {
+    @pssp_ext_pkg::allow {.id = "semicolon-optional"}
+    action A {
+        rand bit[8] x;
+        constraint { x < 10 }
+    }
+    @pssp_ext_pkg::allow {.id = "semicolon-optional"}
+    action B {
+        rand bit[8] y;
+    }
+}
+"""
+
+
+def _src(tmp_path, text=NO_SEMI):
+    p = tmp_path / "m.pss"
+    p.write_text(text)
+    return str(p)
+
+
+def test_without_allow_the_error_names_the_extension(tmp_path, capsys):
+    assert main(["parse", _src(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "error:" in err and "[PSS151]" in err
+    assert "extension 'semicolon-optional' accepts it" in err
+
+
+def test_allow_accepts_it_and_reports_the_use(tmp_path, capsys):
+    path = _src(tmp_path)
+    assert main(["parse", "--allow", "semicolon-optional", path]) == 0
+    err = capsys.readouterr().err
+    assert f"{path}:4:29: warning:" in err
+    assert "(accepted: extension 'semicolon-optional') [PSS151]" in err
+
+
+def test_an_unknown_name_is_a_user_error(tmp_path, capsys):
+    assert main(["parse", "--allow", "no-such-ext", _src(tmp_path)]) == 1
+    assert "--allow: 'no-such-ext' is not a language extension" \
+        in capsys.readouterr().err
+
+
+def test_compile_passes_it_through(tmp_path, capsys):
+    path = _src(tmp_path)
+    out = tmp_path / "out"
+    assert main(["compile", "-t", "python", "-o", str(out), "-q",
+                 "--allow", "semicolon-optional", path]) == 0
+    assert "[PSS151]" in capsys.readouterr().err
+
+
+def test_the_api_takes_it_from_opts_and_returns_the_warnings(tmp_path):
+    import argparse
+    res = driver.compile(_src(tmp_path), target="python",
+                         output_dir=str(tmp_path / "out"),
+                         opts=argparse.Namespace(allow=["semicolon-optional"]))
+    assert res.ok
+    assert len(res.warnings) == 1 and "[PSS151]" in res.warnings[0]
+
+
+def test_translate_takes_allow(tmp_path):
+    ctx = driver.translate(_src(tmp_path), allow=["semicolon-optional"])
+    assert not ctx.errors
+    assert len(ctx.warnings) == 1 and "[PSS151]" in ctx.warnings[0]
+    with pytest.raises(driver.CompileError) as exc:
+        driver.translate(_src(tmp_path))
+    assert "[PSS151]" in exc.value.errors[0]
+
+
+def test_a_source_allow_needs_no_option_and_an_unused_one_is_reported(
+        tmp_path, capsys):
+    path = _src(tmp_path, ALLOWED_IN_SOURCE)
+    assert main(["parse", path]) == 0
+    err = capsys.readouterr().err
+    assert f"{path}:5:29: warning:" in err and "[PSS151]" in err
+    assert f"{path}:7:5: warning:" in err and "[PSSP208]" in err
+
+
+def test_a_clean_model_prints_no_warning(tmp_path, capsys):
+    path = _src(tmp_path, NO_SEMI.replace("x < 10 }", "x < 10; }"))
+    assert main(["parse", path]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_every_source_reading_subcommand_has_it():
+    from pssc.cli import build_parser
+    sub = build_parser()._subparsers._group_actions[0].choices
+    for name in ("compile", "parse", "cuts", "test", "build"):
+        opts = [o for a in sub[name]._actions for o in a.option_strings]
+        assert "--allow" in opts, name
+
+
+def test_a_replay_line_carries_it():
+    import argparse
+    from pssc.testing.cmd import replay_options
+    ns = argparse.Namespace(allow=["semicolon-optional"])
+    assert replay_options(ns) == ["--allow", "semicolon-optional"]
+
+
+def test_pssc_test_collects_with_it(tmp_path):
+    from pssc.testing.cmd import collect
+    path = _src(tmp_path)
+    coll = collect([path], allow=["semicolon-optional"])
+    assert coll.allow == ["semicolon-optional"]
+    with pytest.raises(driver.CompileError):
+        collect([path])

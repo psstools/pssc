@@ -77,7 +77,8 @@ def run(args) -> int:
             raise TestCommandError(f"{opt}: not with --platform {args.platform}")
     coll = collect(args.sources, k=args.k, fixture=args.fixture,
                    group=getattr(args, "group", None),
-                   tags=getattr(args, "tags", None) or ())
+                   tags=getattr(args, "tags", None) or (),
+                   allow=getattr(args, "allow", None) or ())
     if not coll.items:
         raise TestCommandError("no tests found")
     roots = sorted({it.comp for it in coll.items})

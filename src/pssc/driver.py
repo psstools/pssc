@@ -9,7 +9,7 @@ import argparse
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Optional, Sequence, Union
+from typing import Any, List, Mapping, Optional, Sequence, Union
 
 from pssparser import ParseException
 
@@ -35,6 +35,8 @@ class CompileResult:
     context: Any = None
     #: Target-specific in-memory artifact (e.g. the Python ``ClassRegistry``).
     value: Any = None
+    #: Front-end warnings to show the user, rendered (:func:`extension_warnings`).
+    warnings: List[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -51,6 +53,9 @@ class CompileError(Exception):
         #: The target declines the model (an `--export-action` it cannot
         #: run), as against the model being wrong.
         self.refused = refused
+        #: Front-end warnings of a translation that succeeded before this
+        #: error (:attr:`CompileResult.warnings`).
+        self.warnings: List[str] = []
         super().__init__(message)
 
     @property
@@ -130,6 +135,48 @@ def _parse_error(e: ParseException,
         "PSS parse failed with %d error(s)" % len(rendered), rendered)
 
 
+def _warned(e: "CompileError", ctx) -> "CompileError":
+    e.warnings = list(getattr(ctx, "warnings", None) or [])
+    return e
+
+
+def add_allow_option(p: argparse.ArgumentParser) -> None:
+    """``--allow NAME`` on a subcommand that reads PSS sources: the
+    ``allow`` of :func:`translate` (``opts.allow`` for :func:`compile`)."""
+    p.add_argument(
+        "--allow", action="append", default=[], metavar="EXT",
+        help="accept the pssparser language extension EXT in every source "
+        "(repeatable; `pssparser --list-language-extensions` lists them)")
+
+
+def print_warnings(lines: Sequence[str]) -> None:
+    """Write front-end warnings (:attr:`CompileResult.warnings`) to stderr."""
+    import sys
+    for line in lines or ():
+        print(line, file=sys.stderr)
+
+
+def extension_warnings(markers: Sequence[Any],
+                       prelude: Sequence[tuple] = ()) -> List[str]:
+    """The front end's markers about language extensions, rendered: each
+    use of one (its accepted code, now a warning or info), and PSSP208 (an
+    ``allow`` that accepted nothing).
+
+    pssc shows no other front-end warning, but these it must: an extension
+    is a dialect the user opted into, and each use stays visible
+    (``packages/pssparser/docs/extensions.rst``).
+    """
+    from pssparser.parser import extensions
+    codes = {"PSSP207", "PSSP208"}
+    for ext in extensions():
+        codes.update(ext["codes"])
+    picked = [m for m in markers or ()
+              if isinstance(m, Mapping) and m.get("code") in codes
+              and (m.get("severity") or "error") != "error"]
+    return _diag.format_markers(picked, dict(prelude or ()),
+                                severities=())
+
+
 def source_list(sources: Union[PathLike, Sequence[PathLike]]) -> List[str]:
     """``sources`` as the list of path strings a compile reads: one path or a
     sequence of them, each as given (never resolved)."""
@@ -190,7 +237,8 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
               comments: bool = True,
               keep_detached_comments: bool = False,
               floats: bool = False,
-              pre_body: bool = False) -> AstToIrContext:
+              pre_body: bool = False,
+              allow: Sequence[str] = ()) -> AstToIrContext:
     """Parse + link + translate ``sources`` (file paths) to an ``AstToIrContext``.
 
     The returned context is enriched with ``ctx.ir_context`` — the canonical
@@ -213,10 +261,20 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
     ``floats`` accepts float32/float64 into the IR; off (the default), each
     use is a located error (`AstToIrTranslator` ``floats``). ``pre_body``
     accepts an action's ``exec pre_body`` the same way (bc runs it).
+
+    ``allow`` names pssparser language extensions to enable in every source
+    (``--allow``; ``packages/pssparser/docs/extensions.rst``); a model may also enable
+    one where it needs it, with ``@pssp_ext_pkg::allow``. Each use, and each
+    ``allow`` that accepted nothing, comes back rendered in ``ctx.warnings``.
     """
     paths = source_list(sources)
 
     parser = Parser(collect_comments=comments)
+    for name in allow or ():
+        try:
+            parser.enable_extension(name)
+        except ValueError as e:
+            raise CompileError(f"--allow: {e}") from None
     # A syntax or resolution error in the user's PSS is a USER error, not a
     # compiler crash. Left to propagate, ParseException reaches the CLI's
     # catch-all and is reported as an internal error -- a traceback and exit
@@ -235,6 +293,7 @@ def translate(sources: Union[PathLike, Sequence[PathLike]],
         keep_detached_comments=keep_detached_comments,
         floats=floats, pre_body=pre_body).translate(
             root, files=parser.file_map)
+    ctx.warnings = extension_warnings(parser.markers, prelude)
     if reg_rmw == "expand":
         _reg_rmw.expand_all(ctx)
     ctx.ir_context = to_core_context(ctx)
@@ -320,7 +379,8 @@ def compile(
                         comments=not getattr(opts, "no_comments", False),
                         keep_detached_comments=bool(keep),
                         floats=bool(getattr(tgt, "floats", False)),
-                        prelude=prelude)
+                        prelude=prelude,
+                        allow=getattr(opts, "allow", None) or ())
     except CompileError as e:
         if raise_on_error:
             raise
@@ -328,13 +388,13 @@ def compile(
 
     if ctx.errors:
         if raise_on_error:
-            raise CompileError(
+            raise _warned(CompileError(
                 f"PSS translation failed with {len(ctx.errors)} error(s)",
                 ctx.errors,
-            )
+            ), ctx)
         return CompileResult(
-            target=target, errors=list(ctx.errors), context=ctx.ir_context
-        )
+            target=target, errors=list(ctx.errors), context=ctx.ir_context,
+            warnings=ctx.warnings)
 
     # `--export-action` patterns (`dma_c::*`, `**`; pssc.qnames) become the
     # actions they match, here, once for every target; plain names are left
@@ -343,9 +403,9 @@ def compile(
         opts = _expand_export_patterns(ctx, opts)
     except ValueError as e:
         if raise_on_error:
-            raise CompileError(str(e)) from None
+            raise _warned(CompileError(str(e)), ctx) from None
         return CompileResult(target=target, errors=[str(e)],
-                             context=ctx.ir_context)
+                             context=ctx.ir_context, warnings=ctx.warnings)
 
     # A refused `--export-action` names the user's action, not a compiler bug.
     from .targets.export_action import ExportActionError
@@ -353,12 +413,17 @@ def compile(
         outputs = tgt.run(ctx, opts)
     except ExportActionError as e:
         if raise_on_error:
-            raise CompileError(str(e), refused=True) from None
+            raise _warned(CompileError(str(e), refused=True), ctx) from None
         return CompileResult(target=target, errors=[str(e)],
-                             context=ctx.ir_context)
+                             context=ctx.ir_context, warnings=ctx.warnings)
+    except CompileError as e:
+        # The target's own refusal: the warnings still belong with it.
+        _warned(e, ctx)
+        raise
     return CompileResult(
         target=target,
         outputs=list(outputs),
         context=ctx.ir_context,
         value=getattr(tgt, "_last_value", None),
+        warnings=ctx.warnings,
     )
