@@ -134,12 +134,18 @@ def check_prototype(fn, type_map) -> Optional[str]:
     direction, width = PRIMITIVES[fn.name]
     args = list(getattr(getattr(fn, "args", None), "args", None) or [])
     want = 3 if direction == "write" else 2
-    if len(args) != want:
+    if len(args) not in (want, want - 1):
         return (f"takes {len(args)} parameter(s); the prototype has {want} "
                 f"(the handle{', the data' if direction == 'write' else ''} "
                 f"and a mem_access_desc_s)")
-    desc = resolve_ref(getattr(args[-1], "annotation", None), type_map)
-    if getattr(desc, "name", None) != MEM_ACCESS_DESC:
+    if len(args) == want - 1:
+        # The PSS 2.x prototype, without the defaulted descriptor: the parser
+        # accepts it under --allow override-fewer-params (PSS162), and the
+        # target drops the descriptor when it calls the override.
+        pass
+    elif getattr(resolve_ref(getattr(args[-1], "annotation", None), type_map),
+                 "name", None) != MEM_ACCESS_DESC:
+        desc = resolve_ref(getattr(args[-1], "annotation", None), type_map)
         return (f"its last parameter is "
                 f"{getattr(desc, 'name', None) or _type_word(desc)}, not "
                 f"mem_access_desc_s")
@@ -154,6 +160,17 @@ def check_prototype(fn, type_map) -> Optional[str]:
                 or getattr(ret, "signed", False)):
             return f"it does not return bit[{width}]"
     return None
+
+
+def drops_descriptor(fn, comp, type_map) -> bool:
+    """Is *fn* an override, in executor *comp*, of a memory primitive with the
+    PSS 2.x prototype -- the descriptor left out (`--allow
+    override-fewer-params`)? Every call that reaches it passes a descriptor,
+    so a target declares one more parameter and ignores it."""
+    if fn.name not in PRIMITIVES or not is_executor(comp, type_map):
+        return False
+    args = list(getattr(getattr(fn, "args", None), "args", None) or [])
+    return len(args) == (2 if PRIMITIVES[fn.name][0] == "write" else 1)
 
 
 def check(components, type_map, *, delegating: bool) -> List[str]:

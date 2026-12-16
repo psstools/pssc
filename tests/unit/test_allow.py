@@ -122,3 +122,29 @@ def test_pssc_test_collects_with_it(tmp_path):
     assert coll.allow == ["semicolon-optional"]
     with pytest.raises(driver.CompileError):
         collect([path])
+
+
+# Feedback testcase 21: a PSS 2.x-style executor override, without the
+# defaulted mem_access_desc_s parameter of the PSS 3.x prototype (PSS162).
+LEGACY_OVERRIDE = """import addr_reg_pkg::*;
+import executor_pkg::*;
+struct core_trait_s : executor_trait_s { }
+component core_c : executor_c<core_trait_s> {
+    function bit[32] read32(addr_handle_t hndl) { return 0; }
+    function void write32(addr_handle_t hndl, bit[32] data) { }
+}
+"""
+
+
+def test_a_legacy_override_is_an_error_without_allow(tmp_path, capsys):
+    assert main(["parse", _src(tmp_path, LEGACY_OVERRIDE)]) == 1
+    err = capsys.readouterr().err
+    assert "[PSS162]" in err and "override-fewer-params" in err
+
+
+def test_override_fewer_params_accepts_a_legacy_override(tmp_path, capsys):
+    path = _src(tmp_path, LEGACY_OVERRIDE)
+    assert main(["parse", "--allow", "override-fewer-params", path]) == 0
+    err = capsys.readouterr().err
+    assert err.count("warning:") == 2 and err.count("[PSS162]") == 2
+    assert "error:" not in err

@@ -561,9 +561,55 @@ component pss_top {
   exec init_down { set_executor(x); }
   target function void g() { }
 }""")
-    # pssparser reports the override's signature first (PSS009, LRM 20.2);
-    # pssc's own "Syntax 159" refusal is not reached.
-    assert "'x_c::read32' and the" in msg and "it overrides disagree" in msg
+    # pssparser reports the override's signature first (PSS162: it leaves out
+    # the defaulted descriptor); pssc's own "Syntax 159" refusal is not
+    # reached. `--allow override-fewer-params` accepts it (below).
+    assert "PSS162" in msg and "read32" in msg
+
+
+#: Testcase 21: a PSS 2.x-style override, with no descriptor parameter.
+_LEGACY = """
+component core_c : executor_c<> {
+  target function bit[32] read32(addr_handle_t h) {
+    message(NONE, "r32 0x%x", addr_value(h));
+    return 5;
+  }
+  target function void write32(addr_handle_t h, bit[32] data) {
+    message(NONE, "w32 0x%x 0x%x", addr_value(h), data);
+  }
+}
+"""
+
+
+def test_a_legacy_override_runs_with_override_fewer_params(tmp_path):
+    """The parser accepts it with a warning (PSS162); the delegated call
+    passes a descriptor, which the generated method takes and drops."""
+    log, _ = _run(tmp_path, _LEGACY + """
+component pss_top {
+  core_c core;
+  exec init_down { set_executor(core); }
+  target function void g(addr_handle_t h) {
+    write32(h, read32(h) + 1);
+  }
+}""", 0x40, allow=["override-fewer-params"])
+    assert log == ["r32 0x40", "w32 0x40 0x6"]
+
+
+def test_super_reaches_a_legacy_override(tmp_path):
+    """A derived executor's `super.read32(h)` calls its base's legacy
+    override with a descriptor, too."""
+    log, _ = _run(tmp_path, _LEGACY + """
+component sub_c : core_c {
+  target function bit[32] read32(addr_handle_t h) {
+    return super.read32(h) + 1;
+  }
+}
+component pss_top {
+  sub_c core;
+  exec init_down { set_executor(core); }
+  target function void g(addr_handle_t h) { write32(h, read32(h)); }
+}""", 0x40, allow=["override-fewer-params"])
+    assert log == ["r32 0x40", "w32 0x40 0x6"]
 
 
 def test_a_target_without_delegation_refuses_an_override(tmp_path):

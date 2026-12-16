@@ -1508,6 +1508,11 @@ class PyOpModelBackend(object):
         prologue around every generated operation.
         """
         params = ["self"] + [mangle(a.arg) for a in fn.args.args]
+        tm = getattr(getattr(model, "ctx", None), "type_map", None) or {}
+        if xtr.drops_descriptor(fn, comp, tm):
+            # A PSS 2.x-style override (PSS162): the delegated call and
+            # `super.<prim>(...)` pass a descriptor it does not declare.
+            params.append("_mem_access_desc=None")
         # EVERY exported operation is coloured in the async form, not only the
         # ones whose bodies happen to reach the seam. A PSS `target function`
         # is a thing that may consume time; whether this particular one does
