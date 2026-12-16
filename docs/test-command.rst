@@ -231,7 +231,8 @@ failure turns into an intermittent one.
 The replay line names the test by its ID (``alu_tests_c::overflow_a``), not by
 ``-k``, so a same-named test in another suite is not run with it. It keeps the
 run's sources and the options that change a verdict -- ``--platform``,
-``--reg-semantics``, ``--targets``, ``--no-debug``, ``--strict``, ``--runxfail``, ``--noskip`` -- and
+``--reg-semantics``, ``--targets``, ``--allow``, ``--no-debug``, ``--strict``, ``--runxfail``,
+``--noskip`` -- and
 drops the rest (selection, output, ``-j``). Run from the same directory, it
 gives the same failure. The same command is the ``repro`` field of a
 ``--json`` ``test.end`` event and ends a JUnit ``<failure>``.
@@ -611,6 +612,8 @@ option                  effect
 ``--no-debug``          lower the release image, not the debug one
 ``--targets T1,T2``     gate the code under test for these targets first
                         (default ``op-model-c``; ``none``: no gate)
+``--allow EXT``         accept the pssparser language extension ``EXT`` in
+                        every source; repeatable (``docs/cli.md``)
 ``--platform SPEC``     ``fake``: a register fake per test;
                         ``py:MOD[:CLASS]``: every test gets ``MOD``'s doubles
                         and a new ``CLASS()`` platform

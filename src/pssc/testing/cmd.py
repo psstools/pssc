@@ -65,6 +65,8 @@ class Collection:
     found: List[TestItem] = field(default_factory=list)
     #: the source files translated (the slice's "rest" covers all of them)
     paths: List[str] = field(default_factory=list)
+    #: the language extensions they were translated with (``--allow``)
+    allow: List[str] = field(default_factory=list)
 
     @property
     def roots(self) -> List[str]:
@@ -175,6 +177,8 @@ def replay_options(args: argparse.Namespace) -> List[str]:
         out += ["--reg-semantics", args.reg_semantics]
     if getattr(args, "targets", None):
         out += ["--targets", args.targets]
+    for name in getattr(args, "allow", None) or ():
+        out += ["--allow", name]
     if getattr(args, "debug", True) is False:
         out.append("--no-debug")
     for flag in ("strict", "runxfail", "noskip"):
@@ -183,7 +187,7 @@ def replay_options(args: argparse.Namespace) -> List[str]:
     return out
 
 
-def _with_doc_examples(ctx, paths: List[str]):
+def _with_doc_examples(ctx, paths: List[str], allow: Sequence[str] = ()):
     """Add the tests the model's doc-comment examples make (P5.10).
 
     When a function's doc comment holds a ``pss-example`` block, the wrappers
@@ -200,8 +204,8 @@ def _with_doc_examples(ctx, paths: List[str]):
         f.write(_doctest.synth(exs))
     paths = list(paths) + [os.path.abspath(gen)]
     from ..devenv import cache as _cache
-    ctx = _cache.translate(paths, lambda: driver.translate(paths, floats=True,
-                                                              pre_body=True))
+    ctx = _cache.translate(paths, lambda: driver.translate(
+        paths, floats=True, pre_body=True, allow=allow), options=tuple(allow))
     if getattr(ctx, "errors", None):
         raise driver.CompileError(
             f"PSS translation of the doc-comment examples ({gen}) failed "
@@ -214,7 +218,8 @@ def collect(specs: Sequence[str],
             fixture: Optional[str] = None,
             group: Optional[str] = None,
             tags: Sequence[str] = (),
-            doctest: bool = True) -> Collection:
+            doctest: bool = True,
+            allow: Sequence[str] = ()) -> Collection:
     """Resolve, translate, discover, filter.
 
     With ``doctest`` (the default), the ``pss-example`` blocks of the model's
@@ -222,6 +227,8 @@ def collect(specs: Sequence[str],
 
     A ``FILE:LINE`` spec selects the tests whose body spans that line; when
     none does, the collection is empty (and ``pssc test`` exits 5).
+
+    ``allow``: language extensions enabled in every source (``--allow``).
 
     A translation error is a hard error, not a test failure: a model that does
     not compile has no tests to report on, and reporting "0 failed" for it would
@@ -231,14 +238,16 @@ def collect(specs: Sequence[str],
     specs, where = split_line_specs(specs)
     paths = [str(p) for p in _sources.all_sources(specs)]
     from ..devenv import cache as _cache
-    ctx = _cache.translate(paths, lambda: driver.translate(paths, floats=True,
-                                                              pre_body=True))
+    allow = list(allow or ())
+    ctx = _cache.translate(paths, lambda: driver.translate(
+        paths, floats=True, pre_body=True, allow=allow), options=tuple(allow))
+    driver.print_warnings(getattr(ctx, "warnings", None))
     if getattr(ctx, "errors", None):
         raise driver.CompileError(
             f"PSS translation failed with {len(ctx.errors)} error(s)",
             ctx.errors)
     if doctest:
-        ctx, paths = _with_doc_examples(ctx, paths)
+        ctx, paths = _with_doc_examples(ctx, paths, allow)
 
     from . import catalog as _catalog
     _catalog._LINES.clear()         # spans are read from the sources as they are now
@@ -248,7 +257,8 @@ def collect(specs: Sequence[str],
         items = select_lines(items, where)
     items = filter_items(items, k=k, fixture=fixture, group=group,
                          ids=ids, tags=tags)
-    return Collection(ctx=ctx, items=items, found=list(found), paths=paths)
+    return Collection(ctx=ctx, items=items, found=list(found), paths=paths,
+                      allow=allow)
 
 
 def _marks(item: TestItem) -> str:
@@ -391,7 +401,7 @@ def _select_changed_since(coll: Collection, slicer, rev: str) -> int:
     git ``rev``; return how many were dropped."""
     from . import slice as _slice
     try:
-        base = _slice.base_slices(coll.paths, rev)
+        base = _slice.base_slices(coll.paths, rev, allow=coll.allow)
     except _slice.BaseError as e:
         raise TestCommandError(str(e))
     if base is None:
@@ -493,7 +503,8 @@ def _cmd_test(args: argparse.Namespace) -> int:
     else:
         coll = collect(args.sources, k=args.k, fixture=args.fixture,
                        group=getattr(args, "group", None), tags=tags,
-                       doctest=getattr(args, "doctest", True))
+                       doctest=getattr(args, "doctest", True),
+                       allow=getattr(args, "allow", None) or ())
     if getattr(args, "lf", False):
         _select_last_failed(coll)
     from .slice import Slicer
@@ -548,7 +559,8 @@ def _cmd_test(args: argparse.Namespace) -> int:
     if images is None:
         from . import gate
         gate.check(split_line_specs(split_id_specs(args.sources)[0])[0], coll.roots, coll.items,
-                   gate.declared_targets(getattr(args, "targets", None)), ctx=coll.ctx)
+                   gate.declared_targets(getattr(args, "targets", None)), ctx=coll.ctx,
+                   allow=coll.allow)
 
     # The Python platform is bound by the run, never by the PSS (R-3). One that
     # does not load is pssc's environment failing, not the model: exit 3, the

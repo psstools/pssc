@@ -119,7 +119,8 @@ def _err_file(err) -> Optional[str]:
 
 
 def check(specs: Sequence[str], roots: Iterable[str], items,
-          targets: Sequence[str], ctx=None) -> None:
+          targets: Sequence[str], ctx=None,
+          allow: Sequence[str] = ()) -> None:
     """Gate each device subtree for each target; raise
     ``driver.CompileError`` with the refusals that are not in an exempt file.
 
@@ -130,7 +131,8 @@ def check(specs: Sequence[str], roots: Iterable[str], items,
     ``ctx`` is the run's own translation of the same sources, if there is one
     (it is only read, to find the devices). In the daemon the verdict is
     cached on the targets, the devices and the hashes of the files not
-    exempt (``devenv.cache.gate``).
+    exempt (``devenv.cache.gate``). ``allow``: the language extensions the
+    run translated with (``--allow``).
     """
     from ..devenv import cache as _cache
 
@@ -138,15 +140,16 @@ def check(specs: Sequence[str], roots: Iterable[str], items,
         return
     paths = [str(p) for p in _sources.all_sources(specs)]
     exempt = exempt_files(items, paths)
-    probe = ctx if ctx is not None else driver.translate(paths)
+    allow = tuple(allow or ())
+    probe = ctx if ctx is not None else driver.translate(paths, allow=allow)
     devices = device_roots(probe, roots, items, exempt)
-    key = (tuple(targets), tuple(devices),
+    key = (tuple(targets), tuple(devices), allow,
            _cache.file_hashes([p for p in paths if _norm(p) not in exempt])
            if _cache.enabled() else ())
-    _cache.gate(key, lambda: _check(paths, devices, exempt, targets))
+    _cache.gate(key, lambda: _check(paths, devices, exempt, targets, allow))
 
 
-def _check(paths, devices, exempt, targets) -> None:
+def _check(paths, devices, exempt, targets, allow=()) -> None:
     from .. import targets as _targets
 
     for tname in targets:
@@ -155,7 +158,8 @@ def _check(paths, devices, exempt, targets) -> None:
             raise driver.CompileError(
                 f"--targets {tname}: not an operation-model target")
         for dev in devices:
-            ctx = driver.translate(paths, floats=getattr(tgt, "floats", False))
+            ctx = driver.translate(paths, floats=getattr(tgt, "floats", False),
+                                   allow=allow)
             opts = argparse.Namespace(progseq_root=dev, output_dir=".")
             model = tgt.build_model(ctx, opts)
             if model.total_operations() == 0:

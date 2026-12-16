@@ -45,8 +45,23 @@ package:
     - name: sphinx-rtd-theme
       src: pypi
 
+  # `dev` plus what pssparser's TypeScript/WebAssembly package needs: the
+  # Emscripten toolchain (cached; ~300 MB, so not in `dev`) and ts/'s npm
+  # dependencies. Taken from pssparser's own dep-sets, so the pinned emsdk
+  # hash has one home. The factory reads packages/pssparser/ivpm.yaml, so on
+  # a fresh clone run `ivpm update` once before `ivpm update -d dev-ts`.
+  #
+  #     IVPM_CACHE=/packets/ivpm-cache ivpm update -d dev-ts --force
+  - name: dev-ts
+    uses: [dev]
+    deps:
+    - name: pssparser-ts-build
+      src: ivpm.yaml
+      url: packages/pssparser/ivpm.yaml
+      dep-set: [wasm-build, ts-npm]
+
   - name: dev-tools
-    deps: 
+    deps:
     - name: verilator
       url: https://github.com/edapack/verilator-bin
       src: gh-rls

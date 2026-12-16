@@ -155,6 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- compile -----------------------------------------------------------
     c = sub.add_parser("compile", help="compile PSS sources to a target")
     c.add_argument("sources", nargs="+", help="PSS source file(s)")
+    driver.add_allow_option(c)
     c.add_argument(
         "-t", "--target", default="python",
         help="output target (see `pssc targets`); default: python",
@@ -247,6 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- parse -------------------------------------------------------------
     pa = sub.add_parser("parse", help="run the front end only; optionally dump IR")
     pa.add_argument("sources", nargs="+", help="PSS source file(s)")
+    driver.add_allow_option(pa)
     pa.add_argument(
         "--dump-ir", dest="dump_ir", metavar="FILE",
         help="write the canonical IR Context as YAML to FILE",
@@ -485,6 +487,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="per-test detail (qualified name, seed, timing)")
     te.add_argument("-q", "--quiet", action="store_true",
                     help="summary line only")
+    driver.add_allow_option(te)
     te.set_defaults(func=_cmd_test)
 
     # --- run ---------------------------------------------------------------
@@ -634,6 +637,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         # it, and that model's `unknown type` should have its cause beside it.
         for line in _preludes.prelude_error_report():
             print(f"pssc: warning: {line}", file=sys.stderr)
+    driver.print_warnings(res.warnings)
     if args.dump_ir:
         Path(args.dump_ir).write_text(dump_ir(res.context))
     if not args.quiet:
@@ -646,7 +650,9 @@ def _cmd_parse(args: argparse.Namespace) -> int:
     # No target, but the installed `pssc.preludes` contributions: a model
     # that compiles must also parse.
     ctx = driver.translate(args.sources,
-                           prelude=driver.prelude_units(None, args))
+                           prelude=driver.prelude_units(None, args),
+                           allow=args.allow)
+    driver.print_warnings(ctx.warnings)
     if ctx.errors:
         raise driver.CompileError(
             f"PSS translation failed with {len(ctx.errors)} error(s)", ctx.errors
@@ -907,8 +913,12 @@ def main(argv=None) -> int:
         return 0
 
     try:
+        if hasattr(args, "allow"):
+            # The project's `[tool.pssc.language] allow`, plus --allow.
+            args.allow = driver.merge_allow(args.allow)
         return func(args)
     except driver.CompileError as e:
+        driver.print_warnings(e.warnings)
         print(f"pssc: error: {e}", file=sys.stderr)
         for err in e.errors:
             # EVERY line indented, not just the first: a diagnostic carries a

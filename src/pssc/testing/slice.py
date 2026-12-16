@@ -195,7 +195,8 @@ def _git(cwd: str, *argv: str):
     return subprocess.run(["git", *argv], cwd=cwd, capture_output=True)
 
 
-def base_slices(paths: Sequence[str], rev: str) -> Optional[Dict[str, str]]:
+def base_slices(paths: Sequence[str], rev: str,
+                allow: Sequence[str] = ()) -> Optional[Dict[str, str]]:
     """Each test's slice hash with ``paths`` as they are at git ``rev``.
 
     The sources at ``rev`` are copied, with the same layout, into a temporary
@@ -232,7 +233,7 @@ def base_slices(paths: Sequence[str], rev: str) -> Optional[Dict[str, str]]:
         from .. import driver
         from .discover import discover
         try:
-            ctx = driver.translate(copies)
+            ctx = driver.translate(copies, allow=allow)
             if getattr(ctx, "errors", None):
                 return None
             found = discover(ctx)

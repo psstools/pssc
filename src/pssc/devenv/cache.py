@@ -57,13 +57,15 @@ def file_hashes(paths: Sequence[str]) -> tuple:
     return tuple(out)
 
 
-def translate(paths: Sequence[str], build: Callable[[], object]) -> object:
+def translate(paths: Sequence[str], build: Callable[[], object],
+              options: tuple = ()) -> object:
     """The context for *paths*, built by ``build()`` unless the bytes of every
-    path are those of the last build. A context with errors is not kept."""
+    path, and the translation ``options`` (``--allow``), are those of the
+    last build. A context with errors is not kept."""
     global _ctx
     if not _enabled:
         return build()
-    key = file_hashes(paths)
+    key = (file_hashes(paths), tuple(options))
     if _ctx is not None and _ctx[0] == key:
         stats["hits"] += 1
         return _ctx[1]

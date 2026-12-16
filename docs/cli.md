@@ -32,6 +32,39 @@ model.pss:1:8: error: 'export action' is not PSS syntax -- an exported action is
 code (`PSS028`, `PSSC002`, …) identifies the diagnostic; `PSSC`-prefixed codes
 come from pssc's own front-end guards rather than from the parser.
 
+### `--allow` — accepting a language extension
+
+Some PSS that tools commonly accept is not LRM syntax: pssparser rejects it
+and names the **language extension** that would accept it. `--allow NAME`
+(on `compile`, `parse`, `cuts`, `test` and `build`; repeatable) enables the
+extension in every source; a model can instead enable it where it needs it,
+with `@pssp_ext_pkg::allow {.id = "NAME"}` or a `// pssparser allow NAME`
+pragma. `pssparser --list-language-extensions` lists the extensions, and
+`packages/pssparser/docs/extensions.rst` describes the forms.
+
+A project that always needs an extension can name it once, in the
+`pyproject.toml` of the directory pssc runs in, instead of on every command:
+
+```toml
+[tool.pssc.language]
+allow = ["override-fewer-params", "semicolon-optional"]
+```
+
+`--allow` adds to this list; it does not replace it.
+
+```
+model.pss:4:29: error: missing ';' after the last constraint, before '}'; extension 'semicolon-optional' accepts it [PSS151]
+```
+
+pssc shows no other front-end warning, but every use of an extension is
+reported as a warning, and so is an `allow` in the source that accepted
+nothing (`PSSP208`), so a dialect never passes unnoticed:
+
+```
+$ pssc parse --allow semicolon-optional model.pss
+model.pss:4:29: warning: missing ';' after the last constraint, before '}' (accepted: extension 'semicolon-optional') [PSS151]
+```
+
 ## `pssc compile`
 
 Compile PSS sources to a target.
@@ -47,6 +80,7 @@ pssc compile SOURCES... [-t TARGET] [-o DIR] [--dump-ir FILE] [-q] [target-opts]
 | `-o, --output-dir` | output directory, created if absent (default `.`) |
 | `--dump-ir FILE` | also write the canonical IR `Context` as YAML to `FILE` |
 | `-q, --quiet` | do not print written file paths |
+| `--allow EXT` | accept the pssparser language extension `EXT` in every source (repeatable; see [Diagnostics](#allow--accepting-a-language-extension)) |
 | `--target-cfg NAME=VALUE` | override what the target publishes as `target_cfg_pkg` (repeatable; see below) |
 | `--no-comments` | do not carry the PSS source's comments into the generated code (see below) |
 | `--keep-detached-comments` | also carry the comments a blank line detaches from a statement in a procedural body (see below) |
@@ -237,7 +271,7 @@ Per-target options (contributed by each target's `add_args`):
 Run the front end only (parse → translate); optionally dump the IR.
 
 ```
-pssc parse SOURCES... [--dump-ir FILE] [-q]
+pssc parse SOURCES... [--dump-ir FILE] [-q] [--allow EXT]
 ```
 
 Without `--dump-ir`, prints a one-line summary (`parsed OK: N types`). With

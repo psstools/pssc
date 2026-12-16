@@ -525,7 +525,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         print("pssc: error: build: -o OUT is required", file=sys.stderr)
         return 2
     try:
-        coll = _cmd.collect(args.sources or ["."])
+        coll = _cmd.collect(args.sources or ["."],
+                            allow=getattr(args, "allow", None) or ())
         report: Dict[str, Any] = {}
         model, root = build(coll, root=args.root,
                             generation=args.generation,
@@ -594,6 +595,8 @@ def add_parser(sub) -> None:
     b.add_argument("sources", nargs="*", metavar="SRC-SPEC",
                    help="PSS file, directory, glob or @filelist, as for "
                    "pssc test; default: the current directory")
+    from pssc import driver
+    driver.add_allow_option(b)
     b.add_argument("-o", "--output", dest="output", metavar="OUT",
                    help="the image file to write (e.g. out/model.zbc); "
                    "required")

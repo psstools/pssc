@@ -40,6 +40,7 @@ def add_parser(sub) -> None:
     cu = sub.add_parser(
         "cuts", help="report the pieces each export's scenario is solved in")
     cu.add_argument("sources", nargs="+", help="PSS source file(s)")
+    driver.add_allow_option(cu)
     cu.add_argument("--root", required=True,
                     help="the root component (as for the bc backend)")
     cu.add_argument("--export", action="append", default=[], metavar="ACTION",
@@ -55,7 +56,9 @@ def add_parser(sub) -> None:
 def cmd_cuts(args: argparse.Namespace) -> int:
     import dataclasses as dc
     from zuspec.ir.core.xf.pss_lower.cut_report import render
-    ctx = driver.translate(args.sources, prelude=driver.prelude_units(None, args))
+    ctx = driver.translate(args.sources, prelude=driver.prelude_units(None, args),
+                           allow=args.allow)
+    driver.print_warnings(ctx.warnings)
     if ctx.errors:
         raise driver.CompileError(
             f"PSS translation failed with {len(ctx.errors)} error(s)", ctx.errors)
