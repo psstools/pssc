@@ -1,5 +1,34 @@
 # pssc release notes
 
+## 0.8.0
+
+Language extensions for models written for other tools, and `replicate`
+complete on bc. The `--py-layout module` escape hatch is still there; it
+goes in 0.9.
+
+Needs pssparser 3.9.0, zuspec-ir-core 0.6.0, zuspec-be-bc 0.4.0 and
+zuspec-be-sv 0.3.1.
+
+### Added
+
+- **`--allow NAME`** accepts a pssparser language extension in every source
+  (repeatable): non-standard PSS that pssparser otherwise rejects, such as
+  `semicolon-optional`, `do-while` or `override-fewer-params`. Each use is
+  reported as a warning or note. See [the CLI reference](cli.md).
+- **`[tool.pssc.language] allow = [...]`** in `pyproject.toml` enables
+  extensions for a whole project; `--allow` adds to the list.
+- **Executor overrides without `mem_access_desc_s`.** Under
+  `override-fewer-params`, an executor may override `read32(hndl)` (the
+  pre-3.x signature). A call written with a descriptor, `read32(h, d)`,
+  reaches it with the descriptor dropped, on op-model-py and on bc alike.
+  op-model-c, op-model-cpp and op-model-sv refuse such an override, located.
+- **`replicate` (LRM 11.5.1) on bc**: illegal uses refused with their
+  location; copies referenced by index, `size()` and `foreach`; rand counts
+  with label arrays and lookahead; a bounded rand count runs its copies
+  concurrently under `parallel`/`schedule`/`select` and the counting joins,
+  limited by the resources they lock. sv-pure forks each copy as its own
+  process; sv-native runs a constant count under `parallel` as N branches.
+
 ## 0.7.0
 
 The `pssc build` output flag. Nothing else changes; the
@@ -69,7 +98,7 @@ The 0.5.0 single-module output stays available for one release behind
 
 - **The escape hatch.** `--py-layout module` (implies `--py-reg-api
   methods`) writes the 0.5.0 module beside `pssc_rt.py`, byte for byte.
-  It will be removed in 0.8 (the 0.6.0 notes said 0.7). `--py-layout package --py-reg-api methods` and
+  It will be removed in 0.9 (the 0.6.0 notes said 0.7, the 0.7.0 notes 0.8). `--py-layout package --py-reg-api methods` and
   `--py-layout module --py-reg-api objects` are refused.
 
 - **`--no-core-copy` is refused under the package layout**: the runtime

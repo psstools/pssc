@@ -273,3 +273,10 @@ and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
   every compliance and unit failure also fails on main 427a479 with the
   same counts (most are `No module named 'z3'` in the packet venv). The
   hands-on labs 01 and 14 and the platform system cases pass on it.
+- 2026-12-15: pssc 0.8.0 with pssparser 3.9.0, zuspec-ir-core 0.6.0,
+  zuspec-be-sv 0.3.1 and zuspec-be-bc 0.4.0: language extensions
+  (`--allow`, `[tool.pssc.language] allow`, override-fewer-params) and
+  `replicate` on bc. The `--py-layout module` escape hatch is again NOT
+  removed; it moves to 0.9. Gate: the full unit suite on parse-relax, 3873
+  passed, the 18 failures all failing on main as well; progseq
+  executor/golden 89 passed; be-bc unit 626 passed.

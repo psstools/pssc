@@ -30,7 +30,9 @@ dependencies = [
   # whatever its type, left unlinked for ast2ir's TypeExprRefRoot; functions
   # declared in an action parse.
   # 3.7.2: the release the 0.5.0 toolchain was tested against.
-  "pssparser>=3.7.2",
+  # 3.9: language extensions (`--allow`: `Parser.enable_extension`,
+  # `pssparser.parser.extensions`).
+  "pssparser>=3.9.0",
   # 0.2.0 across the zuspec set: pssc reads IR that 0.1.0 does not have
   # (typed and named constants, FlowKind/JoinKind, the action and component
   # trees), and the 0.2.0 backends read it too. Without floors a resolver
@@ -40,10 +42,12 @@ dependencies = [
   # flow and resource tables; be-py 0.3.0 reads its coverage IR.
   # 0.5.0: cut reports, scenario shapes and the chain planner (pssc cuts,
   # inference explanations).
-  "zuspec-ir-core>=0.5.0",
+  # 0.6.0: ScNodeArray, one record per replicate site.
+  "zuspec-ir-core>=0.6.0",
   "zuspec-be-py>=0.3.0",
   # 0.3.0: the C-engine zsp_rt_bc_pkg (sv-pssvm-path --rt-bc c).
-  "zuspec-be-sv>=0.3.0",
+  # 0.3.1: SVFork declarations (a forked replicate copy's index).
+  "zuspec-be-sv>=0.3.1",
   # 0.2.1: string constants are decoded in the IR and escaped in C.
   # 0.2.2: an unresolved name (a lifted exec-body call) renders by name.
   "zuspec-be-sw>=0.2.2",
@@ -51,7 +55,8 @@ dependencies = [
   # through it zuspec-solver, zuspec-rt-core and zuspec-rt-eng.
   # 0.2.0: zuspec.be.bc.session, coverage, the pssvm host and runtime.
   # 0.3.0: images carry scenario shapes; the C engine (rt-eng) runs them.
-  "zuspec-be-bc>=0.3.0",
+  # 0.4.0: replicate; a legacy executor override drops the descriptor.
+  "zuspec-be-bc>=0.4.0",
   # pssc imports these directly (pssvm, testing/native.py, the SV activity
   # analysis): the C engine at pyvm parity, and the chain problem builder.
   "zuspec-rt-core>=0.3.0",
