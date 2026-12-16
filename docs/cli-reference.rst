@@ -22,7 +22,7 @@ compile PSS sources to a target
    PSS source file(s) (required)
 
 ``--allow EXT``
-   accept the pssparser language extension EXT in every source (repeatable; ``pssparser --list-language-extensions`` lists them)
+   accept the pssparser language extension EXT in every source (repeatable, and added to [tool.pssc.language] allow in pyproject.toml; ``pssparser --list-language-extensions`` lists them)
 
 ``-t TARGET, --target TARGET``
    output target (see ``pssc targets``); default: python
@@ -192,7 +192,7 @@ run the front end only; optionally dump IR
    PSS source file(s) (required)
 
 ``--allow EXT``
-   accept the pssparser language extension EXT in every source (repeatable; ``pssparser --list-language-extensions`` lists them)
+   accept the pssparser language extension EXT in every source (repeatable, and added to [tool.pssc.language] allow in pyproject.toml; ``pssparser --list-language-extensions`` lists them)
 
 ``--dump-ir FILE``
    write the canonical IR Context as YAML to FILE
@@ -209,7 +209,7 @@ report the pieces each export's scenario is solved in
    PSS source file(s) (required)
 
 ``--allow EXT``
-   accept the pssparser language extension EXT in every source (repeatable; ``pssparser --list-language-extensions`` lists them)
+   accept the pssparser language extension EXT in every source (repeatable, and added to [tool.pssc.language] allow in pyproject.toml; ``pssparser --list-language-extensions`` lists them)
 
 ``--root ROOT``
    the root component (as for the bc backend) (required)
@@ -358,7 +358,7 @@ discover and run pssunit tests
    summary line only
 
 ``--allow EXT``
-   accept the pssparser language extension EXT in every source (repeatable; ``pssparser --list-language-extensions`` lists them)
+   accept the pssparser language extension EXT in every source (repeatable, and added to [tool.pssc.language] allow in pyproject.toml; ``pssparser --list-language-extensions`` lists them)
 
 Machine-readable output:
 
@@ -493,7 +493,7 @@ write a model image (.zbc) a test run or a simulation can load
    PSS file, directory, glob or @filelist, as for pssc test; default: the current directory (optional)
 
 ``--allow EXT``
-   accept the pssparser language extension EXT in every source (repeatable; ``pssparser --list-language-extensions`` lists them)
+   accept the pssparser language extension EXT in every source (repeatable, and added to [tool.pssc.language] allow in pyproject.toml; ``pssparser --list-language-extensions`` lists them)
 
 ``-o OUT, --output OUT``
    the image file to write (e.g. out/model.zbc); required

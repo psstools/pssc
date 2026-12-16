@@ -146,7 +146,44 @@ def add_allow_option(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--allow", action="append", default=[], metavar="EXT",
         help="accept the pssparser language extension EXT in every source "
-        "(repeatable; `pssparser --list-language-extensions` lists them)")
+        "(repeatable, and added to [tool.pssc.language] allow in "
+        "pyproject.toml; `pssparser --list-language-extensions` lists them)")
+
+
+def project_allow(pyproject: str = "pyproject.toml") -> List[str]:
+    """The extensions a project enables for every source:
+    ``[tool.pssc.language] allow = ["NAME", ...]`` in ``pyproject``
+    (default: the one in the current directory, as for ``[tool.pssunit]``).
+    No file, no table or no key is no extension; a value that is not a
+    string or a list of strings is a :class:`CompileError`."""
+    if not os.path.isfile(pyproject):
+        return []
+    import tomllib
+    try:
+        with open(pyproject, "rb") as f:
+            doc = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise CompileError(f"{pyproject}: {e}") from None
+    lang = doc.get("tool", {}).get("pssc", {}).get("language", {})
+    val = lang.get("allow", []) if isinstance(lang, Mapping) else None
+    if isinstance(val, str):
+        val = [val]
+    if not isinstance(val, list) or not all(isinstance(v, str) for v in val):
+        raise CompileError(
+            f"{pyproject}: [tool.pssc.language] allow must be a list of "
+            f"extension names, got {val!r}")
+    return list(val)
+
+
+def merge_allow(cli: Optional[Sequence[str]],
+                pyproject: str = "pyproject.toml") -> List[str]:
+    """The project's ``allow`` (:func:`project_allow`) then ``--allow``'s,
+    each name once: the CLI adds to the project, it does not replace it."""
+    out: List[str] = []
+    for name in list(project_allow(pyproject)) + list(cli or ()):
+        if name not in out:
+            out.append(name)
+    return out
 
 
 def print_warnings(lines: Sequence[str]) -> None:

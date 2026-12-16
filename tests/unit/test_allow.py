@@ -148,3 +148,53 @@ def test_override_fewer_params_accepts_a_legacy_override(tmp_path, capsys):
     err = capsys.readouterr().err
     assert err.count("warning:") == 2 and err.count("[PSS162]") == 2
     assert "error:" not in err
+
+
+# `[tool.pssc.language] allow` in pyproject.toml: the project's extensions,
+# which --allow adds to.
+def _project(tmp_path, monkeypatch, allow):
+    (tmp_path / "pyproject.toml").write_text(
+        f"[tool.pssc.language]\nallow = {allow}\n")
+    monkeypatch.chdir(tmp_path)
+
+
+def test_config_allow_enables_the_extension(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, '["semicolon-optional"]')
+    assert main(["parse", _src(tmp_path)]) == 0
+    assert "(accepted: extension 'semicolon-optional') [PSS151]" \
+        in capsys.readouterr().err
+
+
+def test_config_allow_and_cli_allow_are_merged(tmp_path, monkeypatch, capsys):
+    _project(tmp_path, monkeypatch, '["semicolon-optional"]')
+    src = tmp_path / "both.pss"
+    src.write_text(LEGACY_OVERRIDE + NO_SEMI)
+    assert main(["parse", "--allow", "override-fewer-params",
+                 "--allow", "semicolon-optional", str(src)]) == 0
+    err = capsys.readouterr().err
+    assert "[PSS151]" in err and "[PSS162]" in err and "error:" not in err
+    assert driver.merge_allow(["override-fewer-params", "semicolon-optional"]) \
+        == ["semicolon-optional", "override-fewer-params"]
+
+
+def test_config_allow_unknown_name_is_a_user_error(tmp_path, monkeypatch,
+                                                   capsys):
+    _project(tmp_path, monkeypatch, '["no-such-ext"]')
+    assert main(["parse", _src(tmp_path)]) == 1
+    assert "'no-such-ext' is not a language extension" \
+        in capsys.readouterr().err
+
+
+def test_config_allow_of_the_wrong_type_is_a_user_error(tmp_path, monkeypatch,
+                                                        capsys):
+    _project(tmp_path, monkeypatch, "3")
+    assert main(["parse", _src(tmp_path)]) == 1
+    assert "[tool.pssc.language] allow must be a list" \
+        in capsys.readouterr().err
+
+
+def test_no_config_means_no_extension(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert driver.project_allow() == []
+    (tmp_path / "pyproject.toml").write_text("[tool.other]\nx = 1\n")
+    assert driver.project_allow() == []

@@ -913,6 +913,9 @@ def main(argv=None) -> int:
         return 0
 
     try:
+        if hasattr(args, "allow"):
+            # The project's `[tool.pssc.language] allow`, plus --allow.
+            args.allow = driver.merge_allow(args.allow)
         return func(args)
     except driver.CompileError as e:
         driver.print_warnings(e.warnings)

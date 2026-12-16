@@ -42,6 +42,16 @@ with `@pssp_ext_pkg::allow {.id = "NAME"}` or a `// pssparser allow NAME`
 pragma. `pssparser --list-language-extensions` lists the extensions, and
 `packages/pssparser/docs/extensions.rst` describes the forms.
 
+A project that always needs an extension can name it once, in the
+`pyproject.toml` of the directory pssc runs in, instead of on every command:
+
+```toml
+[tool.pssc.language]
+allow = ["override-fewer-params", "semicolon-optional"]
+```
+
+`--allow` adds to this list; it does not replace it.
+
 ```
 model.pss:4:29: error: missing ';' after the last constraint, before '}'; extension 'semicolon-optional' accepts it [PSS151]
 ```
