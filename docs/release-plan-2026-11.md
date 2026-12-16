@@ -263,7 +263,7 @@ and be-sv HEAD would need ir-core 0.4.0 (2026-12-02 survey).
   here), and `test_sim_tb.py::test_sim_inferred_actions_match_standalone_dpi_native[shapes]`
   (the DPI-native run reports `write2 o.v=9` where the standalone run has
   8; added in e09c38f; open, not investigated). The untracked
-  `docs/design/py-reg-fields-plan.md` fails `test_doc_references` until it
+  `py-reg-fields-plan.md` (in docs/design, never committed) fails `test_doc_references` until it
   gets the archived-note banner or an allow-list entry.
 - 2026-12-11: pssc 0.7.0: `pssc build -o OUT` (PR #44, e002161);
   `--image` stays as a hidden, deprecated alias. The `--py-layout module`
