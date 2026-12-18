@@ -58,7 +58,8 @@ package:
     - name: pssparser-ts-build
       src: ivpm.yaml
       url: packages/pssparser/ivpm.yaml
-      dep-set: [wasm-build, ts-npm]
+        #      dep-set: [wasm-build, ts-npm]
+      dep-set: wasm-build
 
   - name: dev-tools
     deps:
