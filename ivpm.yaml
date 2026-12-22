@@ -16,7 +16,8 @@ package:
     default-dep-set: default-dev
     deps: 
     - name: pssparser
-      url: https://github.com/psstools/pssparser.git
+#      url: https://github.com/psstools/pssparser.git
+      src: pypi
     - name: zuspec-ir-core
       url: https://github.com/zuspec/zuspec-ir-core.git
     - name: zuspec-be-bc
