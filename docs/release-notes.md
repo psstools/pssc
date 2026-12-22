@@ -2,8 +2,30 @@
 
 ## Unreleased
 
+### Changed
+
+- **An `import target` function with a result may take simulation time.**
+  `pssc sv-api` writes it as `task f(output T status, input ...)`, where it
+  wrote a function; pssvm runs it on its own thread and completes the call
+  with the value. A bench that implements one (`mem_peek` included) must
+  change it from a function to a task. It is no longer called synchronously
+  through a linked handler, so it cannot run during construction; use
+  an import that is not `target` for a value needed there. An image built by
+  an older pssc keeps the function until it is rebuilt.
+- **`<root>_rt::create` calls the bench's solve imports while it builds the
+  component tree.** A model may call an import that is not `target` in
+  `init_down` or `init_up`; the C engine under SV used to refuse it, as no
+  handler was linked. The imports object passed to `create` answers. Generate
+  the package again with `pssc sv-api` to use it. Not on the Python engine.
+- **An import may return a `string` on the C engine and in `pssc sv-api`.**
+  The engine used to refuse the image. The text can be stored, compared with
+  `==` and `!=`, printed and passed to an import. Other string methods
+  (`size()`, `upper()`, ...) are still refused when the image is loaded.
+
 ### Fixed
 
+- **`add_listener` of a listener the VM already has does nothing.** It used
+  to report each failure once more.
 - **A user's import named as one of `pssunit_pkg`'s (`check`, `require`,
   `fail`, ...) reaches the bench on the Python engine.** The engine answered
   its requests as the library's, with no error.

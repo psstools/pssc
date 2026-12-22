@@ -164,16 +164,16 @@ def _c_xfer(c, h):
 
 
 def test_linked_non_blocking_import_is_called_at_once_as_pyvm(sync):
-    """Non-blocking imports (``cfg``, also at construction; ``rd``, a target
-    function with a result) are answered by the handler with no request; a
-    blocking one (``wr``) is still one."""
+    """A non-blocking import (``cfg``, also at construction) is answered by
+    the handler with no request; a blocking one (a target function: ``wr``,
+    and ``rd``, which has a result) is still one."""
     py, c = _engines(sync)
     ps, cs = [], []
     want = _py_xfer(py, _handler(ps))
     have, reqs = _c_xfer(c, _handler(cs))
     assert want == (70, 300)                   # x = cfg(3) = 30 at construction
     assert have == want and cs == ps
-    assert reqs == ["wr"]                      # cfg, rd never posted
+    assert reqs == ["rd", "wr"]                # cfg never posted
     assert ps == [("cfg", [3]), ("cfg", [7]), ("rd", [30]), ("wr", [300])]
 
 
@@ -185,3 +185,79 @@ def test_a_deferred_non_blocking_import_fails_as_pyvm(sync):
     have = _c_xfer(c, _handler([], C_DEFER))
     assert "deferred a non-blocking call" in want
     assert want in have
+
+
+RESULTS = """\
+struct s_t { bit[32] a; bit[32] b; }
+package p_pkg {
+    import target function bit[32] sum(s_t s);
+    import target function s_t pair(bit[32] a);
+    import target function bit[32] split(bit[32] a, output bit[32] hi);
+}
+component pss_top {
+    action xfer {
+        rand bit[8] v;
+        bit[32] a;
+        bit[32] b;
+        exec body {
+            s_t s;
+            bit[32] hi;
+            s.a = 5; s.b = v;
+            (void)p_pkg::sum(s);
+            s = p_pkg::pair(p_pkg::sum(s));
+            (void)p_pkg::split(9, hi);
+            a = s.a * 100 + s.b;
+            b = p_pkg::split(8, hi) + hi;
+        }
+    }
+}
+"""
+
+
+def test_a_blocking_import_with_a_result_takes_structs_and_outputs(
+        tmp_path_factory):
+    """Struct arguments and results and ``output`` arguments cross at a
+    blocking call as at any other, also when the result is dropped."""
+    d = tmp_path_factory.mktemp("results")
+    (d / "m.pss").write_text(RESULTS)
+    img = _build(d, ["m.pss", "--api", "--root", "pss_top",
+                     "--export-action", "pss_top::xfer"], d / "m.zbc")
+    ans = {"sum": lambda a, b: a + b, "pair": lambda a: [a, 2],
+           "split": lambda a, *_: [a + 1, a * 10]}
+    py, c = _engines(img)
+
+    a = py.new_obj("pss_top::xfer", py.new_obj("pss_top", 0))
+    assert py.pin(a, "v", "7") == 0
+    k = py.call_obj(a, "")
+    ps = []
+    while (st := py.run(k)) == 1:
+        while (rid := py.take(k)) >= 0:
+            name, args = py.req_str(k, rid, "name"), [
+                py.req_arg(k, rid, i) for i in range(py.req_nargs(k, rid))]
+            ps.append((name, args, py.req_int(k, rid, "blocking")))
+            v = ans[name](*args)
+            if isinstance(v, list):
+                for i, x in enumerate(v):
+                    py.set_ret(k, rid, i, x)
+                v = 0
+            py.complete(k, rid, v)
+    assert st == 0, py.error(k)
+
+    from zuspec.rt.eng.host import DONE, REQS
+    ca = c.new_obj("pss_top::xfer", c.new_obj("pss_top"))
+    c.pin(ca, "v", "7")
+    k = c.call_obj(ca, "")
+    cs = []
+    while (r := k.run()).status == REQS:
+        while (q := k.take()) is not None:
+            cs.append((q.name, list(q.args), int(q.blocking)))
+            k.complete(q.req_id, ans[q.name](*q.args))
+    assert r.status == DONE, r.error
+
+    assert cs == ps
+    assert [n for n, _, _ in ps] == ["sum", "sum", "pair", "split", "split"]
+    assert all(b for _, _, b in ps)
+    assert ps[2][1] == [12]
+    # pair(12) = {12, 2}; split(8, hi) = 9 with hi = 80
+    assert (py.field(a, "a"), py.field(a, "b")) == (1202, 89)
+    assert (c.obj_field(ca, "a"), c.obj_field(ca, "b")) == (1202, 89)

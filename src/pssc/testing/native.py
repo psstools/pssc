@@ -8,7 +8,7 @@ that solves.
 
 What the C engine cannot do yet is refused, not run on the Python VM, so a
 test that passes on ``c`` ran there: heap values (run-time lists, string
-import results), activities with stream pools, resource pools over 64 or a
+methods), activities with stream pools, resource pools over 64 or a
 node in no known instance (:func:`_plain_activity`), and the operations
 rt-eng lists as gaps (``ENGINE_C_GAPS``). A trace (``--trace``) is written
 from the events the C engine raises (``ENGINE_C_EVENTS``).
@@ -277,12 +277,6 @@ def check_model(model) -> None:
             raise NativeUnsupported(
                 "the C engine has no heap ops yet, so it cannot read a list in "
                 "a constraint: run this test on engine 'py'")
-    for name, sig in (getattr(model, "imports", None) or {}).items():
-        if any(len(t) > 2 and t[2] == "string"
-               for t in [sig.get("ret_type") or ()] + list(sig.get("ret_types") or ())):
-            raise NativeUnsupported(
-                f"the C engine has no heap for import {name!r}'s string result "
-                f"yet: run this test on engine 'py'")
     # rt-eng refuses the whole image (zbc_engine.c act_solve_supported) if any
     # activation's cones need what its SOLVE_NODE does not do yet.
     for coro, table in (getattr(model, "activations", None) or {}).items():

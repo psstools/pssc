@@ -169,7 +169,95 @@ component pss_top {
     assert ("pure virtual task mem_poke(input bit [63:0] addr, "
             "input bit [63:0] data, input int size);") in text
     assert '"mem_poke": pss_imp.mem_poke(' in text
-    assert '"mem_peek": ' in text and "pss_imp.mem_peek(" in text
+    # a target import with a result is a task too: it may take time
+    assert ("pure virtual task mem_peek(output bit [63:0] status, "
+            "input bit [63:0] addr, input int size);") in text
+    assert '"mem_peek": ' in text and "pss_imp.mem_peek(r, " in text
+
+
+#: target imports with a result, called in each place a call may stand
+BLOCKING_RET = """\
+import function bit[32] cfg(bit[32] a);
+import target function bit[32] rd(bit[32] a);
+import target function void check(bit[32] a, bit[32] d);
+component pss_top {
+    action rd_a {
+        rand bit[32] a;
+        exec body { bit[32] d = rd(a); check(a + 0x100, d); }
+    }
+    action par_a {
+        activity {
+            parallel { do rd_a with { a == 0x20; }; do rd_a with { a == 0x10; }; }
+        }
+    }
+    action expr_a {
+        exec body {
+            check(0x203, rd(1) + rd(2));
+            check(cfg(7), 7);
+            (void)rd(4);                    // the result dropped
+            if (rd(3) == 0x103) { check(0x103, rd(3)); }
+            repeat (2) { check(0x105, rd(5)); }
+        }
+    }
+}
+"""
+
+BLOCKING_RET_TB = """\
+module tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  import pssc_reg_pkg::*;
+  import pss_top_rt_pkg::*;
+
+  class my_imp extends pss_top_imp_base;
+    int n, bad;
+    virtual function bit [31:0] cfg(input bit [31:0] a);
+      return a;
+    endfunction
+    bit [31:0] done[$];
+    virtual task rd(output bit [31:0] status, input bit [31:0] a);
+      #(a) status = a + 'h100;
+      done.push_back(a);
+    endtask
+    virtual task check(input bit [31:0] a, input bit [31:0] d);
+      n++;
+      if (a != d) bad++;
+    endtask
+  endclass
+
+  initial begin
+    string img;
+    my_imp imp = new;
+    pssvm_if vm;
+    pss_top_exp_if t;
+    void'($value$plusargs("pssvm.img=%s", img));
+    vm = pssvm::load(img);
+    t = pss_top_rt::create(vm, imp);
+    t.par_a();
+    $display("PAR %0d n=%0d bad=%0d first=%0h t=%0t", vm.status(), imp.n,
+             imp.bad, imp.done[0], $time);
+    t.expr_a();
+    $display("EXPR %0d n=%0d bad=%0d reads=%0d t=%0t", vm.status(),
+             imp.n, imp.bad, imp.done.size(), $time);
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.fixture(scope="module")
+def blocking_ret(tmp_path_factory):
+    return _build(tmp_path_factory.mktemp("bret"), "b", BLOCKING_RET,
+                  "--root", "pss_top", "--export-action", "*")
+
+
+def test_a_target_import_with_a_result_is_a_task(blocking_ret):
+    text = sv_api.write(str(blocking_ret))
+    assert ("pure virtual task rd(output bit [31:0] status, "
+            "input bit [31:0] a);") in text
+    assert "function bit [31:0] rd(" not in text
+    # an import that is not `target` stays a function: it takes no time
+    assert "function bit [31:0] cfg(" in text
 
 
 SIM_TB = """\
@@ -274,6 +362,30 @@ def _run_generated_api(dma, tmp_path, impl):
     stdout."""
     sv_api.write(str(dma), str(tmp_path / "dma_rt_pkg.sv"))
     (tmp_path / "tb.sv").write_text(SIM_TB)
+    out = _simulate(dma, tmp_path, impl)
+    assert "ROOTS dma_c" in out and "ROOT0 ''" in out, out
+    assert "CREATED 1 ROOT dma_c" in out and "AGAIN 1" in out, out
+    assert "ACTION dma_c::par_xfer_a total bit[16]" in out, out
+    assert "ACTION dma_c::xfer_a ch.instance_id bit[32]" in out, out
+    assert "XFER 1 writes=1 waits=1" in out, out
+    # the import object sees the action run behind its request
+    assert re.search(r"STIM 'xfer_a#\d+", out), out
+    assert "MASK 1 8" in out, out
+    assert "IRQ 1 4" in out, out
+    assert "PAR 1 waits=3" in out, out
+    assert "BYNAME 1 MEM2PERIPH 2" in out, out
+    assert "UNSAT 0 errs=2" in out, out      # the second create, then this
+    assert re.search(r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: ", out), out
+    assert "RANGE 0 errs=3" in out and "out of range for bit[16]" in out, out
+    assert ("NOPE 0 no exported action 'nope'; exported: dma_c::par_xfer_a, "
+            "dma_c::xfer_a") in out, out
+    assert "FATALS 0" in out, out
+    return out
+
+
+def _simulate(img, tmp_path, impl):
+    """Compile tb.sv and dma_rt_pkg.sv in `tmp_path` on engine variant `impl`
+    and run them on image `img`; the run's stdout."""
     d = cli.sv_pssvm_dir()
     env = _env()
     if impl == "py":
@@ -299,28 +411,11 @@ def _run_generated_api(dma, tmp_path, impl):
          "tb.sv", "--top-module", "tb"],
         cwd=tmp_path, capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr[-3000:]
-    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={dma}"],
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}"],
                        cwd=tmp_path, capture_output=True, text=True,
                        timeout=120, env=env)
     out = r.stdout
     assert r.returncode == 0, out + r.stderr
-    assert "ROOTS dma_c" in out and "ROOT0 ''" in out, out
-    assert "CREATED 1 ROOT dma_c" in out and "AGAIN 1" in out, out
-    assert "ACTION dma_c::par_xfer_a total bit[16]" in out, out
-    assert "ACTION dma_c::xfer_a ch.instance_id bit[32]" in out, out
-    assert "XFER 1 writes=1 waits=1" in out, out
-    # the import object sees the action run behind its request
-    assert re.search(r"STIM 'xfer_a#\d+", out), out
-    assert "MASK 1 8" in out, out
-    assert "IRQ 1 4" in out, out
-    assert "PAR 1 waits=3" in out, out
-    assert "BYNAME 1 MEM2PERIPH 2" in out, out
-    assert "UNSAT 0 errs=2" in out, out      # the second create, then this
-    assert re.search(r"LAST dma_c::xfer_a \| \S*dma\.pss:\d+: ", out), out
-    assert "RANGE 0 errs=3" in out and "out of range for bit[16]" in out, out
-    assert ("NOPE 0 no exported action 'nope'; exported: dma_c::par_xfer_a, "
-            "dma_c::xfer_a") in out, out
-    assert "FATALS 0" in out, out
     return out
 
 
@@ -372,6 +467,30 @@ def test_verilator_runs_the_generated_api(dma, tmp_path):
     out = _run_generated_api(dma, tmp_path, "py")
     assert re.search(_UNSAT_WHY, out), out
     _traced_cov(dma, tmp_path, "ndjson")
+
+
+def _run_blocking_ret(img, tmp_path, impl):
+    sv_api.write(str(img), str(tmp_path / "dma_rt_pkg.sv"))
+    (tmp_path / "tb.sv").write_text(BLOCKING_RET_TB)
+    out = _simulate(img, tmp_path, impl)
+    # both reads in flight at once: the shorter, started second, ends first
+    assert "PAR 1 n=2 bad=0 first=10 t=32" in out, out
+    # 1 + 2, 4, 3, 3, 5, 5: in turn
+    assert "EXPR 1 n=7 bad=0 reads=9 t=55" in out, out
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_verilator_a_target_import_with_a_result_blocks_native(
+        blocking_ret, tmp_path):
+    """It takes time in the simulator and hands back its value, on its own
+    thread, wherever the call stands."""
+    _run_blocking_ret(blocking_ret, tmp_path, "c")
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_verilator_a_target_import_with_a_result_blocks(blocking_ret, tmp_path):
+    _run_blocking_ret(blocking_ret, tmp_path, "py")
 
 
 def _hashes(path):

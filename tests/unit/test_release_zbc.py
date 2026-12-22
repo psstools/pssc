@@ -19,7 +19,9 @@ models were then read through absolute paths, which 185 images name, so
 the snapshot held only in the checkout it was taken in; they are read
 relative to the corpus now, retaken after checking that two checkouts at
 different paths give the same hashes, and that the old way reproduced the
-old snapshot in the checkout it came from. Regenerate only for an
+old snapshot in the checkout it came from. Two models were retaken when
+value-returning target imports became blocking: apart from checksums, only
+each import's blocking flag differs. Regenerate only for an
 intentional change to release bytecode::
 
     PYTHONPATH=./src python tests/unit/release_zbc.py --write

@@ -565,6 +565,7 @@ package pssvm_pkg;
     pure virtual task traverse(string action, pssvm_overrides_t ov = '{});
 
     // ---- outcomes ----------------------------------------------------------
+    // Adding one again does nothing: it hears each failure once.
     pure virtual function void   add_listener(pssvm_listener l);
     // Of the calling process's last call: 1 passed, 0 failed.
     pure virtual function int    status();
@@ -738,6 +739,7 @@ package pssvm_pkg;
     endtask
 
     virtual function void add_listener(pssvm_listener l);
+      foreach (lsn[i]) if (lsn[i] == l) return;
       lsn.push_back(l);
     endfunction
 
@@ -778,6 +780,7 @@ package pssvm_pkg;
                                          root_t));
         return 0;
       end
+      eng.construct_with(plat);
       root_h = eng.new_obj(type_name, 0);
       if (root_h == 0) begin
         refuse(type_name, "", eng.error(0));

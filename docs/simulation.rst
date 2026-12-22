@@ -158,9 +158,10 @@ returns a struct has ``req.nret`` fields, which ``call_import`` pushes on
 the image's string table; ``engine.string_at(int'(req.args[i]))`` gives its
 text (on both engines). An import that returns a ``string`` (or a struct
 with a string field) is answered by setting ``req.ret_s[leaf]`` (0 for a
-plain string result); only the pyhdl-if engine (pyvm) accepts it, since the
-C engine refuses images with string results. It also refuses, when it
-loads, an image whose actions claim addresses (``addr_reg_pkg`` claims): it
+plain string result), on both engines. The C engine keeps each different text
+it is given until the engine is freed, and refuses, when it loads, an image
+that calls a string method such as ``size()`` or ``upper()`` on a run-time
+string. It also refuses, when it loads, an image whose actions claim addresses (``addr_reg_pkg`` claims): it
 does not keep the claim ledger yet (M14), so run those on pyvm. The generic bench logs the arguments named by
 ``+pssvm.tb.str=<import>:<arg>,...`` that way. Server mode, the
 debugger (``+pssvm.dbg_on_fail=1``, ``+pssvm.dbg_start=1``, ``pssc sim

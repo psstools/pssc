@@ -131,11 +131,39 @@ def test_import_returns_a_string_as_a_heap_string(staged, monkeypatch):
         assert seen == ["c3", "c5", "c5"]
 
 
-def test_the_c_engine_refuses_an_import_string_result():
+_STRING_RET_C = _STRING_RET.replace("%s %d %s %d m=", "%s %d m=").replace(
+    "n.size(), n.upper(), ", "")
+
+
+@pytest.mark.parametrize("engine", ["py", "c"])
+def test_an_import_string_result_prints_compares_and_goes_back(engine):
+    """No other string op, so the C engine runs it too: a text is kept, prints,
+    compares by content (with a literal and with the same text returned again)
+    and is an argument the host can read."""
     from pssc.testing import native
     from .test_activity_bc_runs import _lower
-    with pytest.raises(native.NativeUnsupported, match="import 'name'"):
-        native.check_model(_lower(_STRING_RET))
+    src = _SRC.replace("component pss_top {", "component pss_top {\n    import api::*;") % (
+        "struct named_t { string name; bit[8] id; }\n"
+        "package api { import function string name(int i);\n"
+        "    import function named_t named(int i);\n"
+        "    import function int len(string s); }",
+        'string n = name(3); string l = name(9); string e = name(0); named_t m = named(5);\n'
+        'message(NONE, "n=%s %d %d l=%s %d e=[%s] %d m=%s %d %d %d", n, n == "c3", n != "c3",\n'
+        '        l, l == "sz", e, e == "", m.name, m.id, m.name == name(5), n == m.name);\n'
+        'message(NONE, "%d", len(n));')
+    native.check_model(_lower(src))
+    text = {0: "", 9: "sz"}
+    name = lambda i: text.get(i, f"c{i}")
+    lines, calls = _arity_calls(engine, src, {
+        0: lambda a: name(a[0]), 1: lambda a: (name(a[0]), a[0]), 2: lambda a: 7})
+    assert lines == ["n=c3 1 0 l=sz 1 e=[] 1 m=c5 5 1 0", "7"]
+
+
+def test_the_c_engine_refuses_the_other_string_ops():
+    """size() and upper() need the heap; the engine says so at load."""
+    from zuspec.rt.eng.host import NativeError
+    with pytest.raises(NativeError, match="heap ops"):
+        _arity_calls("c", _STRING_RET, {0: lambda a: "c", 1: lambda a: ("c", 1)})
 
 
 _ARITY = _SRC.replace("component pss_top {", "component pss_top {\n    import api::*;") % (

@@ -243,6 +243,7 @@ def _root(r: _Root, enums) -> List[str]:
               "      ret = 0;",
               "      pssvm::set_stim_id(stim_id);",
               "      case (req.name)"]
+    solve_arms: List[str] = []
     for n, s in r.import_api:
         args = []
         for i, (p, t, d) in enumerate(_params(s["params"], enums, f"import {n}")):
@@ -250,21 +251,38 @@ def _root(r: _Root, enums) -> List[str]:
                         if t == "string" else _from_word(d, t, f"req.args[{i}]"))
         ret = s.get("returns")
         rt = _sv_type(ret, f"import {n}", enums) if ret else None
-        if rt == "string":
-            raise SvApiError(f"import {n}: a string result has no typed SV "
-                             f"form here yet")
         call = f"pss_imp.{mangle(n)}"
         if s.get("blocking") and rt:
-            body = (f"begin {rt} r; {call}({', '.join(['r'] + args)}); "
-                    f"ret = {_word(ret, 'r')}; end")
+            # a string goes back as text, in ret_s; `ret` is then ignored
+            to = "req.ret_s[0] = r" if rt == "string" else f"ret = {_word(ret, 'r')}"
+            body = f"begin {rt} r; {call}({', '.join(['r'] + args)}); {to}; end"
+        elif rt == "string":
+            body = f"req.ret_s[0] = {call}({', '.join(args)});"
         elif rt:
             body = f"ret = {_word(ret, f'{call}({chr(44).join(args)})')};"
         else:
             body = f"{call}({', '.join(args)});"
         lines.append(f'        "{n}": {body}')
+        if not s.get("blocking"):
+            solve_arms.append(f'        "{n}": {body}')
     lines += ["        default: super.call_import(req, ret);",
               "      endcase",
-              "    endtask",
+              "    endtask"]
+    if solve_arms:
+        lines += ["",
+                  "    // The solve imports, for construction (`create`), where no",
+                  "    // time passes.",
+                  "    virtual function bit call_solve_import(zsp_rt_bc_req req, "
+                  "output longint unsigned ret);",
+                  "      ret = 0;",
+                  "      pssvm::set_stim_id(stim_id);",
+                  "      case (req.name)",
+                  *solve_arms,
+                  "        default: return super.call_solve_import(req, ret);",
+                  "      endcase",
+                  "      return 1;",
+                  "    endfunction"]
+    lines += [
               "  endclass",
               ""]
 
