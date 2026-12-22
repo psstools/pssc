@@ -7144,6 +7144,7 @@ class AstToIrTranslator:
             return None
 
         qualified = "::".join(parts)
+        fname = None
         # A generic constraint, or a package-scope function called by its
         # qualified name (`util::neg(x)`) -- which one the LINKER says: the
         # root path resolves to the package and the leaf's target is the
@@ -7152,7 +7153,6 @@ class AstToIrTranslator:
             what = "generic constraint"
         else:
             rt = root.getTarget()
-            fname = None
             if rt is not None and leaf.numElems() == 1:
                 # `bodyless`: a qualified call to a core-library function
                 # (`addr_reg_pkg::write32(h, d)`, the same function as
@@ -7194,7 +7194,10 @@ class AstToIrTranslator:
                 return None
             args.append(arg_ir)
 
-        return ir.ExprCall(func=ir.ExprRefUnresolved(name=qualified), args=args)
+        call = ir.ExprCall(func=ir.ExprRefUnresolved(name=qualified), args=args)
+        if fname is not None:
+            call.linked_name = fname
+        return call
 
     def _translate_expr_number(self, ctx: AstToIrContext, expr: Any) -> ir.ExprConstant:
         """Translate an integer literal, with the type its spelling gives it
@@ -7543,7 +7546,23 @@ class AstToIrTranslator:
 
         # Build the ExprAttribute chain starting from self. (`super.x` was
         # handled above: the front end gives it its own node, ExprRefPathSuper.)
-        return self._translate_ref_chain(ctx, expr, elems, ir.TypeExprRefSelf())
+        out = self._translate_ref_chain(ctx, expr, elems, ir.TypeExprRefSelf())
+        if (len(elems) == 1 and ctx is not None
+                and getattr(elems[0], 'getParams', lambda: None)() is not None):
+            # `self.f(...)` says only `f`: an import, of which two packages may
+            # declare one name. `linked_name` keeps which one the LINKER
+            # found, for a pass that treats one package's calls specially
+            # (`testing.check_rewrite`).
+            ref = expr.getTarget() if hasattr(expr, 'getTarget') else None
+            qname = (self._package_function_at(
+                        ctx, [pe.idx for pe in ref.getPathList()], bodyless=True)
+                     if ref is not None else None)
+            call = out
+            while isinstance(call, ir.ExprSubscript):
+                call = call.value
+            if qname is not None and isinstance(call, ir.ExprCall):
+                call.linked_name = qname
+        return out
 
     def _translate_ref_chain(self, ctx: AstToIrContext, expr, elems,
                              root: ir.Expr) -> ir.Expr:

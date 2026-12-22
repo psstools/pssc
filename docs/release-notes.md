@@ -1,5 +1,17 @@
 # pssc release notes
 
+## Unreleased
+
+### Fixed
+
+- **A user's import named as one of `pssunit_pkg`'s (`check`, `require`,
+  `fail`, ...) reaches the bench on the Python engine.** The engine answered
+  its requests as the library's, with no error.
+- **A call of a user's import `check`, `require` or `fail` is no longer
+  compiled as `pssunit_pkg`'s.** One such as `check(x)` became the library's
+  `check_capture`, on every engine. The package the call resolves to now
+  decides, so a model may use both.
+
 ## 0.8.0
 
 Language extensions for models written for other tools, and `replicate`

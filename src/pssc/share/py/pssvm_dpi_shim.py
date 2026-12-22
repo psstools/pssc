@@ -67,13 +67,16 @@ class Engine(_base.Engine):
     def _local(self, fn_id: int) -> bool:
         """An import Python serves: pssunit_pkg's own, or a double's. The
         memory back door (``mem_poke``/``mem_peek``) goes to SV: the
-        bench's memory is the simulation's, not the Python platform's."""
+        bench's memory is the simulation's, not the Python platform's. So
+        does a user's own import that has the name of a library one
+        (``check``): the package tells them apart."""
         from pssc.testing import imports as _imports
         if super()._local(fn_id):
             return True
         prov = self.session.vm.import_provider
-        base = getattr(prov, "names", {}).get(fn_id, "").rpartition("::")[2]
-        if base in BENCH_IMPORTS:
+        qname = getattr(prov, "qnames", {}).get(fn_id, "")
+        base = qname.rpartition("::")[2]
+        if base in BENCH_IMPORTS or not _imports.is_library(qname):
             return False
         return f"{_imports.PACKAGE}::{base}" in _imports.IMPORTS
 

@@ -647,6 +647,41 @@ def test_engine_fresh_rebuilds_the_tree(tmp_path):
     assert eng.checks_failed() == 0
 
 
+@pytest.mark.parametrize("decl, use", [
+    ("%s", ""),
+    ("package my_pkg { %s }", "import my_pkg::*;"),
+], ids=["global", "package"])
+def test_a_users_import_named_as_a_library_one_goes_to_the_host(
+        tmp_path, decl, use):
+    """A user's own ``check`` is the bench's, not pssunit_pkg's."""
+    (tmp_path / "m.pss").write_text(
+        decl % "import target function void check(bit[32] a, bit[32] b);" + """
+component pss_top {
+    %s
+    action a { exec body { check(7, 8); } }
+}
+""" % use)
+    r = subprocess.run([sys.executable, "-m", "pssc", "build", "m.pss", "--api",
+                        "--root", "pss_top", "--export-action", "pss_top::a",
+                        "-o", "m.zbc"], cwd=tmp_path, capture_output=True,
+                       text=True, env=_env())
+    assert r.returncode == 0, r.stdout + r.stderr
+    eng = shim.Engine()
+    assert eng.load(str(tmp_path / "m.zbc"), "") == 0, eng.error(0)
+    k = eng.call_obj(eng.new_obj("pss_top::a", eng.new_obj("pss_top", 0)), "")
+    assert eng.run(k) == 1, eng.error(k)
+    rid = eng.take(k)
+    assert eng.req_str(k, rid, "name") == "check"
+    assert [eng.req_arg(k, rid, i) for i in range(2)] == [7, 8]
+    assert eng.complete(k, rid, 0) == 0
+    assert eng.run(k) == 0, eng.error(k)
+    # the library's own are still answered here
+    names = eng.session.vm.import_provider.qnames
+    fn = next(i for i, q in names.items() if q == "pssunit_pkg::require")
+    assert eng._local(fn)
+
+
+@needs_sim
 def test_engine_maps_executor_ids_to_paths(tmp_path):
     """F5.4a2: a request's ``executor`` is an index into the image's
     executors; ``exec_path``/``exec_id`` (SV ``zsp_rt_bc``) map it."""

@@ -131,6 +131,46 @@ component t_s : fixture_c {
 """
 
 
+USER_CHECK = "import target function void check(bit[32] a);"
+
+
+@pytest.mark.parametrize("decls, calls, want", [
+    (USER_CHECK, "check(7);", [("check", [7])]),
+    ("package my_pkg { %s }\nimport my_pkg::*;" % USER_CHECK, "check(7);",
+     [("check", [7])]),
+    ("package my_pkg { %s }" % USER_CHECK, "my_pkg::check(7);",
+     [("check", [7])]),
+    (USER_CHECK, "check(7); pssunit_pkg::check(8);",
+     [("check", [7]), ("check_capture", [0, 1, 0, 0, 0])]),
+    ("package my_pkg { %s }\nimport pssunit_pkg::*;" % USER_CHECK,
+     "my_pkg::check(7); check(8);",
+     [("check", [7]), ("check_capture", [0, 1, 0, 0, 0])]),
+    ("import pssunit_pkg::*;", "check(8);",
+     [("check_capture", [0, 1, 0, 0, 0])]),
+], ids=["global", "wildcard", "qualified", "global+library",
+        "qualified+library", "library"])
+def test_only_the_librarys_checks_are_captured(tmp_path, decls, calls, want):
+    """A user's own import named ``check`` is called as written; which one a
+    call means is the linker's answer, not its name's."""
+    from pssc.testing import native
+    from zuspec.rt.eng.host import DONE, REQS, Engine
+    from .test_c_engine_catalog import _build
+    (tmp_path / "m.pss").write_text(
+        "%s\ncomponent pss_top { action a { exec body { %s } } }\n"
+        % (decls, calls))
+    img = _build(tmp_path, ["m.pss", "--api", "--root", "pss_top",
+                            "--export-action", "pss_top::a"], tmp_path / "m.zbc")
+    eng = Engine(native.engine_lib(True), img.read_bytes())
+    k = eng.call_obj(eng.new_obj("pss_top::a", eng.new_obj("pss_top")), "")
+    got = []
+    while (r := k.run()).status == REQS:
+        while (q := k.take()) is not None:
+            got.append((q.name, list(q.args)))
+            k.complete(q.req_id, 0)
+    assert r.status == DONE, r.error
+    assert got == want
+
+
 def test_the_runner_keeps_the_ledger_and_require_stops(tmp_path):
     f = tmp_path / "stops.pss"
     f.write_text(STOPS)

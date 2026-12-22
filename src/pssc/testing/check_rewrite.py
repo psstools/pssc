@@ -26,9 +26,10 @@ as ``int[64]`` (an operand's own type is not known here, so an unsigned value
 of 2**63 or more compares as negative).
 
 A call is left as it is when a string argument is not a literal, when it
-names its arguments, or when the enclosing component has a function of the
-same name (it, not the import, is called). The generators reuse the pass
-(P5.4).
+names its arguments, when the enclosing component has a function of the
+same name (it, not the import, is called), or when the linker found another
+package's function of that name (a user's own ``check``). The generators
+reuse the pass (P5.4).
 """
 from __future__ import annotations
 
@@ -287,7 +288,11 @@ class _Rewriter:
         """The name of a ``pssunit_pkg`` import ``call`` may call: ``self.f``
         (``f`` after ``import pssunit_pkg::*``), or the linker's
         ``pssunit_pkg::f`` (an ``ExprRefUnresolved`` of the import's
-        name); None for anything else."""
+        name); None for anything else, another package's function of the
+        same name included (``linked_name``: what the linker found)."""
+        linked = getattr(call, "linked_name", None)
+        if linked is not None and linked.rpartition("::")[0] not in PACKAGES:
+            return None
         f = call.func
         if isinstance(f, ir.ExprAttribute) and isinstance(f.value, ir.TypeExprRefSelf):
             return f.attr
