@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 
-from .test_sv_construct_import import _simulate
+from .test_sv_construct_import import _build, _simulate
 
 pytestmark = pytest.mark.skipif(shutil.which("verilator") is None,
                                 reason="needs verilator")
@@ -169,6 +169,52 @@ endmodule
 """)
     lines = [ln for ln in out.splitlines() if ln.startswith(("in ", "created"))]
     assert lines == ["in init_down", "created", "in body"], out
+
+
+@pytest.fixture(scope="module")
+def load_parts(tmp_path_factory):
+    """Lines of two loads that fail while they build the tree (no solve
+    import, so loading builds it): by fatal(), and by error()."""
+    pss = """
+import std_pkg::*;
+component pss_top {
+    exec init_down { print("in init_down"); message(LOW, "low"); %s }
+    action nop_a { exec body { print("in body"); } }
+}
+"""
+    d = tmp_path_factory.mktemp("load")
+    (d / "err").mkdir()
+    r = _build(d / "err", pss % 'error("bad %d", 7);')
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = _simulate(d, pss % 'fatal(5, "bad config");', """
+module top;
+  import pssvm_pkg::*;
+  initial begin
+    automatic pssvm_if vm;
+    $display("== fatal");
+    vm = pssvm::load_as("f", "m.zbc");     $display("null %0d", vm == null);
+    $display("== error");
+    vm = pssvm::load_as("e", "err/m.zbc"); $display("null %0d", vm == null);
+    $display("== end");
+    $finish;
+  end
+endmodule
+""")
+    assert "== end" in out, out
+    fatal, error = out.split("== fatal\n")[1].split("== end")[0].split("== error\n")
+    return {"fatal": fatal.splitlines(), "error": error.splitlines()}
+
+
+@pytest.mark.parametrize("kind,text", [
+    ("fatal", "PSS fatal (status 5): bad config"), ("error", "PSS error: bad 7")])
+def test_a_load_that_fails_says_why(load_parts, kind, text):
+    """No import object exists yet to take the texts: the load prints them,
+    in order, then its own error; it returns null and the run goes on."""
+    got = load_parts[kind]
+    assert got[:3] == ["in init_down", "low", text], got
+    assert got[3].startswith("PSSVM-ERROR: load ") and "m.zbc: " in got[3], got
+    assert got[-1] == "null 1", got
+    assert sum(text in ln for ln in got) == 1, got
 
 
 def test_fatal_is_reported_once(parts):

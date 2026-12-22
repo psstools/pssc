@@ -41,6 +41,11 @@
 
 ### Fixed
 
+- **A load that fails while it builds the component tree says why.** What
+  `init_down` and `init_up` printed, and the text of the `fatal()` (with its
+  status) or `error()` that stopped them, were lost; they are now printed
+  before the `PSSVM-ERROR: load` line. Needs the matching `zuspec-be-bc` and
+  `zuspec-rt-eng`.
 - **`add_listener` of a listener the VM already has does nothing.** It used
   to report each failure once more.
 - **A user's import named as one of `pssunit_pkg`'s (`check`, `require`,

@@ -164,6 +164,28 @@ def test_engine_keeps_message_lines_for_sv(image, capsys):
     assert eng.message_pop() == "0C3 c" and eng.message_pop() == ""
 
 
+@pytest.mark.parametrize("stop,texts,why", [
+    ('fatal(5, "bad config");', [("2bad config", 5)], "fatal (status 5): bad config"),
+    ('error("bad %d", 7);', [], "error: bad 7")])
+def test_engine_keeps_the_texts_of_a_failed_load(tmp_path, stop, texts, why):
+    """The tree cannot be built: SV reads what was said, and the error, from
+    the engine that did not load (zsp_rt_bc_load_failed)."""
+    img = _image(tmp_path, "bad", f"""
+import std_pkg::*;
+component bad_top {{
+    exec init_down {{ print("before"); message(LOW, "low"); {stop} }}
+    action nop_a {{ exec body {{ print("in body"); }} }}
+}}
+""", "bad_top", "--api", "--export-action", "*")
+    eng = shim.Engine()
+    assert eng.load(str(img), "platform=fake") == -1
+    assert why in eng.error(0)
+    got = []
+    while line := eng.message_pop():
+        got.append((line, eng.message_level()))
+    assert got == [("4before", 0), ("0low", 1)] + texts
+
+
 def test_attribution_line():
     """F2.10c: a failing bench report puts one line naming its action in
     the simulation log."""
@@ -593,12 +615,12 @@ RESET_TB = RUNNER_TB.replace("""  endclass
                 """    $display("FAILED=%0d RESETS=%0d", failed, plat.n_reset);""")
 
 
-def _image(tmp_path, name, text, root):
+def _image(tmp_path, name, text, root, *args):
     (tmp_path / f"{name}.pss").write_text(text)
     out = tmp_path / f"{name}.zbc"
     r = subprocess.run(
         [sys.executable, "-m", "pssc", "build", f"{name}.pss", "--root", root,
-         "-o", str(out)],
+         "-o", str(out), *args],
         cwd=tmp_path, capture_output=True, text=True, env=_env())
     assert r.returncode == 0, r.stdout + r.stderr
     return out
