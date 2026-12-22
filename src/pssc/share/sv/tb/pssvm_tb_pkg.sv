@@ -460,10 +460,10 @@ package pssvm_tb_pkg;
         out.put("import", {req.name, a});
     endtask
 
-    // Each line of a message()/error()/fatal() text is one `msg`, `error`
+    // Each line of a print()/message()/error()/fatal() text is one `msg`, `error`
     // or `fatal` line on the output channel.
     virtual function void message(int sev, string text);
-      string kind = (sev == 0) ? "msg" : (sev == 1) ? "error" : "fatal";
+      string kind = (sev == 0 || sev == 4) ? "msg" : (sev == 1) ? "error" : "fatal";
       int    b = 0;
       for (int i = 0; i <= text.len(); i++)
         if (i == text.len() || text[i] == "\n") begin

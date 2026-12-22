@@ -256,7 +256,7 @@ component pss_top {
     action A {
         rand bit[8] v;
         constraint v > 10 && v < 13;
-        exec body { message(NONE, "act A v=%d", v); }
+        exec body { message(NONE, "act A v=%d", v); print("print A %d", v); }
     }
     action T { activity { do A; do A; } }
     action W {
@@ -303,6 +303,8 @@ def _run_action(tmp_path, dpi):
     assert "PSSVM-ENTRY: PASS pss_top::T" in out, out
     vs = re.findall(r"act A v=(\d+)", out)
     assert len(vs) == 2 and all(v in ("11", "12") for v in vs), out
+    # a print() is an output line like a message(), not an error
+    assert re.findall(r"PSSVM-OUT: msg print A (\d+)", out) == vs, out
 
 
 def _run_seeded(tmp_path, img, dpi, seed, extra=()):
@@ -530,6 +532,35 @@ def _check_windows(tmp_path, img, dpi):
     assert m and m.group(1) == "3", out
 
 
+FATAL_PSS = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+component c_ft : fixture_c {
+    @pssunit_pkg::test
+    function void t_a_fatal() { fatal(7, "cannot go on"); }
+    @pssunit_pkg::test
+    function void t_b_after() { message(NONE, "still here"); }
+}
+"""
+
+
+def _check_fatal(tmp_path, dpi):
+    """A ``fatal()`` fails its own test only: the tests after it still run in
+    the same simulation."""
+    img = _image(tmp_path, "ft", FATAL_PSS, "c_ft")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")
+    r = subprocess.run([str(tmp_path / "obj" / "simv"), f"+pssvm.img={img}"],
+                       cwd=tmp_path, capture_output=True, text=True, timeout=120, env=env)
+    out = r.stdout
+    assert "PSSVM-OUT: fatal cannot go on" in out, out
+    fail, after = (out.find(f"PSSVM-TEST: {t}") for t in (
+        "FAIL c_ft::t_a_fatal", "PASS c_ft::t_b_after"))
+    assert 0 <= fail < out.find("PSSVM-OUT: msg still here") < after, out
+    assert "PSSVM-TB: done failed=1 " in out, out
+
+
 def _check_fuzz(tmp_path, img, dpi):
     """M8d2: ``+pssvm.tb.fuzz=<seed>:<lo>:<hi>`` draws each access's latency and
     a delay before each import returns from a seeded generator: the output
@@ -568,6 +599,7 @@ def test_sim_tb_dpi_native(tmp_path):
     _check_windows(tmp_path, img, dpi=True)
     _check_reg_cov(tmp_path, img, dpi=True)
     _run_action(tmp_path, dpi=True)
+    _check_fatal(tmp_path, dpi=True)
     _check_hooks(tmp_path, dpi=True)
     _check_seeds(tmp_path, dpi=True)
     _check_cov(tmp_path)
@@ -585,6 +617,7 @@ def test_sim_tb_pyvm(tmp_path):
     _check_windows(tmp_path, img, dpi=False)
     _check_reg_cov(tmp_path, img, dpi=False)
     _run_action(tmp_path, dpi=False)
+    _check_fatal(tmp_path, dpi=False)
     _check_hooks(tmp_path, dpi=False)
     _check_seeds(tmp_path, dpi=False)
     _check_cov(tmp_path)

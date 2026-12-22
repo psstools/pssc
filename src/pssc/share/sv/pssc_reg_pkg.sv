@@ -5,6 +5,7 @@
 // `pssc sv-core-path`). Holds:
 //   * addr_handle_t   -- PSS addr_handle_t mapped to a 64-bit SV address
 //   * pss_mem_if   -- the memory-access interface (THE seam to the DUT)
+//   * pss_out_if   -- PSS print(), message() and fatal()
 //   * reg_access_e    -- register access mode
 //   * reg_c           -- generic register handle (address folded at build,
 //                        width-based transaction sizing)
@@ -34,6 +35,17 @@ package pssc_reg_pkg;
     pure virtual task read32 (addr_handle_t addr, output bit [31:0] data);
     pure virtual task write64(addr_handle_t addr, bit [63:0] data);
     pure virtual task read64 (addr_handle_t addr, output bit [63:0] data);
+  endclass
+
+  // ----- PSS output: print(), message() and fatal(). -----
+  // The text arrives formatted. Functions: output takes no time. The prefix
+  // keeps clear of a uvm_object's own `print`.
+  interface class pss_out_if;
+    pure virtual function void pss_print  (string text);
+    // `level`: 0 NONE, 1 LOW, 2 MEDIUM, 3 HIGH, 4 FULL.
+    pure virtual function void pss_message(int level, string text);
+    // The action that called fatal() fails after this returns.
+    pure virtual function void pss_fatal  (int status, string text);
   endclass
 
   // ----- Register access mode. -----

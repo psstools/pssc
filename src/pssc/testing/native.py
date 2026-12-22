@@ -339,8 +339,8 @@ def engine_lib(solver: bool = False) -> str:
 def print_message(severity: int, level: int, text: str) -> None:
     """Print message() and print() text as be-bc's VM does (in order, as
     formatted); error() and fatal() stop the run, which raises."""
-    from zuspec.rt.eng.host import MSG_INFO
-    if severity == MSG_INFO:
+    from zuspec.rt.eng.host import MSG_INFO, MSG_PRINT
+    if severity in (MSG_INFO, MSG_PRINT):
         print(text, flush=True)
 
 

@@ -636,14 +636,17 @@ pssc sv-pssvm-path [--file | --rt-bc {py,c} | --rt-bc-incdir | --py | --lib]
 
 Write the typed SystemVerilog package of a `pssc build -o` image, from
 the image alone. For each root candidate `T` of the image it declares
-`T_imp_if extends pss_mem_if` (every import the image declares, reachable
+`T_imp_if extends pss_mem_if, pss_out_if` (every import the image declares, reachable
 under `T` or not, so one package serves every image built against the same
 platform: a target import is a task, a solve import a function), `T_imp_base
 #(BaseT = pssvm_void)` (every import reports it is not implemented; extend it and
 override what the testbench has, with `BaseT` a `uvm_object` if you like;
 its `new(name)` passes the name on; `pssvm::stim_id()` names the action run
-behind the request being served),
-`T_exp_if` (a task per exported action, typed by its `export`'s
+behind the request being served). PSS output reaches the same object, through
+`pss_out_if`: `pss_print(text)`, `pss_message(level, text)` with `level` 0
+(`NONE`) to 4 (`FULL`), and `pss_fatal(status, text)`. `T_imp_base` prints the
+text, and its `pss_fatal` then calls `$finish`; override them to report another
+way. For each root it also declares `T_exp_if` (a task per exported action, typed by its `export`'s
 parameters, and per exported global function -- `export target function
 f;` at package scope; a component function cannot be exported yet -- and
 `vm()`), and

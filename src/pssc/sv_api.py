@@ -89,6 +89,16 @@ def _from_word(d: dict, t: str, word: str) -> str:
     return f"{word}[$bits({t})-1:0]"
 
 
+#: the functions of ``pss_out_if`` (pssc_reg_pkg.sv), which every import
+#: object has: a user's import of such a name gets a ``_`` after it
+OUT_FNS = ("pss_print", "pss_message", "pss_fatal")
+
+
+def _imp_name(name: str) -> str:
+    """Import ``name`` as a method of ``<root>_imp_if``."""
+    return name + "_" if name in OUT_FNS else mangle(name)
+
+
 class _Root(RootApi):
     """What the package declares for one root candidate: the image's
     ``RootApi``, each type checked to have an SV form."""
@@ -171,8 +181,8 @@ def _import_proto(name: str, sig: dict, enums) -> str:
     if sig.get("blocking"):
         if rt:
             args = ", ".join([f"output {rt} status"] + ([args] if args else []))
-        return f"task {mangle(name)}({args})"
-    return f"function {rt or 'void'} {mangle(name)}({args})"
+        return f"task {_imp_name(name)}({args})"
+    return f"function {rt or 'void'} {_imp_name(name)}({args})"
 
 
 def _root(r: _Root, enums) -> List[str]:
@@ -180,13 +190,15 @@ def _root(r: _Root, enums) -> List[str]:
     lines: List[str] = [
         f"  // ==== {r.qname} " + "=" * max(0, 60 - len(r.qname)),
         "",
-        "  // The imports the testbench implements (memory: pss_mem_if).",
-        f"  interface class {T}_imp_if extends pss_mem_if;"]
+        "  // The imports the testbench implements (memory: pss_mem_if; print(),",
+        "  // message() and fatal(): pss_out_if).",
+        f"  interface class {T}_imp_if extends pss_mem_if, pss_out_if;"]
     for n, s in r.import_api:
         lines.append(f"    pure virtual {_import_proto(n, s, enums)};")
     lines += ["  endclass", "",
               "  // Every import as a backstop that reports it is not",
               "  // implemented: extend it and override what the testbench has.",
+              "  // PSS output goes to the log, and fatal() ends the simulation.",
               f"  virtual class {T}_imp_base #(type BaseT = pssvm_void) extends BaseT",
               f"      implements {T}_imp_if;",
               "    // `name` reaches BaseT (a uvm_object's name).",
@@ -204,6 +216,16 @@ def _root(r: _Root, enums) -> List[str]:
                 f'not implemented", addr);'
                 + ("\n      data = 0;" if rd else ""),
                 "    endtask"]
+    lines += ["    virtual function void pss_print(string text);",
+              '      $display("%s", text);',
+              "    endfunction",
+              "    virtual function void pss_message(int level, string text);",
+              '      $display("%s", text);',
+              "    endfunction",
+              "    virtual function void pss_fatal(int status, string text);",
+              '      $display("PSS fatal (status %0d): %s", status, text);',
+              "      $finish;",
+              "    endfunction"]
     for n, s in r.import_api:
         proto = _import_proto(n, s, enums)
         lines.append(f"    virtual {proto};")
@@ -222,10 +244,14 @@ def _root(r: _Root, enums) -> List[str]:
         "  // The engine's accesses and imports, on the import object.",
         f"  class {T}_vm_plat extends zsp_rt_bc_platform_if;",
         f"    {T}_imp_if pss_imp;",
+        "    // `pss_imp` again: Verilator looks a method up in the first of the",
+        "    // interface classes that one extends only.",
+        "    pss_out_if pss_out;",
         "    zsp_rt_bc pss_eng;",
         "",
         f"    function new({T}_imp_if imp, zsp_rt_bc eng);",
         "      pss_imp = imp;",
+        "      pss_out = imp;",
         "      pss_eng = eng;",
         "    endfunction",
         ""]
@@ -238,6 +264,14 @@ def _root(r: _Root, enums) -> List[str]:
                   f"[{w - 1}:0] data); pssvm::set_stim_id(stim_id); "
                   f"pss_imp.write{w}(addr, data); endtask"]
     lines += ["",
+              "    virtual function void print_text(string text); "
+              "pss_out.pss_print(text); endfunction",
+              "    virtual function void message_text(int level, string text); "
+              "pss_out.pss_message(level, text); endfunction",
+              "    // 1: reported here, so the listeners do not report it again.",
+              "    virtual function bit fatal_text(int status, string text); "
+              "pss_out.pss_fatal(status, text); return 1; endfunction",
+              "",
               "    virtual task call_import(zsp_rt_bc_req req, output longint "
               "unsigned ret);",
               "      ret = 0;",
@@ -251,7 +285,7 @@ def _root(r: _Root, enums) -> List[str]:
                         if t == "string" else _from_word(d, t, f"req.args[{i}]"))
         ret = s.get("returns")
         rt = _sv_type(ret, f"import {n}", enums) if ret else None
-        call = f"pss_imp.{mangle(n)}"
+        call = f"pss_imp.{_imp_name(n)}"
         if s.get("blocking") and rt:
             # a string goes back as text, in ret_s; `ret` is then ignored
             to = "req.ret_s[0] = r" if rt == "string" else f"ret = {_word(ret, 'r')}"

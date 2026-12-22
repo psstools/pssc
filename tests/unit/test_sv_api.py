@@ -77,7 +77,7 @@ def test_the_package_from_the_image(dma, tmp_path, capsys):
     assert "package dma_c_rt_pkg;" in text
     # the image's import API: every user import it declares, reached or not
     # (num_channels is not), typed and named; never pssunit_pkg's
-    assert "interface class dma_c_imp_if extends pss_mem_if;" in text
+    assert "interface class dma_c_imp_if extends pss_mem_if, pss_out_if;" in text
     assert "pure virtual task wait_done(input bit [7:0] ch);" in text
     assert "pure virtual function bit [7:0] num_channels();" in text
     assert "check_eq" not in text

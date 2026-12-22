@@ -6,7 +6,8 @@
 //   pssvm_report_catcher::install();              // UVM failures -> the VM
 //
 // The listener reports a call that failed as uvm_error and a fatal as
-// uvm_fatal, under id "PSSVM", located at the PSS source.
+// uvm_fatal, under id "PSSVM", located at the PSS source. A PSS fatal() that
+// the import object has reported (pss_out_if::pss_fatal) is not reported again.
 //
 // Every uvm_error and uvm_fatal (uvm_warning too with `warnings` set) goes
 // to the engines loaded through `pssvm_report`, which records it against
@@ -28,6 +29,7 @@ package pssvm_uvm_pkg;
     endfunction
 
     virtual function void on_error(pssvm_event e);
+      if (e.reported) return;
       `uvm_error("PSSVM", $sformatf("%s: %s", e.action, e.located()))
     endfunction
 
@@ -67,8 +69,10 @@ package pssvm_uvm_pkg;
         UVM_WARNING: sev = warnings ? "warning" : "";
         default:     sev = "";
       endcase
-      // the VM's own failures (pssvm_uvm_listener) are not the bench's
+      // the model's own failures are not the bench's: pssvm_uvm_listener's,
+      // and a PSS fatal() an import object reports as uvm_fatal, id "PSS"
       if (sev == "" || get_id() == "PSSVM" ||
+          (sev == "fatal" && get_id() == "PSS") ||
           (id_glob != "" && !uvm_is_match(id_glob, get_id())))
         return THROW;
       keys["component"] = get_client().get_full_name();

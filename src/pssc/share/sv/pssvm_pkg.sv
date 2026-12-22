@@ -489,6 +489,9 @@ package pssvm_pkg;
     int              line;
     string           msg;
     int              call_id;  // tells concurrent calls apart
+    // A PSS fatal() that the import object has reported (pss_fatal): the call
+    // failed, but do not report it a second time.
+    bit              reported;
 
     function string located();
       return (file == "") ? msg : $sformatf("%s:%0d: %s", file, line, msg);
@@ -596,10 +599,10 @@ package pssvm_pkg;
       this.vm = vm;
     endfunction
     virtual function void on_error(zsp_rt_bc_event e);
-      vm.relay(PSSVM_ERROR, e.call_id, e.entry, e.msg);
+      vm.relay(PSSVM_ERROR, e.call_id, e.entry, e.msg, e.reported);
     endfunction
     virtual function void on_fatal(zsp_rt_bc_event e);
-      vm.relay(PSSVM_FATAL, e.call_id, e.entry, e.msg);
+      vm.relay(PSSVM_FATAL, e.call_id, e.entry, e.msg, e.reported);
     endfunction
   endclass
 
@@ -775,15 +778,24 @@ package pssvm_pkg;
     function bit make_root(string type_name, zsp_rt_bc_platform_if plat,
                            string import_hash = "", string import_sigs = "");
       string have, why;
+      int sev;
+      zsp_rt_bc_ctxt c;
       if (root_h != 0) begin
         refuse(type_name, "", $sformatf("the VM's root is %s already (one root per VM)",
                                          root_t));
         return 0;
       end
+      // Loading may have built a tree already. `new_obj` builds it again, and
+      // prints the same again: drop what the first one printed.
+      while (eng.message_next(sev) != "") ;
       eng.construct_with(plat);
+      c = new(eng, plat);
       root_h = eng.new_obj(type_name, 0);
+      if (root_h == 0) why = eng.error(0);
+      c.drain_messages();    // what init_down and init_up printed
       if (root_h == 0) begin
-        refuse(type_name, "", eng.error(0));
+        // `why` does not name a fatal(); `c` is new, so one it saw is the cause
+        refuse(type_name, "", why, c.platform_reported());
         return 0;
       end
       have = eng.import_hash();
@@ -800,7 +812,7 @@ package pssvm_pkg;
         end
       end
       root_t = type_name;
-      ctxt = new(eng, plat);
+      ctxt = c;
       return 1;
     endfunction
 
@@ -874,7 +886,7 @@ package pssvm_pkg;
         string e = (st == ZSP_RT_BC_ERROR) ? eng.error(h)
                    : $sformatf("%s waits (%s): a constructor may not", fn, st.name());
         eng.call_end(h);
-        refuse(fn, "", e);
+        refuse(fn, "", e, ctxt != null && ctxt.platform_reported(e));
         return 0;
       end
       eng.call_end(h);
@@ -965,9 +977,10 @@ package pssvm_pkg;
     // A generic event, in PSS terms, to the listeners; with none, a fatal
     // ends the simulation (an error was printed where it happened).
     function void relay(pssvm_severity_e sev, int call_id, string entry,
-                        string msg);
+                        string msg, bit reported = 0);
       pssvm_event e = new;
       e.sev = sev;
+      e.reported = reported;
       e.call_id = call_id;
       e.action = entry;
       e.msg = pssvm_json_get(msg, "message");
@@ -988,7 +1001,9 @@ package pssvm_pkg;
     endfunction
 
     // A call refused before it ran: printed, an error event, and status.
-    protected function void refuse(string action, string comp, string why);
+    // `reported`: as pssvm_event's (a constructor's fatal()).
+    protected function void refuse(string action, string comp, string why,
+                                   bit reported = 0);
       pssvm_event e = new;
       string m = pssvm_json_get(why, "message");
       if (m == "") m = why;
@@ -998,6 +1013,7 @@ package pssvm_pkg;
       e.action = action;
       e.comp_path = comp;
       e.msg = m;
+      e.reported = reported;
       foreach (lsn[i]) lsn[i].on_error(e);
     endfunction
 

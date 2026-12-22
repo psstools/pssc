@@ -15,6 +15,8 @@ from zuspec.be.bc.share.py import pssvm_dpi_shim as _base
 from zuspec.be.bc.share.py.pssvm_dpi_shim import (  # noqa: F401 -- re-exported
     HOOK_KINDS, _s64, _u64, hif, make_api)
 
+from zuspec.be.bc.interp.ops_orch import MSG_INFO, MSG_PRINT
+
 #: pssunit_pkg imports the bench serves (pssvm_tb_pkg ``pssvm_tb_plat.backdoor``)
 BENCH_IMPORTS = frozenset(("mem_poke", "mem_peek"))
 
@@ -57,6 +59,12 @@ class Engine(_base.Engine):
                 keep(line)
             self.message(line)      # SV prints it in time order (bug 22)
         self.session.out = out
+
+        def on_message(sev, level, text, keep=keep):
+            if keep is not None and sev in (MSG_INFO, MSG_PRINT):
+                keep(text)
+            self.on_message(sev, level, text)
+        self.session.on_message = on_message
         self.session.construct(root_type)
         self.root_type = root_type
         self.root = root

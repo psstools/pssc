@@ -22,6 +22,23 @@
   `==` and `!=`, printed and passed to an import. Other string methods
   (`size()`, `upper()`, ...) are still refused when the image is loaded.
 
+- **PSS `print()`, `message()` and `fatal()` reach the bench's imports
+  object under `pssc sv-api`.** `<root>_imp_if` now extends `pss_out_if` too:
+  `pss_print(text)`, `pss_message(level, text)` and `pss_fatal(status, text)`.
+  `<root>_imp_base` has defaults, so a class that extends it needs no change; a
+  class that implements `<root>_imp_if` itself must add the three. Generate the
+  package again to use it.
+  - The default text has no `PSSVM-MSG:` prefix any more.
+  - **`fatal()` ends the simulation by default** (`$finish`). Override
+    `pss_fatal` to go on; the action has failed either way.
+  - A listener still hears a `fatal()`, with `pssvm_event::reported` set;
+    `pssvm_uvm_listener` then reports nothing. `error()` is unchanged.
+  - `pssvm_report_catcher` leaves out a `uvm_fatal` with id `PSS`, for a bench
+    that reports `fatal()` that way.
+  - A user's import with one of these three names becomes a method with `_`
+    after it (`pss_print_`).
+  - What `init_down` and `init_up` print appears once, during `create()`.
+
 ### Fixed
 
 - **`add_listener` of a listener the VM already has does nothing.** It used
