@@ -548,12 +548,74 @@ def test_an_exported_function_asks_a_named_executor(host, tmp_path):
     assert got == [(1, tap), (2, mon), (3, tap), (4, mon)]
 
 
-def test_an_exported_function_with_two_such_executors_is_refused(tmp_path):
-    """Not a wrong executor's context: bc has no way yet to ask which
-    instance runs."""
-    with pytest.raises(Exception, match=r"tap_c', which has 2 instances: "
-                                        r"bc cannot tell yet"):
-        _context_fn_model(tmp_path, n="[2]", i="[0]")
+_CONTEXT_OF_TWO = """\
+import executor_pkg::*;
+import target function void host_ctx(int id, chandle c);
+component tap_c : executor_c<> {
+    target function void ping(int id) { host_ctx(id, get_context()); }
+}
+component grp_c {
+    tap_c near, far;
+    exec init_down { set_executor(near); }
+    target function void both(int id) {
+        host_ctx(id, near.get_context());
+        host_ctx(id + 1, far.get_context());
+    }
+    action A {
+        exec body {
+            host_ctx(1, comp.far.get_context());
+            comp.near.ping(2);
+            comp.both(4);
+        }
+    }
+}
+component pss_top {
+    tap_c tap[2];
+    grp_c g[2];
+    target function void run() {
+        host_ctx(1, tap[1].get_context());
+        tap[0].ping(2);
+        tap[1].ping(3);
+        g[1].both(4);
+    }
+}
+"""
+
+
+@pytest.mark.parametrize("host", [_pyvm_host, _c_host], ids=["pyvm", "native"])
+def test_an_exported_function_asks_one_of_several_executors(host, tmp_path):
+    """The code is shared by the instances: each gets its own context. Rows:
+    tap[0], tap[1], g[0].near, g[0].far, g[1].near, g[1].far."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    from zuspec.be.bc.interp.host import DONE, REQS
+    (tmp_path / "m.pss").write_text(_CONTEXT_OF_TWO)
+    model = bc_session.lower(driver.translate([str(tmp_path / "m.pss")]), "pss_top",
+                             functions=["*"])
+    model = ZbcModel.from_container(model.to_container())
+
+    def rows(c):
+        got = []
+        while (r := c.run()).status == REQS:
+            while (q := c.take()) is not None:
+                got.append(tuple(q.args))
+                c.complete(q.req_id)
+        assert r.status == DONE, (r, said)
+        ctx = [c.context(k) for k in range(6)]
+        c.end()
+        assert len(set(ctx)) == 6 and all(ctx)
+        return [(i, ctx.index(v)) for i, v in got]
+
+    with host(model) as (new, call, said):
+        top, sub = new("pss_top", 0), new.__self__.sub
+        assert rows(call(top, "run")) == [(1, 1), (2, 0), (3, 1), (4, 4), (5, 5)]
+        assert rows(call(sub(top, "tap[0]"), "ping", [7])) == [(7, 0)]
+        assert rows(call(sub(top, "tap[1]"), "ping", [7])) == [(7, 1)]
+        for k in (0, 1):
+            g, near = sub(top, f"g[{k}]"), 2 + 2 * k
+            assert rows(call(g, "both", [7])) == [(7, near), (8, near + 1)]
+            assert rows(call(new("grp_c::A", g))) == [
+                (1, near + 1), (2, near), (4, near), (5, near + 1)]
 
 
 _NULL = """\
