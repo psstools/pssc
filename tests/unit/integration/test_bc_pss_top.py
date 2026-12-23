@@ -34,16 +34,24 @@ import pssvm_dpi_shim as shim  # noqa: E402
 
 ROOT_SRC = """\
 import std_pkg::*;
+import sync_pkg::*;
 package p {
     function bit[8] peek() { return pss_top.cfg.v; }
-    function void poke(bit[8] x) { pss_top.cfg.v = x; }
+    function void poke(bit[8] x) { (void)pss_top.cfg.last.try_put(x); }
+    function bit[8] poked() {
+        bit[8] x = 0;
+        (void)pss_top.cfg.last.try_get(x);
+        return x;
+    }
     function bit[8] ask(bit[8] ch) { return pss_top.cfg.get(ch); }
     export target function ask;
     export target function poke;
+    export target function poked;
     export target function peek;
 }
 component cfg_c {
     bit[8] v;
+    channel_c<bit[8]> last;
     function bit[8] get(bit[8] ch) { return v + ch; }
 }
 component w_c {
@@ -91,9 +99,10 @@ def test_pss_top_is_the_root_whatever_its_type(tmp_path):
     e = _engine(tmp_path, ROOT_SRC, "dma_c")
     assert _call(e, "p::ask", 2) == (0, 42)
     assert _call(e, "p::poke", 7) == (0, 0)
-    assert _call(e, "p::peek") == (0, 7)
+    assert _call(e, "p::poked") == (0, 7)
+    assert _call(e, "p::peek") == (0, 40)
     # a package function runs in the root, whichever handle starts it
-    assert _call(e, "p::ask", 1, path="w2") == (0, 8)
+    assert _call(e, "p::ask", 1, path="w2") == (0, 41)
 
 
 def test_in_an_action_of_one_instance_it_is_inlined_else_called_in_the_root():

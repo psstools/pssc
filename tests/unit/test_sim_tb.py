@@ -690,13 +690,33 @@ def _check_par_fuzz(tmp_path, dpi):
     return orders
 
 
+# A count that target code may change: it may not write a component field.
+COUNT_C = """\
+component count_c {
+    channel_c<int> ch;
+    function int get() {
+        int v = 0;
+        if (ch.try_get(v)) { (void)ch.try_put(v); }
+        return v;
+    }
+    function void set(int k) {
+        int v = 0;
+        (void)ch.try_get(v);
+        (void)ch.try_put(k);
+    }
+    function void add(int k) { set(get() + k); }
+}
+"""
+
 HOOKS_PSS = """\
 import std_pkg::*;
+import sync_pkg::*;
+""" + COUNT_C + """\
 component pss_top {
-    int n;
-    exec run_start { n = n + 7; message(NONE, "run_start"); }
-    exec run_end { message(NONE, "run_end n=%d", n); }
-    action A { exec body { comp.n = comp.n + 1; message(NONE, "act A"); } }
+    count_c n;
+    exec run_start { n.add(7); message(NONE, "run_start"); }
+    exec run_end { message(NONE, "run_end n=%d", n.get()); }
+    action A { exec body { comp.n.add(1); message(NONE, "act A"); } }
 }
 """
 
@@ -1149,11 +1169,10 @@ import std_pkg::*;
 import sync_pkg::*;
 component pss_top {
     channel_c<bit[8], 2> c;
-    int got;
     action T {
         exec body {
-            comp.got = comp.c.get();
-            message(NONE, "got=%d", comp.got);
+            int got = comp.c.get();
+            message(NONE, "got=%d", got);
         }
     }
 }
@@ -1247,15 +1266,14 @@ import sync_pkg::*;
 import target function void host_hold(int x);
 component pss_top {
     channel_c<bit[8], 2> c;
-    int got;
     function void feed(bit[8] v) {
         c.put(v);
         host_hold(1);
     }
     action T {
         exec body {
-            comp.got = comp.c.get();
-            message(NONE, "got=%d", comp.got);
+            int got = comp.c.get();
+            message(NONE, "got=%d", got);
         }
     }
     action T2 { exec body { message(NONE, "T2 ran"); } }
@@ -2049,20 +2067,7 @@ import executor_pkg::*;
 import sync_pkg::*;
 import target function void host_hold(int id, int n, chandle c);
 import target function void host_tell(int n);
-component count_c {                  // a count that target code may change
-    channel_c<int> ch;
-    function int get() {
-        int v = 0;
-        if (ch.try_get(v)) { (void)ch.try_put(v); }
-        return v;
-    }
-    function void set(int k) {
-        int v = 0;
-        (void)ch.try_get(v);
-        (void)ch.try_put(k);
-    }
-    function void add(int k) { set(get() + k); }
-}
+""" + COUNT_C + """\
 component pss_top {
     count_c n;
     function void bump(int k) { n.add(k); }
