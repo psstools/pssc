@@ -381,6 +381,7 @@ def run_test(model, symbol: str, seed: int, memory=None,
     imports = imports or RecordingImportProvider()
     opts = ENGINE_OPTS + ",seed_mode=" + seed_mode
     with Engine(lib, model.to_bytes(), opts=opts) as eng:
+        eng.share_tree()        # set-up, test and ledger see one tree
         eng.on_message(print_message)
         if watch and events is not None:
             eng.trace(data.extend, watch & ENGINE_C_EVENTS)
@@ -404,9 +405,6 @@ def run_test(model, symbol: str, seed: int, memory=None,
                 call(sym)
             try:
                 call(symbol, nobj)
-                # exec run_end after the root action, before tear-down (the
-                # traversal ran run_start; pyvm runs both around the action)
-                call("$run_end")
             except BaseException:
                 for sym in teardown:
                     try:
@@ -511,6 +509,7 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
     imports = imports or RecordingImportProvider()
     eng = Engine(engine_lib(needs_solver(model)), model.to_bytes(),
                  opts=ENGINE_OPTS)
+    eng.share_tree()            # the symbols and the ledger see one tree
     eng.on_message(print_message)
     names = model.components.names
 
@@ -521,9 +520,6 @@ def debug_stub(model, symbols, seed: int, memory=None, imports=None,
                 try:
                     run_sync(eng.call(sym, (), seed=seed), memory, imports,
                              on_stop=on_stop)
-                    # exec run_end, if sym was the traversal (else a no-op)
-                    run_sync(eng.call("$run_end", (), seed=seed), memory,
-                             imports, on_stop=on_stop)
                 except Exception as e:
                     explain_unsat(model, e)
                     raise

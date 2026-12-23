@@ -293,6 +293,9 @@ package pssvm_pkg;
       return ctxt.engine.hook("session", 0) != "";
     endfunction
 
+    // Run test `i`. Its set-up, body and tear-down share one tree, the one
+    // whose failed checks count, so the engine's `share_tree` is on until the
+    // test ends; scenarios the bench starts afterwards get their own again.
     task run_test(int i, string name);
       bit pass;
       if (n_runs > 0 && !has_session() && !ctxt.plat.can_reset()) begin
@@ -301,12 +304,14 @@ package pssvm_pkg;
         n_skip++;
         return;
       end
+      void'(ctxt.engine.share_tree(1));
       forever begin
         run_once(i, name, pass);
         if (pass || !dbg_on_fail) break;
         $display("PSSVM-DBG: held %s @%0t", name, $time);
         if (ctxt.engine.dbg_wait(name) != 1) break;
       end
+      void'(ctxt.engine.share_tree(0));
       if (pass) n_pass++; else n_fail++;
     endtask
 
@@ -871,10 +876,14 @@ package pssvm_pkg;
     endfunction
 
     // Call function `fn` of the root without letting time pass (a
-    // constructor: construction calls solve imports only). 1, or 0.
+    // constructor: construction calls solve imports only). It runs on the
+    // initial tree, so every scenario starts from what it wrote. 1, or 0.
     function bit call_now(string fn, longint unsigned args[$]);
-      int h = eng.call_obj(root_h, fn, args);
+      int h;
       zsp_rt_bc_status_e st;
+      void'(eng.share_tree(1));
+      h = eng.call_obj(root_h, fn, args);
+      void'(eng.share_tree(0));
       if (h == 0) begin
         refuse(fn, "", eng.error(0));
         return 0;

@@ -1923,3 +1923,122 @@ def test_sim_inferred_actions_match_standalone_dpi_native(tmp_path, monkeypatch,
     alone on pyvm, inferred actions named as such (A10d)."""
     _check_inferred(_corpus_matches_standalone_pyvm(tmp_path, monkeypatch, cases,
                                                     min_trace=0, dpi=True))
+
+
+# Scenarios (host-abi.md "Scenario lifecycle"): actions started together
+# overlap, each on its own copy of the tree creation left. A test runner needs
+# the opposite: a check that fails in a test counts against that test
+# (`share_tree`, which `pssvm_runner` turns on for its tests only).
+OVERLAP_PSS = """\
+import std_pkg::*;
+import pssunit_pkg::*;
+import target function void host_hold(int x);
+component c_o : fixture_c {
+    rt_c rt;
+    int n;
+    @pssunit_pkg::setup
+    function void arm() { n = 7; }
+    @pssunit_pkg::test
+    function void t_ok() { rt.check_eq_int(n, 7, "set-up reaches the test"); }
+    @pssunit_pkg::test
+    function void t_bad() { rt.check_eq_int(n, 8, "wrong on purpose"); }
+    @pssunit_pkg::teardown
+    function void disarm() { n = 40; }
+    action A {
+        exec body {
+            comp.n = comp.n + 1;
+            host_hold(comp.n);
+            comp.n = comp.n + 1;
+            host_hold(comp.n);
+        }
+    }
+}
+"""
+
+OVERLAP_TB = """\
+`timescale 1ns/1ns
+module overlap_tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  class hold_plat extends zsp_rt_bc_platform_if;
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
+      ret = 0;
+      if (req.args.size() != 1) return;
+      $display("HOLD n=%0d @%0t", req.args[0], $time);
+      #100;
+    endtask
+  endclass
+  initial begin : run
+    hold_plat        plat = new;
+    zsp_rt_bc_ctxt   ctxt;
+    pssvm_runner     runner;
+    string           img;
+    longint unsigned none[$], r1, r2;
+    bit              ok1, ok2;
+    int              failed;
+    void'($value$plusargs("pssvm.img=%s", img));
+    ctxt = new(pssvm_pkg::pssvm::load(img).runtime(), plat);
+    if ($test$plusargs("tests")) begin
+      runner = new(ctxt);
+      runner.run(failed);
+      $display("FAILED=%0d", failed);
+    end
+    fork
+      begin
+        ctxt.call("c_o::A", "", none, r1, ok1);
+        $display("OV-1 ok=%0d @%0t", ok1, $time);
+      end
+      begin
+        #10;
+        ctxt.call("c_o::A", "", none, r2, ok2);
+        $display("OV-2 ok=%0d @%0t", ok2, $time);
+      end
+    join
+    $finish;
+  end
+endmodule
+"""
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_actions_overlap_and_failed_checks_count_pyvm(tmp_path):
+    _overlap(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_actions_overlap_and_failed_checks_count_dpi_native(tmp_path):
+    _overlap(tmp_path, dpi=True)
+
+
+def _overlap(tmp_path, dpi):
+    img = _image(tmp_path, "o", OVERLAP_PSS, "c_o")
+    top = tmp_path / "overlap_tb.sv"
+    top.write_text(OVERLAP_TB)
+    (_build_dpi if dpi else _build_hif)(tmp_path, tb=[str(top)], top="overlap_tb",
+                                        mdir="obj_overlap")
+    env = _env()
+    if dpi:
+        env.pop("PYTHONPATH")          # no Python in the simulation
+
+    def sim(*args):
+        r = subprocess.run([str(tmp_path / "obj_overlap" / "simv"),
+                            f"+pssvm.img={img}", *args], cwd=tmp_path,
+                           capture_output=True, text=True, timeout=120, env=env)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+
+    def scenarios(out, n0):
+        """Both actions count from `n0`, the second 10 ns behind the first."""
+        holds = [(int(n), int(t)) for n, t in re.findall(r"HOLD n=(\d+) @(\d+)", out)]
+        assert holds == [(n0 + 1, 0), (n0 + 1, 10), (n0 + 2, 100), (n0 + 2, 110)], out
+        assert "OV-1 ok=1 @200" in out and "OV-2 ok=1 @210" in out, out
+
+    scenarios(sim(), 0)
+    out = sim("+tests")
+    assert "PSSVM-TEST: PASS c_o::t_ok" in out, out
+    assert "PSSVM-TEST: FAIL c_o::t_bad" in out, out
+    assert "PSSVM-SUMMARY: 1 passed, 1 failed" in out and "FAILED=1" in out, out
+    # the tests ran on the initial tree; the scenarios after them get copies
+    # of it again, as the last test left it
+    scenarios(out, 40)

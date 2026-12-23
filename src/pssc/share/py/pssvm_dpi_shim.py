@@ -68,7 +68,6 @@ class Engine(_base.Engine):
         self.session.construct(root_type)
         self.root_type = root_type
         self.root = root
-        self.run_started = False
 
     # -- calls ------------------------------------------------------------- #
 

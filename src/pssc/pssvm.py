@@ -388,11 +388,6 @@ class Root:
         words = self._bind(e, args, kwargs, pins)
         return self._eng.action(e, words, comp, pins)
 
-    def run_end(self):
-        """Run the tree's ``exec run_end`` blocks (once a run started)."""
-        self._live()
-        return self._eng.run_end()
-
     def release(self) -> None:
         """Free the tree; the VM may then create another root."""
         if not self.released:
@@ -500,7 +495,12 @@ class _PyEngine:
         ctor = self.api.ctor_entry
         if ctor is None:
             return
-        c = self.t.call(self.h, ctor.symbol, args, seed=self.seed)
+        # on the initial tree: every scenario starts from what it wrote
+        self.t.share_tree = True
+        try:
+            c = self.t.call(self.h, ctor.symbol, args, seed=self.seed)
+        finally:
+            self.t.share_tree = False
         try:
             while (r := c.run()).status not in (DONE, ERROR):
                 if r.status != 1:       # REQS: a memory access or import
@@ -567,26 +567,10 @@ class _PyEngine:
         finally:
             done(None)
 
-    def run_end(self):
-        comps = getattr(self.api.model, "components", None)
-        if comps is None or comps.run_end_coro is None \
-                or not self.t.handles.run_started:
-            return _nothing(self.async_)
-        return self._run(self.t.call(self.h, "$run_end", seed=self.seed),
-                         lambda v: None)
-
     def release(self) -> None:
         if self.h:
             self.t.release(self.h)
             self.h = 0
-
-
-async def _nothing_async():
-    return None
-
-
-def _nothing(async_: bool):
-    return _nothing_async() if async_ else None
 
 
 def _pin_text(v) -> str:
@@ -703,9 +687,6 @@ class _GenPyEngine:
                              f"comp= need a solver (engine 'py')")
         return self._method(e)(*args)
 
-    def run_end(self):
-        return _nothing(self.async_)
-
     def release(self) -> None:
         self.dut = None
 
@@ -778,9 +759,6 @@ class _CEngine:
         n = self.native._action_obj(self.api.model, e.symbol)
         self._run(self.eng.call(e.symbol, args, seed=self.top.action_seed(),
                                 obj_slots=n))
-
-    def run_end(self):
-        return None
 
     def release(self) -> None:
         self.eng.free()

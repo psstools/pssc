@@ -90,6 +90,7 @@ def _call(eng, entry, mem):
 def test_engine_runs_test(image):
     eng = shim.Engine()
     assert eng.load(str(image), "platform=fake") == 0
+    eng.share_tree(1)           # as a test runner: bind_dma sets the test up
     mem = {}
     _call(eng, "wb_dma_fx_c::bind_dma", mem)
     _, seen = _call(eng, "wb_dma_fx_c::t_csr_prio_bits", mem)
@@ -249,6 +250,7 @@ module tb;
     string img;
     void'($value$plusargs("pssvm.img=%s", img));
     eng = pssvm_pkg::pssvm::load(img).runtime();
+    void'(eng.share_tree(1));   // as a test runner: bind_dma sets the test up
     ctxt = new(eng, plat);
     ctxt.call("wb_dma_fx_c::bind_dma", "", none, ret, ok);
     $display("BIND ok=%0d", ok);
@@ -422,6 +424,8 @@ TWO_DPI_TB = DPI_TB[:DPI_TB.index("  initial begin")] + """  initial begin
     e1 = zsp_rt_bc::load(im, "seed=1");
     e2 = zsp_rt_bc::load(im, "seed=2");
     $display("LOADED %0d %0d", e1 != null, e2 != null);
+    void'(e1.share_tree(1));    // as test runners: bind_dma sets the test up
+    void'(e2.share_tree(1));
     c1 = new(e1, p1);
     c2 = new(e2, p2);
     fork
@@ -655,6 +659,7 @@ def test_verilator_fresh_tree_and_reset_between_tests(tmp_path):
 def test_engine_fresh_rebuilds_the_tree(tmp_path):
     eng = shim.Engine()
     assert eng.load(str(_image(tmp_path, "fresh", FRESH_PSS, "c_f"))) == 0
+    eng.share_tree(1)           # as a test runner; `fresh` keeps it
     assert eng.hook("session", 0) == ""
     for i in range(2):
         h = eng.call_start("c_f::t_a", "")

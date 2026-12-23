@@ -12,8 +12,7 @@ candidate ``T`` (``class_name``: ``dma_c`` is ``Dma``) it holds:
   the root and the memory methods it uses, named and typed as op-model-py's
   Protocol of that name, so one platform class satisfies both;
 * ``<T>(Protocol)``: the root -- each exported function and action as
-  ``pssc.pssvm.Root`` serves it, with ``traverse``/``call``/``run_end``/
-  ``release``;
+  ``pssc.pssvm.Root`` serves it, with ``traverse``/``call``/``release``;
 * ``create_<t>(vm, imp, <ctor args>) -> <T>``: ``vm.create`` with those
   types and the image's API hash, which ``create`` refuses if the image
   changed.
@@ -163,7 +162,6 @@ def _root(r: RootApi, enums, adef: str) -> List[str]:
             f'comp: str = "", **overrides: object) -> None: ...',
             f"    {adef} call(self, function: str, *args: object, "
             f"**kwargs: object) -> object: ...",
-            f"    {adef} run_end(self) -> None: ...",
             "    def release(self) -> None: ...",
             "", ""]
     ctor = _params(r.ctor_params, f"{r.qname} constructor", enums)

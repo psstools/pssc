@@ -45,7 +45,7 @@ module pssvm_tb;
   // completion.
   task automatic run_entry(zsp_rt_bc_ctxt ctxt, output int failed);
     string           entry = "";
-    longint unsigned args[$], noargs[$];
+    longint unsigned args[$];
     longint unsigned ret;
     bit              ok;
     string           dir = "", f = "", a = "";
@@ -64,8 +64,6 @@ module pssvm_tb;
       if (f != "") $display("PSSVM-TRACE: %s", f);
     end
     ctxt.call(entry, "", args, ret, ok);
-    // the end of the PSS run: the tree's exec run_end blocks (F2.5)
-    if (ok) ctxt.call("$run_end", "", noargs, ret, ok);
     if (f != "") void'(ctxt.engine.trace(dir, ""));
     // a bench failure (pssvm_bench_fail, the UVM report catcher) fails it
     if (ctxt.engine.bench_failed() != bench) ok = 0;
