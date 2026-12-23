@@ -92,6 +92,13 @@ def test_lint(impl):
 # nothing (pssvm_pkg's PSS face names it).
 COMMON_PKG = """package zsp_rt_bc_pkg;
 `include "zsp_rt_bc_common.svh"
+  // both engine variants' converters; no context reaches this engine
+  function automatic chandle zsp_rt_bc_to_handle(longint unsigned v);
+    return null;
+  endfunction
+  function automatic longint unsigned zsp_rt_bc_from_handle(chandle h);
+    return 0;
+  endfunction
   class zsp_rt_bc extends zsp_rt_bc_base;
     static function zsp_rt_bc load(string img, string opts = "");
       return null;

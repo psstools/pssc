@@ -273,13 +273,12 @@ def _root(r: _Root, enums) -> List[str]:
         "      pss_eng = eng;",
         "    endfunction",
         ""]
-    # each request publishes its action run first (pssvm::stim_id())
     for w in (8, 16, 32, 64):
         lines += [f"    virtual task read{w}(longint unsigned addr, output bit "
-                  f"[{w - 1}:0] data); pssvm::set_stim_id(stim_id); "
+                  f"[{w - 1}:0] data); "
                   f"pss_imp.read{w}(addr, data); endtask",
                   f"    virtual task write{w}(longint unsigned addr, bit "
-                  f"[{w - 1}:0] data); pssvm::set_stim_id(stim_id); "
+                  f"[{w - 1}:0] data); "
                   f"pss_imp.write{w}(addr, data); endtask"]
     lines += ["",
               "    virtual function void print_text(string text); "
@@ -293,7 +292,6 @@ def _root(r: _Root, enums) -> List[str]:
               "    virtual task call_import(zsp_rt_bc_req req, output longint "
               "unsigned ret);",
               "      ret = 0;",
-              "      pssvm::set_stim_id(stim_id);",
               "      case (req.name)"]
     solve_arms: List[str] = []
     for n, s in r.import_api:
@@ -327,8 +325,7 @@ def _root(r: _Root, enums) -> List[str]:
                   "    virtual function bit call_solve_import(zsp_rt_bc_req req, "
                   "output longint unsigned ret);",
                   "      ret = 0;",
-                  "      pssvm::set_stim_id(stim_id);",
-                  "      case (req.name)",
+                      "      case (req.name)",
                   *solve_arms,
                   "        default: return super.call_solve_import(req, ret);",
                   "      endcase",

@@ -595,7 +595,7 @@ e.get_count(ctxt, count, ch);  // context, then the return value, then arguments
   tree, so an interrupt between actions leaves nothing behind.
 - A context whose scenario has ended is an error. Handles are not reused, and
   `pssvm::is_live(ctxt)` says whether one can still be used.
-- `pssvm::context()` gives the context inside an import or bus access. In a
+- `pssvm::get_context()` gives the context inside an import or bus access. In a
   process that the task itself forked it is `null`: read it before forking.
 
 **Owner ruling, 2026-11-26: a default executor is inferred when the model

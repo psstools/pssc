@@ -1064,19 +1064,34 @@ package pssvm_pkg;
 
   // The factory, and helpers for strings from plusargs and tables.
   class pssvm;
-    local static string pss_stim_id;
+    // What PSS is asking of the calling process: these three are for the body
+    // of an import or a bus access. The first two hold until that task
+    // returns, however long it takes and whatever else runs. A process the
+    // task forks is outside: read them before the fork and pass them on.
 
-    // The action run (stimulus id, `top_a#0.l2#0`) behind the access or
-    // import a generated package's platform is handing its import object
-    // now; "" outside an action. As zsp_rt_bc_platform_if::stim_id: copy it
-    // before consuming time (parallel requests overwrite it).
-    static function string stim_id();
-      return pss_stim_id;
+    // The context (scenario and executor) that made the access or import:
+    // the first argument of an exported function. null outside one, and
+    // during construction.
+    static function chandle get_context();
+      zsp_rt_bc_req r = zsp_rt_bc_ctxt::served();
+      return zsp_rt_bc_to_handle((r != null) ? r.ctx : 0);   // 0 is null
     endfunction
 
-    // For generated packages (`pssc sv-api`): set before each request.
-    static function void set_stim_id(string id);
-      pss_stim_id = id;
+    // The action run (stimulus id, `top_a#0.l2#0`) that made it; "" outside
+    // an action.
+    static function string stim_id();
+      zsp_rt_bc_req r = zsp_rt_bc_ctxt::served();
+      return (r != null) ? r.stim_id : "";
+    endfunction
+
+    // Whether `ctxt` can still be used: 0 once its scenario has ended, and
+    // for null. With several engines, whether it is live in any of them.
+    static function bit is_live(chandle ctxt);
+      longint unsigned c = zsp_rt_bc_from_handle(ctxt);
+      if (c == 0) return 0;
+      foreach (pssvm_plusargs::engines[i])
+        if (pssvm_plusargs::engines[i].is_live(c) > 0) return 1;
+      return 0;
     endfunction
 
     // Load image `img` as an engine named by `opts`'s `name=`, else its

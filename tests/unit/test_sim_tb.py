@@ -2094,6 +2094,14 @@ module ctx_tb;
   pssvm_vm         v;
   longint unsigned kept[int];      // hold id -> the context it came with
   longint unsigned given[int];     // hold id -> the context PSS passed
+  chandle          asked[int];     // hold id -> pssvm::get_context() there
+  // What the calling process is told: its context is hold `id`'s, and its run.
+  function automatic void ask(string tag, int id);
+    chandle c = pssvm_pkg::pssvm::get_context();
+    $display("ASK %s %0d ctx=%0d null=%0d live=%0d stim=<%s> @%0t", tag, id,
+             zsp_rt_bc_from_handle(c) == kept[id], c == null,
+             pssvm_pkg::pssvm::is_live(c), pssvm_pkg::pssvm::stim_id(), $time);
+  endfunction
   task fn(string tag, string name, longint unsigned args[$], longint unsigned ctx = 0);
     longint unsigned ret;
     v.call_fn("", name, args, ret, ctx);
@@ -2113,8 +2121,11 @@ module ctx_tb;
       kept[id] = req.ctx;
       given[id] = req.args[2];
       $display("GIVEN %0d same=%0d", id, given[id] == req.ctx);
+      asked[id] = pssvm_pkg::pssvm::get_context();
+      ask("start", id);
       if (id > 2) begin
         #(id == 3 ? 100 : 300);
+        ask("end", id);
         return;
       end
       fn("", "bump", '{1});
@@ -2122,7 +2133,11 @@ module ctx_tb;
       fn("", "bump", '{2});
       v.call_irq("on_irq", 10, r);
       fn("", "tell", none);        // an import from a call into the scenario
+      fork
+        ask("fork", id);
+      join
       #50;
+      ask("end", id);
     endtask
   endclass
   initial begin : run
@@ -2133,6 +2148,7 @@ module ctx_tb;
     void'($cast(v, pssvm_pkg::pssvm::load(img)));
     void'(v.make_root("pss_top", plat));
     $display("OUTSIDE ctx=%0d", v.run_ctxt().get_context());
+    ask("outside", 0);
     fork
       v.run_action("pss_top::A", none);
       begin #10; v.run_action("pss_top::B", none); end
@@ -2145,6 +2161,8 @@ module ctx_tb;
         $display("LIVE %0d %0d", v.runtime().is_live(kept[1]), v.runtime().is_live(kept[2]));
         #280;                      // A ended at 200, B ends at 410
         $display("LIVE %0d %0d", v.runtime().is_live(kept[1]), v.runtime().is_live(kept[2]));
+        $display("STILL %0d %0d", pssvm_pkg::pssvm::is_live(asked[1]),
+                 pssvm_pkg::pssvm::is_live(asked[2]));
         fn("ENDED", "bump", '{1}, kept[1]);
         fn("ONE-NULL", "tell", none);
       end
@@ -2176,6 +2194,21 @@ def _contexts(tmp_path, dpi):
         ("1", "1"), ("2", "1"), ("3", "1"), ("4", "1")], out
     assert "BOTH-GIVEN status=1 @20" in out, out
     assert re.findall(r"LIVE (\d) (\d)", out) == [("1", "1"), ("0", "1")], out
+    # pssvm's own view: each handler process has its context and action run
+    # from start to end, side by side; a forked process and the bench have none
+    asks = {(t, int(i)): rest for t, i, *rest in re.findall(
+        r"ASK (\w+) (\d) ctx=(\d) null=(\d) live=(\d) stim=<(.*?)> @", out)}
+    assert len(asks) == 11, out
+    for i in (1, 2, 3, 4):
+        run = asks["start", i]
+        assert run[:3] == ["1", "0", "1"] and run[3], out
+        assert asks["end", i] == run, out
+    assert asks["start", 1][3] != asks["start", 2][3], out
+    assert asks["start", 1][3] == asks["start", 3][3], out
+    for who in (("fork", 1), ("fork", 2)):
+        assert asks[who] == ["0", "1", "0", ""], out
+    assert asks["outside", 0][1:] == ["1", "0", ""], out
+    assert "STILL 0 1" in out, out
     # an ended scenario is an error, though another one runs
     assert re.search(r"ENDED status=0 @300: .*has ended", out), out
     assert "ONE-NULL status=1" in out and "NONE-NULL status=1" in out, out

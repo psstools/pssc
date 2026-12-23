@@ -83,10 +83,9 @@ def test_the_package_from_the_image(dma, tmp_path, capsys):
     assert "check_eq" not in text
     assert ("virtual class dma_c_imp_base #(type BaseT = pssvm_void) "
             "extends BaseT") in text
-    # a uvm_object base gets its name; each request publishes its action run
+    # a uvm_object base gets its name
     assert '    function new(string name = "");\n      super.new(name);' in text
-    assert ("pssvm::set_stim_id(stim_id); pss_imp.write32(addr, data);"
-            in text)
+    assert "pss_imp.write32(addr, data);" in text
     # exported global functions and actions, typed; not the component's
     # function, and the constructor is create's
     exp = text[text.index("interface class dma_c_exp_if"):]
@@ -273,8 +272,8 @@ module tb;
     int n_wait;
     string stim;
     virtual task write32(addr_handle_t addr, bit [31:0] data);
-      stim = pssvm::stim_id();
       #1 mem[addr] = data;
+      stim = pssvm::stim_id();      // still this write's, after time
     endtask
     virtual task wait_done(input bit [7:0] ch);
       #10 n_wait++;

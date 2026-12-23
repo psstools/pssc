@@ -642,7 +642,9 @@ platform: a target import is a task, a solve import a function), `T_imp_base
 #(BaseT = pssvm_void)` (every import reports it is not implemented; extend it and
 override what the testbench has, with `BaseT` a `uvm_object` if you like;
 its `new(name)` passes the name on; `pssvm::stim_id()` names the action run
-behind the request being served). PSS output reaches the same object, through
+behind the request being served, and `pssvm::get_context()` its context, both
+until the task returns; a process the task forks gets `""` and `null`, so read
+them before the fork). PSS output reaches the same object, through
 `pss_out_if`: `pss_print(text)`, `pss_message(level, text)` with `level` 0
 (`NONE`) to 4 (`FULL`), and `pss_fatal(status, text)`. `T_imp_base` prints the
 text, and its `pss_fatal` then calls `$finish`; override them to report another
@@ -651,7 +653,8 @@ parameters, and per exported global function -- `export target function
 f;` at package scope; a component function cannot be exported yet -- and
 `vm()`; a function's task takes the context first, `input chandle ctxt`: what
 `executor().get_context()` gave the testbench, or `null` for the scenario
-being served or the only one live), and
+being served or the only one live; `pssvm::is_live(ctxt)` is 0 once its
+scenario has ended), and
 `T_rt::create(pssvm_if vm, T_imp_if imp, <constructor arguments>)`, which
 makes `T` the root of `vm`. `create` returns null, with an error event, when
 the image declares an import the package does not serve, or serves with

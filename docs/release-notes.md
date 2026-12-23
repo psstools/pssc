@@ -19,6 +19,12 @@
   scenario, or `null` for the scenario being served or the only one live;
   `null` from elsewhere is refused while several are live. Exported actions
   take no context. Benches must add the argument.
+- **An import or bus access can ask who called it.** `pssvm::get_context()` is
+  the context to pass to an exported function, and `pssvm::stim_id()` the
+  action run; both hold until the task returns, where `stim_id()` had to be
+  copied before time passed. In a process the task forks they are `null` and
+  `""`. `pssvm::is_live(ctxt)` says whether a kept context can still be used.
+  `pssvm::set_stim_id` is gone: generate `pssc sv-api` packages again.
 - **`pssc sv-api`: a PSS `chandle` is an SV `chandle`**, where it was
   `addr_handle_t`. A parameter declared `addr_handle_t` stays one. Rebuild
   the image, then generate the package again.
