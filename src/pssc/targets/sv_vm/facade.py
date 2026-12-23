@@ -257,7 +257,9 @@ def emit_root_vm(model) -> str:
     `<root>_root`'s `create(imp, <ctor args>)` over engine `eng` (a
     `zsp_rt_bc::load`ed image; either zsp_rt_bc_pkg variant). The root's
     constructor runs in the engine; it must not yield (host ABI
-    `construct-yield`), so `create` stays a function."""
+    `construct-yield`), so `create` stays a function. The facade calls functions
+    only, never an action, and op-model-sv's object keeps its fields from one
+    call to the next: `share_tree` makes the engine's tree do the same."""
     root = model.root
     name = root_vm_name(root)
     rtype = root.name
@@ -294,6 +296,8 @@ def emit_root_vm(model) -> str:
              f'differs: %s", pss_bad);',
              "        return null;",
              "      end",
+             "      // One tree for every call: what a method writes stays.",
+             "      void'(pss_eng.share_tree(1));",
              "      pss_plat = new(pss_imp);"]
     if ctor is not None:
         words = []

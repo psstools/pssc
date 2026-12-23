@@ -67,6 +67,7 @@ def _engine(tmp_path, src, root, *argv):
                      *argv, str(tmp_path / "m.pss")]) == 0
     e = shim.Engine()
     assert e.load(str(img)) == 0, e.error(0)
+    e.share_tree(1)             # what one call writes, the next reads
     return e
 
 

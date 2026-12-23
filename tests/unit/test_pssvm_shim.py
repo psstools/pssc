@@ -65,7 +65,9 @@ def image(tmp_path_factory):
 
 
 def _call(eng, entry, mem):
-    """Drive one call the way zsp_rt_bc_ctxt.call does; memory is a dict."""
+    """Drive one call the way zsp_rt_bc_ctxt.call does; memory is a dict.
+    Set-up, test and check count share one tree, as in ``pssvm_runner``."""
+    eng.share_tree(1)
     h = eng.call_start(entry, "")
     assert h > 0, eng.error(0)
     seen = []

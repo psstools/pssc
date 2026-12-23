@@ -128,6 +128,7 @@ def _c_run(src, *values):
     values = list(values)
     with Engine(native.engine_lib(native.needs_solver(model)), model.to_bytes(),
                 opts="verbosity=0") as eng:
+        eng.share_tree()        # comp_slots reads the initial tree
         call = eng.call()
         while True:
             r = call.run()

@@ -172,6 +172,7 @@ def _py_calls(image):
     import pssvm_dpi_shim as shim
     eng = shim.Engine()
     assert eng.load(str(image)) == 0, eng.error(0)
+    eng.share_tree(1)           # as the facade's create()
     mem, seen, rets = {}, [], []
     for entry, path, args in (("wb_dma_c::initialize", "", [0x1000]),
                               ("wb_dma_c::pause_engine", "", [1]),
