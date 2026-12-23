@@ -902,9 +902,11 @@ package pssvm_pkg;
       return 1;
     endfunction
 
-    // Call function `fn` of the instance at `path` ("" the root). Its result.
+    // Call function `fn` of the instance at `path` ("" the root), in the
+    // scenario of `ctx` (0: the one whose import calls this, else the only
+    // one running). Its result.
     task call_fn(string path, string fn, longint unsigned args[$],
-                 output longint unsigned ret);
+                 output longint unsigned ret, input longint unsigned ctx = 0);
       int c = root_h;
       bit ok;
       ret = 0;
@@ -913,26 +915,27 @@ package pssvm_pkg;
         refuse(fn, path, eng.error(0));
         return;
       end
-      ctxt.call_obj(c, fn, args, ret, ok);
+      ctxt.call_obj(c, fn, args, ret, ok, ctx);
       set_status(ok, ok ? "" : ctxt.last_error);
     endtask
 
     // Call interrupt handler `fn` of the root for line `line` (bug 28): a
     // handler with a parameter (notify_irq(int irq)) gets the line; one with
-    // none is called with none.
-    task call_irq(string fn, int unsigned line, output longint unsigned ret);
+    // none is called with none. `ctx` as for `call_fn`.
+    task call_irq(string fn, int unsigned line, output longint unsigned ret,
+                  input longint unsigned ctx = 0);
       longint unsigned args[$] = '{longint'(line)}, none[$];
       string want = "takes 0 arguments", e;
       int h;
       bit ok;
       ctxt.engine.set_time(zsp_rt_bc_now_fs());
       ctxt.plat.time_exp = ctxt.engine.time_exp();
-      h = ctxt.engine.call_obj(root_h, fn, args);
+      h = ctxt.start_obj(root_h, fn, args, ctx);
       if (h == 0) begin
         e = ctxt.engine.error(0);
         for (int i = 0; i + want.len() <= e.len(); i++)
           if (e.substr(i, i + want.len() - 1) == want) begin
-            h = ctxt.engine.call_obj(root_h, fn, none);
+            h = ctxt.start_obj(root_h, fn, none, ctx);
             break;
           end
       end

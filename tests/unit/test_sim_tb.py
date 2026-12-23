@@ -2038,3 +2038,116 @@ def _overlap(tmp_path, dpi):
     # the tests ran on the initial tree; the scenarios after them get copies
     # of it again, as the last test left it
     scenarios(out, 40)
+
+
+# Contexts (host-abi.md "Contexts"): a call made while serving a scenario's
+# import reaches that scenario. A counts from 100, B from 200, side by side;
+# their handler calls `bump` with no context, before and after time passes.
+CTX_PSS = """\
+import target function void host_hold(int id, int n);
+import target function void host_tell(int n);
+component pss_top {
+    int n;
+    function void bump(int k) { n = n + k; }
+    function void tell() { host_tell(n); }
+    function void on_irq(int line) { n = n + line; }
+    action A { exec body { comp.n = 100; host_hold(1, comp.n); host_hold(3, comp.n); } }
+    action B { exec body { comp.n = 200; host_hold(2, comp.n); host_hold(4, comp.n); } }
+}
+"""
+
+CTX_TB = """\
+`timescale 1ns/1ns
+module ctx_tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  pssvm_vm         v;
+  longint unsigned kept[int];      // hold id -> the context it came with
+  task fn(string tag, string name, longint unsigned args[$], longint unsigned ctx = 0);
+    longint unsigned ret;
+    v.call_fn("", name, args, ret, ctx);
+    if (tag != "") $display("%s status=%0d @%0t: %s", tag, v.status(), $time, v.error());
+  endtask
+  class ctx_plat extends zsp_rt_bc_platform_if;
+    virtual task call_import(zsp_rt_bc_req req, output longint unsigned ret);
+      longint unsigned none[$], r;
+      int id = int'(req.args[0]);
+      ret = 0;
+      if (req.args.size() == 1) begin
+        $display("TELL n=%0d @%0t", req.args[0], $time);
+        return;
+      end
+      $display("HOLD %0d n=%0d ctx=%0d @%0t", id, req.args[1],
+               v.run_ctxt().get_context() == req.ctx && req.ctx != 0, $time);
+      kept[id] = req.ctx;
+      if (id > 2) begin
+        #(id == 3 ? 100 : 300);
+        return;
+      end
+      fn("", "bump", '{1});
+      #50;
+      fn("", "bump", '{2});
+      v.call_irq("on_irq", 10, r);
+      fn("", "tell", none);        // an import from a call into the scenario
+      #50;
+    endtask
+  endclass
+  initial begin : run
+    ctx_plat         plat = new;
+    string           img;
+    longint unsigned none[$], r;
+    void'($value$plusargs("pssvm.img=%s", img));
+    void'($cast(v, pssvm_pkg::pssvm::load(img)));
+    void'(v.make_root("pss_top", plat));
+    $display("OUTSIDE ctx=%0d", v.run_ctxt().get_context());
+    fork
+      v.run_action("pss_top::A", none);
+      begin #10; v.run_action("pss_top::B", none); end
+      begin
+        #20;
+        fn("BOTH-NULL", "bump", '{1000});
+        fn("BOTH-KEPT", "bump", '{1000}, kept[1]);
+        v.call_irq("on_irq", 5000, r, kept[2]);
+        $display("LIVE %0d %0d", v.runtime().is_live(kept[1]), v.runtime().is_live(kept[2]));
+        #280;                      // A ended at 200, B ends at 410
+        $display("LIVE %0d %0d", v.runtime().is_live(kept[1]), v.runtime().is_live(kept[2]));
+        fn("ENDED", "bump", '{1}, kept[1]);
+        fn("ONE-NULL", "tell", none);
+      end
+    join
+    fn("NONE-NULL", "tell", none);
+    $finish;
+  end
+endmodule
+"""
+
+
+def _contexts(tmp_path, dpi):
+    r = _own_tb(tmp_path, "ctx", CTX_PSS, CTX_TB, "ctx_tb", dpi)
+    out = r.stdout
+    assert r.returncode == 0, out + r.stderr
+    assert "OUTSIDE ctx=0" in out, out
+    # each handler's null calls reached the scenario it serves
+    holds = re.findall(r"HOLD (\d) n=(\d+) ctx=(\d) @(\d+)", out)
+    assert holds == [("1", "100", "1", "0"), ("2", "200", "1", "10"),
+                     ("3", "1113", "1", "100"), ("4", "5213", "1", "110")], out
+    tells = re.findall(r"TELL n=(\d+) @(\d+)", out)
+    assert tells == [("1113", "50"), ("5213", "60"), ("5213", "300"), ("0", "410")], out
+    # from outside: refused with two live, unless the context is given
+    assert re.search(r"BOTH-NULL status=0 @20: .*several scenarios are live", out), out
+    assert "BOTH-KEPT status=1 @20" in out, out
+    assert re.findall(r"LIVE (\d) (\d)", out) == [("1", "1"), ("0", "1")], out
+    # an ended scenario is an error, though another one runs
+    assert re.search(r"ENDED status=0 @300: .*has ended", out), out
+    assert "ONE-NULL status=1" in out and "NONE-NULL status=1" in out, out
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_sim_calls_reach_their_scenario_pyvm(tmp_path):
+    _contexts(tmp_path, dpi=False)
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_sim_calls_reach_their_scenario_dpi_native(tmp_path):
+    _contexts(tmp_path, dpi=True)
