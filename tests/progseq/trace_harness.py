@@ -289,6 +289,7 @@ def _run_native(tmp_path, pss, args=(), mem=None):
     with Engine(native.engine_lib(native.needs_solver(model)),
                 model.to_bytes(), opts="verbosity=255") as eng:
         eng.trace(data.extend, ev.EV_ACCESS | ev.EV_MESSAGE)
+        eng.share_tree()    # `run` sees what `initialize` stored
         try:
             run_sync(eng.call("pss_top::initialize", tuple(args), seed=1),
                      memory, None)
