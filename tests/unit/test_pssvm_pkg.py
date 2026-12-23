@@ -135,7 +135,8 @@ module tb;
       steps.push_back(s);
       if (st == ZSP_RT_BC_REQS) add(ZSP_RT_BC_WAIT, .on(ZSP_RT_BC_WAIT_REQS));
     endfunction
-    virtual function int call_start(string entry, string comp_path, longint unsigned args[$]);
+    virtual function int call_start(string entry, string comp_path, longint unsigned args[$],
+                                    longint unsigned ctx = 0);
       if (entry == "bad") return 0;
       pos = -1;
       return 1;
@@ -253,7 +254,8 @@ module tb;
     string f;
     int    next = 1;
     virtual function int call_start(string entry, string comp_path,
-                                    longint unsigned args[$]);
+                                    longint unsigned args[$],
+                                    longint unsigned ctx = 0);
       return next++;
     endfunction
     virtual function zsp_rt_bc_status_e run(int h);
