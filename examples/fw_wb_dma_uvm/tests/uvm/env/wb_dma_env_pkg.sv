@@ -131,6 +131,7 @@ package wb_dma_env_pkg;
     // binds itself to one). It forward-declares wb_dma_base_seq, since the
     // dependency is mutual.
     `include "wb_dma_pss_mem_adapter.svh"
+    `include "wb_dma_scenario_irqs.svh"
     `include "wb_dma_env.svh"
     `include "wb_dma_base_seq.svh"
 

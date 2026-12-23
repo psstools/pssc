@@ -1,3 +1,4 @@
+import executor_pkg::*;
 import wb_dma_cfg_pkg::*;
 
 // pssc-debug (pssvm-plan 8d): the interrupt path, as the testbench calls it.
@@ -6,8 +7,14 @@ import wb_dma_cfg_pkg::*;
 // typed API (``pssc sv-api``) holds exported actions and exported GLOBAL
 // functions only (owner ruling, 2026-11-26). So the bench calls this one:
 // a package function that reaches the device through ``pss_top``, the root
-// component instance whatever its type is called. It runs while a traversal
-// waits on its channels' ``wake``, and wakes it.
+// component instance whatever its type is called.
+//
+// Each root action runs on its own copy of the model, so an interrupt has to
+// name the scenario whose channels it wakes (LRM Example 300). Each scenario
+// gives the bench its context as it starts (``irq_register``), before it can
+// program a channel; the bench passes that context back: ``irq(ctxt)``. The
+// device has one interrupt line, so the bench calls ``irq`` once for every
+// scenario still running, and each waiter reads its own channel's CSR.
 //
 // Not part of the device model under ``src/pss``: the op-model targets refuse
 // ``pss_top``, so only the pyvm image (``op-model-vm-img``) compiles it.
@@ -15,11 +22,25 @@ package wb_dma_irq_pkg {
 
     compile if (wb_dma_cfg_pkg::HAS_EVENT_WAIT) {
 
+        // The bench keeps ``ctxt`` and calls ``irq`` with it.
+        import target function void irq_register(chandle ctxt);
+
         function void irq() {
             pss_top.notify_irq();
         }
 
         export target function irq;
+
+    }
+}
+
+extend component wb_dma_c {
+
+    compile if (wb_dma_cfg_pkg::HAS_EVENT_WAIT) {
+
+        exec run_start {
+            wb_dma_irq_pkg::irq_register(executor().get_context());
+        }
 
     }
 }

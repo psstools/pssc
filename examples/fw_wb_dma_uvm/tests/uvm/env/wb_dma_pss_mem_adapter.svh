@@ -51,7 +51,8 @@ class wb_dma_pss_mem_adapter implements wb_dma_c_imp_if;
     // and the image's typed API on it (`pssc sv-api`: `wb_dma_c_rt_pkg`), which
     // a sequence that runs exported actions creates (wb_dma_par_xfer_seq;
     // one root per VM). While `rt` is set the env's interrupt pump calls its
-    // exported `irq()`, the interrupt path of an image (pss-env/wb_dma_irq.pss).
+    // exported `irq()` in each running scenario (wb_dma_scenario_irqs.svh),
+    // the interrupt path of an image (pss-env/wb_dma_irq.pss).
     static pssvm_if                         vm;
     static wb_dma_c_rt_pkg::wb_dma_c_exp_if rt;
 

@@ -107,7 +107,13 @@ accesses to the adapter and RAM ones through the back door, and serves
 
 The interrupt path is the image's exported global function `irq()`
 (`src/pss-env/wb_dma_irq.pss`: `pss_top.notify_irq()`), which the env's pump
-calls while a sequence has the typed API up. The other 14 cases call component
+calls while a sequence has the typed API up. Every scenario runs on its own
+copy of the model, so a call names the scenario: the PSS passes its context to
+the import `irq_register(ctxt)` in `exec run_start`, and on each interrupt the
+bench calls `dma.irq(ctxt)` for every scenario still running
+(`tests/uvm/env/wb_dma_scenario_irqs.svh`). pssc's
+`tests/unit/test_wb_dma_irq.py` runs that path against a small device stub,
+without this bench's other packages. The other 14 cases call component
 functions (`dma().ch(i).transfer_single(...)`), which an image's typed API does
 not export (owner ruling, 2026-11-26), so they stay on the generated model's
 facade.

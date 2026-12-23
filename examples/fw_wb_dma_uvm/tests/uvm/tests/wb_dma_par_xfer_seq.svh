@@ -9,8 +9,8 @@
 // pssvm-plan 8d: through the image's typed API (`pssc sv-api`,
 // `wb_dma_c_rt_pkg`): `wb_dma_c_rt::create(vm, imp, base)` makes wb_dma_c the
 // root of the VM the adapter loaded, and each exported action is a task. The
-// env's interrupt pump calls the image's exported `irq()` while the
-// traversal waits.
+// env's interrupt pump calls the image's exported `irq()`, with the context
+// the scenario registered (`irq_register`), while the traversal waits.
 
 // The import object: CSR accesses go to the bench's adapter (the running
 // sequence's reg_write/reg_read), RAM accesses through the back door. It
@@ -31,6 +31,11 @@ class wb_dma_par_xfer_imp extends wb_dma_c_rt_pkg::wb_dma_c_imp_base #(uvm_objec
     // mem_poke, in zero time. `ram_order` keeps the words in write order.
     bit [31:0]       ram_w[longint unsigned];
     longint unsigned ram_order[$];
+
+    // A scenario starts: the env's interrupt pump calls `irq()` in it.
+    virtual task irq_register(input chandle ctxt);
+        wb_dma_scenario_irqs::add(ctxt);
+    endtask
 
     virtual task write32(addr_handle_t addr, bit [31:0] data);
         if (addr >= 'h10000) begin
@@ -156,7 +161,7 @@ class wb_dma_par_xfer_seq extends wb_dma_base_seq;
         dma = wb_dma_c_rt_pkg::wb_dma_c_rt::create(vm, imp, .base(0));
         if (dma == null)
             `uvm_fatal("PARXFER", {"wb_dma_c_rt::create: ", vm.error()})
-        wb_dma_pss_mem_adapter::rt = dma;       // the env's pump: dma.irq()
+        wb_dma_pss_mem_adapter::rt = dma;       // the env's pump: dma.irq(ctxt)
         // A failure is reported by the VM's listener (uvm_error, id PSSVM).
         case (entry)
             "wb_dma_c::par_xfer_a":         dma.par_xfer_a();

@@ -804,7 +804,9 @@ dma_rt_pkg.sv  tb/*.sv
 cells create `wb_dma_c_rt::create(vm, imp, .base(0))` and call the exported
 actions as tasks, with an import object over `wb_dma_c_imp_base
 #(uvm_object)`. Interrupts call the image's exported global function
-`irq()`, which reaches the device through `pss_top`. Two additions came out
+`irq(ctxt)`, which reaches the device through `pss_top`, once for each
+running scenario: each registered its context in `exec run_start`
+(`src/pss-env/wb_dma_irq.pss`). Two additions came out
 of it. `T_imp_base` takes `name` and passes it to `BaseT`, as the example
 above needs. `pssvm::stim_id()` names the action run behind the request
 the import object is serving. The bench's other cases call component
