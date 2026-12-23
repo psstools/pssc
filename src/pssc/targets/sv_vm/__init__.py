@@ -101,6 +101,14 @@ class SvVmTarget(ProgSeqTarget):
                  "implementation, and <root>_root_sel::create, which "
                  "+pssvm.impl=vm|gen (default gen) steers at run time")
 
+    def run(self, ctx, opts: argparse.Namespace):
+        # `--with-gen` also renders the bodies as op-model-sv does, so a call
+        # only the engine can run is refused there.
+        self.legality_target = ("op-model-sv"
+                                if getattr(opts, "sv_vm_with_gen", False)
+                                else "")
+        return super().run(ctx, opts)
+
     def backend_for(self, opts: argparse.Namespace):
         backend = super().backend_for(opts)
         backend.with_gen = bool(getattr(opts, "sv_vm_with_gen", False))

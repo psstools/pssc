@@ -19,6 +19,10 @@ TQS = (r"a triple-quoted string with mustache expressions or control-flow "
 # Op-model targets never solve (20.7.12); the IR carries the statement.
 RANDOMIZE = r"\d+:\d+: pss_top::\w+: `randomize` is not lowered to "
 
+GET_CONTEXT = (r"'get_context' is a PSS core-library function "
+               r"\(PSS 21\.7\.1\.1\.1\) that 'op-model-\w+' cannot lower: "
+               r".*it runs no scenarios")
+
 
 def each(pattern, n):
     """A pattern matching ``n`` separate occurrences of ``pattern``: one
@@ -677,8 +681,7 @@ component pss_top {
                r"no runtime form"]),
         covers=("LIB-REG.11",)),
 
-    # get_context() (Ex 300). The refusal today says it is not declared by
-    # PSS, which is wrong (M2); the pattern names only the function.
+    # get_context() (Ex 300): an operation model runs no scenarios.
     "get_context()": Case("""
 import executor_pkg::*;
 component tap_c : executor_c<> {
@@ -690,7 +693,17 @@ component tap_c : executor_c<> {
 component pss_top {""" + ONE + """
   tap_c tap;
   target function void run() { tap.ping(); }
-}""", Refused([r"tap_c::ping: cannot lower call: .*'get_context'"]),
+}""", Refused([r"tap_c::ping: cannot lower call: " + GET_CONTEXT]),
+        covers=("LIB-EXEC.4",)),
+
+    "executor().get_context()": Case("""
+import executor_pkg::*;
+component pss_top {""" + ONE + """
+  target function void run() {
+    chandle c = executor().get_context();
+    if (c == null) { message(LOW, "null"); }
+  }
+}""", Refused([r"pss_top::run: cannot lower call: " + GET_CONTEXT]),
         covers=("LIB-EXEC.4",)),
 
     # --- functions, exports and exec blocks not lowered yet ---

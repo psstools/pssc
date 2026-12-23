@@ -2043,16 +2043,26 @@ def _overlap(tmp_path, dpi):
 # Contexts (host-abi.md "Contexts"): a call made while serving a scenario's
 # import reaches that scenario. A counts from 100, B from 200, side by side;
 # their handler calls `bump` with no context, before and after time passes.
+# Each also hands the bench its own context, which a later call gives back.
 CTX_PSS = """\
-import target function void host_hold(int id, int n);
+import executor_pkg::*;
+import target function void host_hold(int id, int n, chandle c);
 import target function void host_tell(int n);
 component pss_top {
     int n;
     function void bump(int k) { n = n + k; }
     function void tell() { host_tell(n); }
     function void on_irq(int line) { n = n + line; }
-    action A { exec body { comp.n = 100; host_hold(1, comp.n); host_hold(3, comp.n); } }
-    action B { exec body { comp.n = 200; host_hold(2, comp.n); host_hold(4, comp.n); } }
+    action A { exec body {
+        comp.n = 100;
+        host_hold(1, comp.n, executor().get_context());
+        host_hold(3, comp.n, executor().get_context());
+    } }
+    action B { exec body {
+        comp.n = 200;
+        host_hold(2, comp.n, executor().get_context());
+        host_hold(4, comp.n, executor().get_context());
+    } }
 }
 """
 
@@ -2063,6 +2073,7 @@ module ctx_tb;
   import pssvm_pkg::*;
   pssvm_vm         v;
   longint unsigned kept[int];      // hold id -> the context it came with
+  longint unsigned given[int];     // hold id -> the context PSS passed
   task fn(string tag, string name, longint unsigned args[$], longint unsigned ctx = 0);
     longint unsigned ret;
     v.call_fn("", name, args, ret, ctx);
@@ -2080,6 +2091,8 @@ module ctx_tb;
       $display("HOLD %0d n=%0d ctx=%0d @%0t", id, req.args[1],
                v.run_ctxt().get_context() == req.ctx && req.ctx != 0, $time);
       kept[id] = req.ctx;
+      given[id] = req.args[2];
+      $display("GIVEN %0d same=%0d", id, given[id] == req.ctx);
       if (id > 2) begin
         #(id == 3 ? 100 : 300);
         return;
@@ -2107,6 +2120,7 @@ module ctx_tb;
         #20;
         fn("BOTH-NULL", "bump", '{1000});
         fn("BOTH-KEPT", "bump", '{1000}, kept[1]);
+        fn("BOTH-GIVEN", "bump", '{10000}, given[1]);
         v.call_irq("on_irq", 5000, r, kept[2]);
         $display("LIVE %0d %0d", v.runtime().is_live(kept[1]), v.runtime().is_live(kept[2]));
         #280;                      // A ended at 200, B ends at 410
@@ -2130,12 +2144,17 @@ def _contexts(tmp_path, dpi):
     # each handler's null calls reached the scenario it serves
     holds = re.findall(r"HOLD (\d) n=(\d+) ctx=(\d) @(\d+)", out)
     assert holds == [("1", "100", "1", "0"), ("2", "200", "1", "10"),
-                     ("3", "1113", "1", "100"), ("4", "5213", "1", "110")], out
+                     ("3", "11113", "1", "100"), ("4", "5213", "1", "110")], out
     tells = re.findall(r"TELL n=(\d+) @(\d+)", out)
-    assert tells == [("1113", "50"), ("5213", "60"), ("5213", "300"), ("0", "410")], out
+    assert tells == [("11113", "50"), ("5213", "60"), ("5213", "300"), ("0", "410")], out
     # from outside: refused with two live, unless the context is given
     assert re.search(r"BOTH-NULL status=0 @20: .*several scenarios are live", out), out
     assert "BOTH-KEPT status=1 @20" in out, out
+    # the context PSS passed is the one its call carries, and reaches A (the
+    # 10000 in the values above) though B started last
+    assert re.findall(r"GIVEN (\d) same=(\d)", out) == [
+        ("1", "1"), ("2", "1"), ("3", "1"), ("4", "1")], out
+    assert "BOTH-GIVEN status=1 @20" in out, out
     assert re.findall(r"LIVE (\d) (\d)", out) == [("1", "1"), ("0", "1")], out
     # an ended scenario is an error, though another one runs
     assert re.search(r"ENDED status=0 @300: .*has ended", out), out

@@ -311,6 +311,68 @@ def test_with_gen_holds_both(outs, with_gen):
     assert not (vm / "wb_dma_c_root_sel.svh").exists()
 
 
+#: `executor()` in a model that has executors is refused by the facade
+#: (`executors.check`), so each form has its own model.
+CONTEXT_PSS = {"bare": """\
+import std_pkg::*;
+import executor_pkg::*;
+component tap_c : executor_c<> {
+  target function void ping() {
+    chandle c = get_context();
+    if (c == null) { message(LOW, "null"); }
+  }
+}
+component pss_top {
+  tap_c tap;
+  target function void run() { tap.ping(); }
+}
+""", "executor()": """\
+import std_pkg::*;
+import executor_pkg::*;
+component pss_top {
+  target function void run() {
+    chandle c = executor().get_context();
+    if (c == null) { message(LOW, "null"); }
+  }
+}
+"""}
+
+
+def _compile_text(tmp_path, pss, *args):
+    (tmp_path / "m.pss").write_text(pss)
+    return cli.main(["compile", str(tmp_path / "m.pss"), "--root", "pss_top",
+                     "-o", str(tmp_path / "out"), *args])
+
+
+@pytest.mark.parametrize("form, calls", [("bare", 1), ("executor()", 1)])
+def test_get_context_is_the_engines(tmp_path, capsys, form, calls):
+    """The engine knows a scenario's context, so the facade takes the call;
+    `--with-gen` also generates op-model-sv's code, which cannot."""
+    from pssc import driver
+    from pssc.testing import bc_session
+    assert _compile_text(tmp_path, CONTEXT_PSS[form], "-t", "op-model-sv-vm") == 0
+    if form == "executor()":
+        # the image the facade needs lowers too; be-bc refuses the bare call
+        # in an executor's own function, with its own message
+        bc_session.lower(driver.translate([str(tmp_path / "m.pss")]),
+                         "pss_top", functions=["*"])
+    capsys.readouterr()
+    assert _compile_text(tmp_path, CONTEXT_PSS[form], "-t", "op-model-sv-vm",
+                         "--with-gen") != 0
+    err = capsys.readouterr().err
+    assert err.count("that 'op-model-sv' cannot lower: ") == calls, err
+
+
+@pytest.mark.parametrize("target", ["sv", "sv-vm", "c", "cpp", "py"])
+def test_a_models_own_get_context_is_an_ordinary_function(tmp_path, target):
+    assert _compile_text(tmp_path, """\
+component pss_top {
+  target function int get_context() { return 3; }
+  target function int run() { return get_context(); }
+}
+""", "-t", f"op-model-{target}") == 0
+
+
 @pytest.mark.skipif(VERILATOR is None or hdl_if is None,
                     reason="verilator or pyhdl-if not found")
 def test_pss_impl_vm_and_gen_same_bus_trace(with_gen, api_image, tmp_path):

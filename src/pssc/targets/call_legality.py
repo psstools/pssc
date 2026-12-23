@@ -247,6 +247,12 @@ _TIER0_LIST = [
        "this target does not lower it yet; the C target does (see "
        "docs/design/write-struct-plan.md)"),
 
+    # op-model-sv-vm runs on an engine that has scenarios, and supports it.
+    _e("get_context", Disposition.UTILITY, TARGET_ONLY, "21.7.1.1.1",
+       "a generated operation model is called function by function: it runs no "
+       "scenarios, so there is no context to return. Run the model on the "
+       "pssvm engine instead"),
+
     _e("get_offset_of_path", Disposition.FOLD, BOTH, "21.14.6",
        "it takes list<node_s>; use get_offset_of_instance[_array]"),
 
@@ -430,8 +436,12 @@ def registered_targets() -> Tuple[str, ...]:
 
 register_extension("op-model-sv", _SV_EXT)
 # op-model-sv's API over an engine running the image: the image is compiled
-# from the same model, so what op-model-sv lowers is what it accepts.
-register_extension("op-model-sv-vm", [], inherit="op-model-sv")
+# from the same model, so what op-model-sv lowers is what it accepts, and a
+# scenario's context besides, which only the engine has. `--with-gen` renders
+# the bodies too, and is held to op-model-sv's set (`SvVmTarget.run`).
+register_extension("op-model-sv-vm", [
+    _e("get_context", Disposition.UTILITY, TARGET_ONLY, "21.7.1.1.1"),
+], inherit="op-model-sv")
 
 register_extension("op-model-c", [
         _e("print", Disposition.UTILITY, BOTH, "21.1.2"),
