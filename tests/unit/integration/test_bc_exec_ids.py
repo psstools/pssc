@@ -497,6 +497,65 @@ def test_get_context_is_refused_before_the_scenario_runs(where):
     with pytest.raises(Exception, match=r"get_context(\(\)|') is a target function"):
         _context_model(**where)
 
+
+# An exported function's code serves every instance of its component type, so
+# an executor it names is known only when it is the one of its type.
+_CONTEXT_FN = """\
+import executor_pkg::*;
+import target function void host_ctx(int id, chandle c);
+component tap_c : executor_c<> {
+    target function void ping(int id) { host_ctx(id, get_context()); }
+}
+component mon_c : executor_c<> {
+    target function void ping(int id) { host_ctx(id, get_context()); }
+}
+component pss_top {
+    tap_c tap%(n)s;
+    mon_c mon;
+    target function void run() {
+        host_ctx(1, tap%(i)s.get_context());
+        host_ctx(2, mon.get_context());
+        tap%(i)s.ping(3);
+        mon.ping(4);
+    }
+}
+"""
+
+
+def _context_fn_model(tmp_path, **kw):
+    from pssc import driver
+    from pssc.testing import bc_session
+    (tmp_path / "m.pss").write_text(_CONTEXT_FN % kw)
+    model = bc_session.lower(driver.translate([str(tmp_path / "m.pss")]),
+                             "pss_top", functions=["*"])
+    return ZbcModel.from_container(model.to_container())
+
+
+@pytest.mark.parametrize("host", [_pyvm_host, _c_host], ids=["pyvm", "native"])
+def test_an_exported_function_asks_a_named_executor(host, tmp_path):
+    from zuspec.be.bc.interp.host import DONE, REQS
+    got = []
+    with host(_context_fn_model(tmp_path, n="", i="")) as (new, call, said):
+        c = call(new("pss_top", 0), "run")
+        while (r := c.run()).status == REQS:
+            while (q := c.take()) is not None:
+                got.append(tuple(q.args))
+                c.complete(q.req_id)
+        assert r.status == DONE, (r, said)
+        tap, mon = c.context(0), c.context(1)
+        c.end()
+    assert tap and mon and tap != mon
+    assert got == [(1, tap), (2, mon), (3, tap), (4, mon)]
+
+
+def test_an_exported_function_with_two_such_executors_is_refused(tmp_path):
+    """Not a wrong executor's context: bc has no way yet to ask which
+    instance runs."""
+    with pytest.raises(Exception, match=r"tap_c', which has 2 instances: "
+                                        r"bc cannot tell yet"):
+        _context_fn_model(tmp_path, n="[2]", i="[0]")
+
+
 _NULL = """\
 import std_pkg::*;
 import executor_pkg::*;

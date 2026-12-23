@@ -351,11 +351,9 @@ def test_get_context_is_the_engines(tmp_path, capsys, form, calls):
     from pssc import driver
     from pssc.testing import bc_session
     assert _compile_text(tmp_path, CONTEXT_PSS[form], "-t", "op-model-sv-vm") == 0
-    if form == "executor()":
-        # the image the facade needs lowers too; be-bc refuses the bare call
-        # in an executor's own function, with its own message
-        bc_session.lower(driver.translate([str(tmp_path / "m.pss")]),
-                         "pss_top", functions=["*"])
+    # the image the facade needs lowers too
+    bc_session.lower(driver.translate([str(tmp_path / "m.pss")]),
+                     "pss_top", functions=["*"])
     capsys.readouterr()
     assert _compile_text(tmp_path, CONTEXT_PSS[form], "-t", "op-model-sv-vm",
                          "--with-gen") != 0
