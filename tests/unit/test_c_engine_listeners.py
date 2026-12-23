@@ -179,23 +179,24 @@ def test_a_construction_that_needs_the_host_is_a_fatal_as_pyvm(fatal_model):
 
 # -- the deadlock (A8a4) ------------------------------------------------------ #
 
-def _parked(e, root, run):
-    """A traversal parked on its request (it holds the turn), and a second
-    one queued behind it."""
+def _parked(e, root, run, *args):
+    """Two traversals, each parked on its own request, and a third the host
+    never ran (made after a ``step``, which would run it)."""
     a = e.call_obj(e.new_obj("pss_top::xfer", root), "")
     run(a)
     b = e.call_obj(e.new_obj("pss_top::xfer", root), "")
     run(b)
-    return a, b
+    assert e.step(*args) == 0
+    return a, b, e.call_obj(e.new_obj("pss_top::xfer", root), "")
 
 
 def test_a_deadlock_the_host_loop_finds_is_a_fatal_as_pyvm(model):
     """A host loop that has nothing left for its calls says so (pyvm
-    run_calls; C zbrt_deadlock): a fatal naming what each waits on, heard
-    by the listeners; every live call, the parked one too, ends in ERROR
+    run_calls' loop; C zbrt_deadlock): a fatal naming what each waits on, heard
+    by the listeners; every live call, one never run too, ends in ERROR
     with it; a new call is refused until a new tree. step never decides it
     (host-abi.md "A deadlock is across calls")."""
-    from zuspec.be.bc.interp.host import run_calls
+    from zuspec.be.bc.interp.host import _Loop
     from zuspec.rt.eng.host import NativeError, ERROR
     py, c = _engines(model)
     pr, cr = _Rec(), _Rec()
@@ -204,29 +205,28 @@ def test_a_deadlock_the_host_loop_finds_is_a_fatal_as_pyvm(model):
     c.add_listener(cr)
 
     proot = py.new_obj("pss_top", 0)
-    pa, pb = _parked(py, proot, py.run)
-    assert py.step(0) == 0
-    run_calls([py.calls[pb]])
-    pmsg = [py.calls[k].request.error["message"] for k in (pa, pb)]
+    pcalls = _parked(py, proot, py.run, 0)
+    # run_calls would run the third call first: its loop's end alone
+    _Loop([py.calls[k] for k in pcalls], None, None, None, None).dead()
+    pmsg = [py.calls[k].request.error["message"] for k in pcalls]
     k = py.call_obj(py.new_obj("pss_top::xfer", proot), "")
     py.run(k)
     prefused = json.loads(py.error(k))["message"]
 
     croot = c.new_obj("pss_top")
-    ca, cb = _parked(c, croot, lambda k: k.run())
-    assert c.step() == 0
-    c.deadlock([cb])
-    cmsg = [(k.request.error or {}).get("message") for k in (ca, cb)]
-    assert all(k.over and k.request.status == ERROR for k in (ca, cb))
+    ccalls = _parked(c, croot, lambda k: k.run())
+    c.deadlock(list(ccalls))
+    cmsg = [(k.request.error or {}).get("message") for k in ccalls]
+    assert all(k.over and k.request.status == ERROR for k in ccalls)
     k = c.call_obj(c.new_obj("pss_top::xfer", croot), "")
     crefused = k.run().error["message"]
 
     assert cmsg == pmsg
     msg = pmsg[0]
-    assert msg == pmsg[1] == c.fatal() == str(t.fatal_exc)
+    assert set(pmsg) == {msg} and msg == c.fatal() == str(t.fatal_exc)
     assert msg.startswith("deadlock: every running thread waits on a channel")
     assert msg.endswith("no other call can run or put to it: "
-                        "xfer (queued behind traversal xfer)"), msg
+                        "xfer, xfer, xfer (not started)"), msg
     assert crefused == prefused == f"refused: the engine stopped on a fatal error: {msg}"
     assert [_fev(e) for e in cr.fatals] == [_fev(e) for e in pr.fatals]
     assert len(cr.fatals) == 1 and cr.fatals[0].call_id == 0
@@ -241,6 +241,6 @@ def test_a_deadlock_the_host_loop_finds_is_a_fatal_as_pyvm(model):
     # listens, so pyvm is not compared here)
     c2 = _engines(model)[1]
     root2 = c2.new_obj("pss_top")
-    _, b2 = _parked(c2, root2, lambda k: k.run())
-    with pytest.raises(NativeError, match="queued behind traversal xfer"):
+    _parked(c2, root2, lambda k: k.run())
+    with pytest.raises(NativeError, match=r"xfer \(not started\)"):
         c2.deadlock()

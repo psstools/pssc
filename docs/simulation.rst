@@ -589,13 +589,14 @@ call an action with typed arguments instead: ``pssc sv-api x.zbc -o
 x_rt_pkg.sv`` writes a package with a task per exported action, e.g.
 ``top.X(8'd5)`` for ``export X(bit[8] mode);`` in ``pss_top``
 (``top = pss_top_rt::create(pssvm::load("x.zbc"), imp)``; pyvm only).
-A simulation is one PSS run: the actions it calls share one component tree,
-the tree's ``exec run_start`` blocks run before the first action, and its
-``exec run_end`` blocks run when the bench calls the reserved entry
-``$run_end`` (``ctxt.call("$run_end", ...)``) at the end of the run. The
-generic bench does this after its entry; a bench of its own that runs actions
-should too. ``$run_end`` does nothing when the image has no such blocks or no
-action has run (and on the C engine, which refuses images that have them).
+Each action the bench calls is a scenario of its own. It runs on a private
+copy of the component tree, as the tree's creation left it, so what one action
+writes to a component field is not seen by the next, nor by one running beside
+it. Actions the bench starts together (in a ``fork``) overlap in simulated
+time. The ``exec run_start`` blocks run once per action, before it, and the
+``exec run_end`` blocks once per action, after it; the bench calls nothing for
+them. Setup that must happen once per simulation belongs in the component's
+``exec init_down``/``init_up`` blocks or in the bench.
 The bench's memory is sparse and, by default, open: any address reads and
 writes (unwritten bytes read 0; ``+pssvm.tb.mem=<file>`` preloads it,
 ``+pssvm.tb.reg=<name>@<addr>[=<reset>],...`` adds 32-bit registers). An image
