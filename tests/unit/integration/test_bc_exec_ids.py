@@ -7,14 +7,16 @@ actions: the requests they issue carry ``x``'s row in the image's EXEC table
 import sys
 from pathlib import Path
 
+from zuspec.be import bc
 from zuspec.be.bc.interp.host import HostCall
 from zuspec.be.bc.interp.vm import VM
 from zuspec.be.bc.model import ZbcModel
 
 from .test_activity_bc_runs import _lower, trace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]
-                       / "packages/zuspec-be-bc/tests/unit/interp"))
+# be-bc's own test helper, from the checkout zuspec.be.bc is imported from
+sys.path.insert(0, str(Path(bc.__file__).resolve().parents[4]
+                       / "tests/unit/interp"))
 from abi_script import ScriptedHost  # noqa: E402
 
 _SRC = """\

@@ -112,8 +112,8 @@ def _pend(p):
 
 
 def _clock_script(pend, set_time, new, run, take, complete):
-    """What pending says along two traversals: T waits on two timers, U
-    (queued behind T) issues one request."""
+    """What pending says along two actions side by side: T waits on two
+    timers, U issues one request meanwhile."""
     seen = [("p0", pend())]
     t, u = new("pss_top::T"), new("pss_top::U")
     seen.append(("new", pend()))
@@ -154,8 +154,10 @@ def test_the_clock_and_pending_are_as_pyvm(timed):
         lambda k: (lambda r: -1 if r.status not in (0, 1, 3) else r.status)(k.run()),
         lambda k: k.take().req_id, lambda k, rid: k.complete(rid, 0))
     assert got == want, "\n".join(f"{g}\n{w}\n" for g, w in zip(got, want))
-    assert ("run T", 3, (0, 0, 10, 4)) in want            # WAIT TIME, due at 10
-    assert (10, (1, 0, 10, 5)) in want                    # the clock reached it
+    assert ("run T", 3, (1, 0, 10, 5)) in want            # WAIT TIME, due at 10; U can run
+    assert ("run U", 1, (1, 1, 10, 7)) in want            # beside T
+    assert ("run T", 3, (0, 1, 15, 6)) in want            # the clock reached 10
+    assert ("run T", 0, (0, 1, None, 2)) in want          # and 15; U's request is out
     assert ("back", "HostStateError", "set_time(3) is before 10") in want
     assert ("take", (0, 1, None, 2)) in want              # issued, not completed
     assert want[-1] == ("run U", 0, (0, 0, None, 0))
@@ -163,27 +165,25 @@ def test_the_clock_and_pending_are_as_pyvm(timed):
 
 # A8a3: step runs every call that can run; a linked handler answers at once,
 # or DEFERs and the host completes later. T: two timers; U, U2: one request.
-def _step_script(step, pend, set_time, new, take, complete, ended, defer):
+def _step_script(step, pend, set_time, link, new, take, complete, ended, defer):
     later = []
 
     def handler(q):
         later.append(q)
         return defer if len(later) == 1 else 0
+    link("*", handler)
+    set_time(0)
     t, u, u2 = new("pss_top::T"), new("pss_top::U"), new("pss_top::U")
-    seen = [("step", step(), pend())]                     # T waits; U, U2 queued
+    # side by side: T waits on its timer, U is deferred, U2 served at once
+    seen = [("step", step(), pend(), ended(t), ended(u), ended(u2), len(later),
+             take(u))]
     seen.append(("idle", step(), pend()))
-    for now in (10, 15):
-        set_time(now)
-        seen.append((now, step(1), pend(), ended(t)))
-    return seen, later, (t, u, u2), handler
-
-
-def _step_rest(seen, later, calls, step, pend, take, complete, ended):
-    t, u, u2 = calls
-    seen.append(("U", step(), pend(), ended(u), take(u)))   # served: DEFER
-    seen.append(("idle", step(), pend()))
+    set_time(10)
+    seen.append((10, step(1), pend(), ended(t)))
     complete(u, later[0].req_id)
-    seen.append(("U2", step(), pend(), ended(u), ended(u2), len(later)))
+    seen.append(("U", step(1), pend(), ended(u)))
+    set_time(15)
+    seen.append((15, step(1), pend(), ended(t)))
     return seen
 
 
@@ -195,25 +195,19 @@ def test_step_runs_every_call_and_linked_handlers_answer_as_pyvm(timed):
     proot = py.new_obj("pss_top", 0)
     pnew = lambda a: py.calls[py.call_obj(py.new_obj(a, proot), "")]
     pend = lambda: _pend(t.pending())
-    seen, later, calls, handler = _step_script(
-        t.step, pend, t.set_time, pnew, None, None,
+    want = _step_script(
+        t.step, pend, t.set_time, t.link, pnew,
+        lambda k: k.take(), lambda k, rid: k.complete(rid, 0),
         lambda k: k.status if k.over else None, PY_DEFER)
-    t.link("*", handler)
-    want = _step_rest(seen, later, calls, t.step, pend,
-                      lambda k: k.take(), lambda k, rid: k.complete(rid, 0),
-                      lambda k: k.status if k.over else None)
     croot = c.new_obj("pss_top")
     cnew = lambda a: c.call_obj(c.new_obj(a, croot), "")
     cpend = lambda: _pend(c.pending())
-    seen, later, calls, handler = _step_script(
-        c.step, cpend, c.set_time, cnew, None, None, lambda k: k.end_status(), C_DEFER)
-    c.link("*", handler)
-    got = _step_rest(seen, later, calls, c.step, cpend,
-                     lambda k: k.take(), lambda k, rid: k.complete(rid, 0),
-                     lambda k: k.end_status())
+    got = _step_script(
+        c.step, cpend, c.set_time, c.link, cnew,
+        lambda k: k.take(), lambda k, rid: k.complete(rid, 0),
+        lambda k: k.end_status(), C_DEFER)
     assert got == want, "\n".join(f"{g}\n{w}\n" for g, w in zip(got, want))
-    assert want[0] == ("step", 1, (0, 0, 10, 4))
-    assert want[1] == ("idle", 0, (0, 0, 10, 4))
-    assert want[3] == (15, 1, (1, 0, None, 1), 0)           # T ends; U's turn
-    assert want[4] == ("U", 1, (0, 1, None, 2), None, None)  # deferred, not taken
-    assert want[6] == ("U2", 3, (0, 0, None, 0), 0, 0, 2)    # U ends; U2 served at once
+    # T is over only once the clock reached 15, whatever U and U2 do
+    assert want[0][2:] == ((0, 0, 10, 4), None, None, 0, 2, None)
+    assert want[2] == (10, 1, (0, 0, 15, 4), None)
+    assert want[3][-1] == 0 and want[4][-1] == 0

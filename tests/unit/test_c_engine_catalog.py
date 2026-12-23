@@ -12,10 +12,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 WB_TESTS = ROOT / "examples" / "op_model" / "tests"
-sys.path.insert(0, str(ROOT / "packages" / "zuspec-be-bc" / "src" / "zuspec"
-                    / "be" / "bc" / "share" / "py"))
-import pssvm_dpi_shim as shim  # noqa: E402
-
+# be-bc's own shim, not pssc's (which serves pssunit's imports itself): the
+# C engine's import hash covers those
+shim = pytest.importorskip("zuspec.be.bc.share.py.pssvm_dpi_shim")
 pytest.importorskip("zuspec.rt.eng.host")
 
 # two root candidates, a tree of three instances, and two exported actions

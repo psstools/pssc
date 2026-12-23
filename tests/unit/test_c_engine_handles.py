@@ -275,6 +275,7 @@ def test_sub_action_pins_match_pyvm(pins):
 
 
 HOOKS = """\
+import function void note(bit[16] v);
 component sub_c {
     action go { }
 }
@@ -282,10 +283,13 @@ component pss_top {
     sub_c s1;
     bit[8] rs;
     bit[8] re;
-    exec run_start { rs = rs + 1; }
-    exec run_end { re = re + 1; }
+    exec run_start { rs = rs + 1; note(rs * 16 + re); }
+    exec run_end { re = re + 1; note(rs * 16 + re); }
     function bit[16] seen() { return rs * 16 + re; }
-    action xfer { rand bit[4] v; }
+    action xfer {
+        rand bit[4] v;
+        exec body { comp.rs = comp.rs + 1; note(comp.rs * 16 + comp.re); }
+    }
 }
 """
 
@@ -298,10 +302,23 @@ def hooks(tmp_path_factory):
                       "--export-action", "pss_top::xfer"], d / "m.zbc")
 
 
+def _note(x, c):
+    """Answer the call's next ``note``: its argument."""
+    if isinstance(x, _C):
+        q = c.take()
+        v = q.args[0]
+        c.complete(q.req_id, 0)
+    else:
+        rid = x.e.take(c)
+        v = x.e.req_arg(c, rid, 0)
+        x.e.complete(c, rid, 0)
+    return v
+
+
 def _hooks_script(x):
-    """Run hooks on a tree (c-engine-catchup-plan A9c2): the first traversal
-    runs exec run_start, later ones do not; ``$run_end`` on the root runs
-    exec run_end and lets the next traversal start a run again."""
+    """Run hooks: each action runs ``exec run_start`` before its body and
+    ``exec run_end`` after it, on its own copy of the tree, also when two
+    overlap; the initial tree stays as creation left it."""
     out = []
     o = out.append
 
@@ -312,42 +329,35 @@ def _hooks_script(x):
         x.end(c)
         return v
 
-    def go(h):
-        c = x.start(h)
-        o(x.run(c))
-        x.end(c)
-
     r = x.new("pss_top")
-    o(seen(r))                               # nothing ran yet
-    a = x.new("pss_top::xfer", r)
-    go(a)
-    o(seen(r))                               # run_start once
-    go(a)
-    o(seen(r))                               # not again
-    o(x.start(x.sub(r, "s1"), "$run_end"))   # only on the root
-    c = x.start(r, "$run_end")
-    o(x.run(c))
-    x.end(c)
-    o(seen(r))                               # run_end once
-    go(a)
-    o(seen(r))                               # a new run starts
+    a, b = x.new("pss_top::xfer", r), x.new("pss_top::xfer", r)
+    for h in (a, a):                         # one after another
+        c = x.start(h)
+        while x.run(c) == 1:
+            o(_note(x, c))
+        x.end(c)
+        o(("seen", seen(r)))
+    live = {"a": x.start(a), "b": x.start(b)}
+    while live:                              # side by side, one note each
+        for n, c in list(live.items()):
+            if x.run(c) == 1:
+                o((n, _note(x, c)))
+            else:
+                x.end(live.pop(n))
+    o(("seen", seen(r)))
+    o(x.start(r, "$run_end"))                # not an entry
+    o(x.start(x.sub(r, "s1"), "$run_end"))
     return out
 
 
 def test_run_hooks_match_pyvm(hooks):
     py, c = _engines(hooks)
     want = _hooks_script(_Py(py))
-    assert [w for w in want if isinstance(w, int) and w > 2] == [0x10, 0x10, 0x11, 0x21]
+    one = [0x10, 0x20, 0x21]                 # run_start, body, run_end
+    assert want[:-2] == (one + [("seen", 0)]) * 2 + [
+        (n, v) for v in one for n in "ab"] + [("seen", 0)]
+    assert all(isinstance(w, str) and "$run_end" in w for w in want[-2:]), want
     assert _hooks_script(_C(c, py.session.seed)) == want
-
-
-def test_run_end_needs_run_hooks(small):
-    """``$run_end`` on a root with no exec run_end blocks is refused alike."""
-    py, c = _engines(small)
-    want = _Py(py).start(_Py(py).new("pss_top"), "$run_end")
-    assert "with exec run_end blocks" in want
-    x = _C(c, py.session.seed)
-    assert x.start(x.new("pss_top"), "$run_end") == want
 
 
 def _roots(x):

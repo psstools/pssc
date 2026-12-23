@@ -78,9 +78,6 @@ def run_c(model, seed: int, verbosity: int, seed_mode: str = "keyed"):
         try:
             run_sync(eng.call(symbol, (), seed=seed, obj_slots=nobj),
                      Memory(), RecordingImportProvider())
-            # exec run_end after the action (native.py run_test)
-            run_sync(eng.call("$run_end", (), seed=seed),
-                     Memory(), RecordingImportProvider())
         except Exception as e:      # noqa: BLE001 - recorded, compared
             native.explain_unsat(model, e)
             exc = e

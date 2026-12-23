@@ -1115,9 +1115,9 @@ def _req_all(eng, h, rid):
     return t
 
 
-def test_engine_queues_a_second_traversal(tmp_path):
-    """pssvm-plan step 5: one traversal at a time on pyvm; a second one's
-    run says WAIT TURN (on 3) until the first ends, then it runs."""
+def test_engine_runs_two_actions_side_by_side(tmp_path):
+    """Two actions are live at once: the second issues its request while the
+    first waits for its own, and may end first."""
     eng = shim.Engine()
     img = _image(tmp_path, "two", TWO_ACTIONS_PSS, "pss_top")
     assert eng.load(str(img)) == 0, eng.error(0)
@@ -1127,17 +1127,16 @@ def test_engine_queues_a_second_traversal(tmp_path):
     assert eng.run(h1) == 1, eng.error(h1)
     r1 = eng.take(h1)
     assert _req_all(eng, h1, r1)[4:7] == (0x100, 4, 1)   # addr, size, data
-    assert eng.run(h2) == 3 and eng.req_int(h2, -1, "on") == 3
-    assert _req_all(eng, h2, -1)[13] == 3                 # on: TURN
-    eng.complete(h1, r1, 0)
-    assert eng.run(h1) == 0, eng.error(h1)
-    eng.call_end(h1)
     assert eng.run(h2) == 1, eng.error(h2)
     r2 = eng.take(h2)
-    assert eng.req_u64(h2, r2, "addr") == 0x104
+    assert _req_all(eng, h2, r2)[4:7] == (0x104, 4, 2)
     eng.complete(h2, r2, 0)
     assert eng.run(h2) == 0, eng.error(h2)
     eng.call_end(h2)
+    assert eng.run(h1) == 3 and eng.req_int(h1, -1, "on") == 2   # WAIT on REQS
+    eng.complete(h1, r1, 0)
+    assert eng.run(h1) == 0, eng.error(h1)
+    eng.call_end(h1)
 
 
 def test_run_all_is_one_step_of_the_run_loop(tmp_path):
@@ -1159,14 +1158,17 @@ def test_run_all_is_one_step_of_the_run_loop(tmp_path):
     assert reqs[0][1:] == _req_all(eng, h1, rid)
     assert reqs[0][5:8] == (0x100, 4, 1)               # addr, size, data
     assert prog == eng.progress()
-    st, _, _, reqs = eng.run_all(h2, -1)
-    assert st == 3 and reqs == ((-1,) + _req_all(eng, h2, -1),)
-    assert reqs[0][14] == 3                            # on: TURN
+    st, prog2, _, reqs = eng.run_all(h2, -1)           # beside the first
+    assert st == 1 and prog2 != prog and len(reqs) == 1
+    rid2 = reqs[0][0]
+    assert reqs[0][1:] == _req_all(eng, h2, rid2)
+    assert reqs[0][5:8] == (0x104, 4, 2)
     assert eng.complete_at(h1, rid, 0, 9) == 0 and eng.now_fs == 9
     st, _, res, reqs = eng.run_all(h1, -1)
     assert st == 0 and reqs == () and res == eng.result(h1)
     eng.call_end(h1)
-    assert eng.run_all(h2, -1)[0] == 1
+    assert eng.complete_at(h2, rid2, 0, -1) == 0
+    assert eng.run_all(h2, -1)[0] == 0
 
 
 # A3b: object handles through the C variant's DPI. One op list, run as SV on
@@ -1213,16 +1215,17 @@ HANDLE_OPS = [
     ("run", "c"), ("result", "c"), ("end", "c"),
     ("release", "s2"), ("sub", "x", "s2", "x"), ("release", "r"),
     ("field!", "g", "v"), ("new", "r", "pss_top", None),
-    # A5c: a second traversal waits its TURN; one started inside the active
-    # one's request ends in ERROR (self-wait); progress moves (prog: moved
-    # since the last prog/prog0)
+    # A5c: actions run side by side, each with its own request, answered in
+    # any order; one is ended with its request out; progress moves (prog:
+    # moved since the last prog/prog0)
     ("new", "h", "pss_top::hold", "r"), ("new", "h2", "pss_top::hold", "r"),
     ("new", "h3", "pss_top::hold", "r"), ("prog0", "p"),
     ("call", "c", "h", "", ()), ("run", "c"), ("prog", "p"), ("take", "q", "c"),
-    ("call", "d", "h2", "", ()), ("run", "d"), ("on", "d"), ("prog", "p"),
-    ("call", "f", "h3", "", ()), ("inside", "f", "c", "q"), ("run", "f"),
-    ("err", "f"), ("end", "f"), ("complete", "c", "q", 7), ("run", "c"),
-    ("prog", "p"), ("run", "d"), ("end", "d"), ("end", "c"),
+    ("call", "d", "h2", "", ()), ("run", "d"), ("prog", "p"), ("take", "q2", "d"),
+    ("call", "f", "h3", "", ()), ("run", "f"), ("end", "f"),
+    ("complete", "d", "q2", 9), ("run", "d"), ("field", "h2", "v"),
+    ("run", "c"), ("on", "c"), ("complete", "c", "q", 7), ("run", "c"),
+    ("prog", "p"), ("field", "h", "v"), ("end", "d"), ("end", "c"),
     # link check: SV's links ("api:ctx;...") against the reachable imports;
     # error(0) names the APIs and imports left without a handler
     ("links", "lk", ""), ("links", "lk", "-1:-2"), ("links", "lk", "-1:-2;-1:0"),
@@ -1283,10 +1286,6 @@ def _handle_tb():
             body.append(f'{v} = e.take({o[2]}); {ok.format(f"{v} >= 0")}')
         elif k == "on":
             body.append(f'e.request({v}, -1, rq); {ok.format("int'(rq.on)")}')
-        elif k == "inside":
-            body.append(f'rc = e.call_inside({v}, {o[2]}, {o[3]}); {ok.format("rc")}')
-        elif k == "err":
-            body.append(f'$display("M %0d %s", {i}, e.error({v}));')
         elif k == "complete":
             body.append(f'rc = e.complete({v}, {o[2]}, {o[3]}); {ok.format("rc")}')
         elif k == "links":
@@ -1375,10 +1374,6 @@ def _handle_lines(py):
             ok(int(env[v] >= 0))
         elif k == "on":
             ok(py.req_int(env[v], -1, "on"))
-        elif k == "inside":
-            ok(py.call_inside(env[v], env[o[2]], env[o[3]]))
-        elif k == "err":
-            out.append(f"M {i} {py.error(env[v])}")
         elif k == "complete":
             ok(py.complete(env[v], env[o[2]], o[3]))
         elif k == "links":
@@ -1436,7 +1431,9 @@ def test_verilator_handles_dpi_native(tmp_path, opts):
     assert any("was released" in w for w in want), want
     assert any(w.endswith(" result 42") for w in want), want
     assert sum(w.endswith(" pin -1") for w in want) == 3, want
-    assert any(" on 3" in w for w in want) and any("self-wait" in w for w in want), want
+    # both held actions were live at once, and each got its own answer
+    assert sum(w.endswith(" on 2") for w in want) == 1, want
+    assert [w.split()[-1] for w in want if " field " in w][-2:] == ["9", "7"], want
     assert sum(w.endswith(": rd") for w in want) == 2, want
     assert got == want
 

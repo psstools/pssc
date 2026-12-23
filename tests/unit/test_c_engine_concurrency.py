@@ -1,9 +1,9 @@
 """Concurrent calls on the C engine answer as the Python engine's do
-(c-engine-catchup-plan A5a, be-bc host-abi.md "Concurrent calls"): one
-traversal at a time, a second waits its TURN (FIFO by first run, an ended
-one dropped), a function call never queues, and a traversal started inside
-a request of the active one ends in ERROR (self-wait). The progress count
-(A5b) moves at the same steps on both engines (its values differ)."""
+(be-bc host-abi.md "Scenario lifecycle", "Concurrent calls"): actions started
+together are all live at once, each on its own copy of the initial tree and
+each with its own requests, answered in any order; ending one leaves the
+others alone. The progress count moves at the same steps on both engines (its
+values differ)."""
 import pytest
 
 from .test_c_engine_catalog import _build, _engines
@@ -14,10 +14,12 @@ pytest.importorskip("zuspec.rt.eng.host")
 MODEL = """\
 import function bit[32] rd(bit[32] a);
 component pss_top {
+    bit[8] n;
+    function bit[8] count() { return n; }
     function bit[8] twice(bit[8] x) { return x + x; }
     action xfer {
         rand bit[8] v;
-        exec body { v = rd(1); }
+        exec body { comp.n = comp.n + 1; v = rd(comp.n); }
     }
 }
 """
@@ -33,7 +35,7 @@ def model(tmp_path_factory):
 
 class _PyQ(_Py):
     def on(self, c):
-        return ["TIME", "EVENT", "REQS", "TURN"][self.e.req_int(c, -1, "on")]
+        return ["TIME", "EVENT", "REQS"][self.e.req_int(c, -1, "on")]
 
     def take(self, c):
         return self.e.take(c)
@@ -41,11 +43,8 @@ class _PyQ(_Py):
     def complete(self, c, rid, v):
         return self.e.complete(c, rid, v)
 
-    def inside(self, c, outer, rid):
-        self.e.call_inside(c, outer, rid)
-
-    def msg(self, c):
-        return self._msg(c)
+    def arg(self, c, rid):
+        return self.e.req_arg(c, rid, 0)
 
 
 class _CQ(_C):
@@ -53,46 +52,53 @@ class _CQ(_C):
         return c._last.on
 
     def take(self, c):
-        q = c.take()
-        return -1 if q is None else q.req_id
+        self.q = c.take()
+        return -1 if self.q is None else self.q.req_id
 
     def complete(self, c, rid, v):
         c.complete(rid, v)
 
-    def inside(self, c, outer, rid):
-        c.inside(outer, rid)
-
-    def msg(self, c):
-        return c._last.error.get("message", "?")
+    def arg(self, c, rid):
+        assert self.q.req_id == rid
+        return self.q.args[0]
 
 
 def _script(x):
     out = []
     o = out.append
     r = x.new("pss_top")
-    a1, a2, a3, a4 = (x.new("pss_top::xfer", r) for _ in range(4))
-    c1 = x.start(a1)
-    o(x.run(c1))                              # REQS: rd(1)
-    rid = x.take(c1)
-    c2, c3 = x.start(a2), x.start(a3)
-    o((x.run(c2), x.on(c2)))                  # queued: WAIT TURN
-    o((x.run(c3), x.on(c3)))
-    f = x.start(r, "twice", (21,))            # a function call never queues
-    o((x.run(f), x.result(f)))
-    x.end(f)
-    c4 = x.start(a4)
-    x.inside(c4, c1, rid)                     # started inside c1's request
-    o(x.run(c4))                              # ERROR: self-wait
-    o(x.msg(c4).replace(f"request {rid} ", "request RID "))  # pyvm counts
-    #                                         requests from 0, C from 1
-    x.end(c4)
-    x.complete(c1, rid, 7)
-    o(x.run(c1))                              # DONE frees the slot
-    o((x.run(c3), x.on(c3)))                  # c2 queued first
-    x.end(c2)                                 # dropped: c3 is next
-    o(x.run(c3))                              # REQS
+    acts = [x.new("pss_top::xfer", r) for _ in range(4)]
+    calls, rids = [], []
+    for a in acts[:3]:                        # all live, none waits
+        c = x.start(a)
+        o(("run", x.run(c)))
+        rid = x.take(c)
+        o(("rd", x.arg(c, rid)))              # its own copy: n is 1 in each
+        calls.append(c)
+        rids.append(rid)
+    c1, c2, c3 = calls
+    o(x.start(r, "twice", (21,)))             # refused: which one is it for?
+    x.complete(c3, rids[2], 9)                # the last one started ends first
+    o(("c3", x.run(c3), x.field(acts[2], "v")))
+    o(("c1 waits", x.run(c1), x.on(c1)))
     x.end(c3)
+    x.end(c2)                                 # ended with its request out
+    f = x.start(r, "count")                   # one is live: on its copy
+    o(("count", x.run(f), x.result(f)))
+    x.end(f)
+    c4 = x.start(acts[3])                     # started with another one live
+    o(("run", x.run(c4)))
+    rid = x.take(c4)
+    o(("rd", x.arg(c4, rid)))                 # from the initial tree again
+    x.complete(c1, rids[0], 7)
+    o(("c1", x.run(c1), x.field(acts[0], "v")))
+    x.complete(c4, rid, 8)
+    o(("c4", x.run(c4), x.field(acts[3], "v")))
+    x.end(c4)
     x.end(c1)
+    f = x.start(r, "count")                   # no action wrote the initial tree
+    o(("count", x.run(f), x.result(f)))
+    x.end(f)
     return out
 
 
@@ -101,7 +107,10 @@ def test_concurrency_matches_pyvm(model):
     want = _script(_PyQ(py))
     got = _script(_CQ(c, py.session.seed))
     assert got == want
-    assert want[1] == (3, "TURN") and "self-wait" in want[5]
+    assert want == [("run", 1), ("rd", 1)] * 3 + [
+        want[6], ("c3", 0, 9), ("c1 waits", 3, "REQS"), ("count", 0, 1), ("run", 1), ("rd", 1),
+        ("c1", 0, 7), ("c4", 0, 8), ("count", 0, 0)]
+    assert "several scenarios are live" in want[6]
 
 
 def _progress_script(x):
@@ -124,13 +133,15 @@ def _progress_script(x):
     step("run to request")
     rid = x.take(c1)
     step("take")
-    c2 = x.start(a2)
-    x.run(c2)                                 # WAIT TURN: no thread runs
-    step("queued")
     f = x.start(r, "twice", (21,))
     x.run(f)
     step("function call")
     x.end(f)
+    c2 = x.start(a2)
+    x.run(c2)                                 # runs beside the first
+    step("second to request")
+    x.run(c1)                                 # still waits: no thread runs
+    step("run while waiting")
     x.complete(c1, rid, 7)
     step("complete")
     x.run(c1)                                 # runs on to DONE
@@ -145,4 +156,5 @@ def test_progress_moves_as_pyvm(model):
     want = _progress_script(_PyQ(py))
     got = _progress_script(_CQ(c, py.session.seed))
     assert got == want
-    assert dict(want)["run to request"] and not dict(want)["queued"]
+    assert dict(want)["run to request"] and dict(want)["second to request"]
+    assert not dict(want)["run while waiting"]

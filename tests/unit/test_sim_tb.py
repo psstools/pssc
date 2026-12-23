@@ -467,8 +467,8 @@ def _check_sv_api(tmp_path):
 
 def _check_hooks(tmp_path, dpi):
     """``+pssvm.tb.entry`` of an action in a tree with ``exec run_start`` /
-    ``run_end`` (F2.5): the bench ends the run with entry ``$run_end``, so
-    each runs once, in the action's tree, on either engine (C since A9c2)."""
+    ``run_end`` (F2.5): the action runs each once, in its own tree, on
+    either engine."""
     from pssc import driver
     from pssc.testing import bc_session
     (tmp_path / "h.pss").write_text(HOOKS_PSS)
@@ -486,7 +486,7 @@ def _check_hooks(tmp_path, dpi):
     assert r.returncode == 0, out + r.stderr
     assert "PSSVM-ENTRY: PASS pss_top::A" in out, out
     got = re.findall(r"run_start|act A|run_end n=\d+", out)
-    assert got == ["run_start", "act A", "run_end n=7"], out
+    assert got == ["run_start", "act A", "run_end n=8"], out
 
 
 def _check_reg_cov(tmp_path, img, dpi):
@@ -694,17 +694,17 @@ HOOKS_PSS = """\
 import std_pkg::*;
 component pss_top {
     int n;
-    exec run_start { n = 7; message(NONE, "run_start"); }
+    exec run_start { n = n + 7; message(NONE, "run_start"); }
     exec run_end { message(NONE, "run_end n=%d", n); }
-    action A { exec body { message(NONE, "act A"); } }
+    action A { exec body { comp.n = comp.n + 1; message(NONE, "act A"); } }
 }
 """
 
 
-def test_sim_run_hooks_once_per_run(tmp_path):
-    """A simulation is one PSS run (F2.5): on the Python engine's SV
-    host, actions share the session's tree, ``exec run_start`` runs before
-    the first only and entry ``$run_end`` runs ``exec run_end`` once."""
+def test_sim_run_hooks_once_per_action(tmp_path):
+    """On the Python engine's SV host each action is a scenario: it runs
+    ``exec run_start`` before its body and ``exec run_end`` after it, on its
+    own tree. There is no ``$run_end`` entry."""
     from pssc import driver
     from pssc.share.py import pssvm_dpi_shim as shim
     from pssc.testing import bc_session
@@ -731,11 +731,10 @@ def test_sim_run_hooks_once_per_run(tmp_path):
         messages()
         call(e, "pss_top::A")
         call(e, "pss_top::A")
-        call(e, "$run_end")
-        call(e, "$run_end")     # once per run: then a no-op
+        assert not e.call_start("$run_end") and "$run_end" in e.error(0)
         lines = [ln for ln in messages() if "run_" in ln or "act A" in ln]
         assert [ln.split("]")[-1].strip() for ln in lines] == \
-            ["run_start", "act A", "act A", "run_end n=7"], lines
+            ["run_start", "act A", "run_end n=8"] * 2, lines
         assert e.fresh() == 0, e.error(0)
 
 
@@ -1239,9 +1238,9 @@ def test_sim_bench_put_wakes_a_get_dpi_native(tmp_path):
 # pssvm-plan step 7: a call waiting on EVENT runs again when another call
 # makes progress mid-way (zsp_rt_bc_ctxt asks the engine's `progress()`):
 # function `feed` puts on the channel, then blocks in an import the bench
-# holds for 1000 ns; traversal T, waiting in get(), ends at once, not when
-# feed does. A traversal started from inside the active one's import (the
-# same SV process serves it) is a self-wait: an error, not a hang.
+# holds for 1000 ns; action T, waiting in get(), ends at once, not when
+# feed does. An action started from inside another one's import (the same SV
+# process serves it) runs beside it, to its end.
 PROG_PSS = """\
 import std_pkg::*;
 import sync_pkg::*;
@@ -1278,9 +1277,9 @@ module prog_tb;
       ret = 0;
       if (req.args[0] == 1) #1000;
       else begin
-        // from inside H's request: T2 would wait for H, which waits here
+        // from inside H's request: T2 runs while H waits here
         ctxt.call("pss_top::T2", "", none, r, ok);
-        $display("PROG-T2 ok=%0d %s", ok, ctxt.last_error);
+        $display("PROG-T2 ok=%0d @%0t %s", ok, $time, ctxt.last_error);
       end
     endtask
   endclass
@@ -1352,11 +1351,8 @@ def _prog(tmp_path, dpi):
     # T ends when feed puts (t=10), not when feed's import returns (1010)
     assert "PROG-T ok=1 @10" in out, out
     assert "PROG-FEED ok=1 @1010" in out, out
-    # the self-wait ends T2 in ERROR and H then ends
-    assert re.search(r"PROG-T2 ok=0 .*self-wait: traversal \S*T2 was "
-                     r"started inside request \d+ \(host_hold\) of the active "
-                     r"traversal", out), out
-    assert "PROG-H ok=1" in out, out
+    # T2 ran inside H's request, then H went on
+    assert re.search(r"T2 ran.*PROG-T2 ok=1 @1010.*PROG-H ok=1 @1010", out, re.S), out
 
 
 # Bug 11 (P3.2): an interrupt handler's call_fn runs beside a traversal
