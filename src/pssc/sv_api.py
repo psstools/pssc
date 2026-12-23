@@ -14,7 +14,10 @@ runtime) over ``zsp_rt_bc_pkg``, either variant. For each root candidate
   ``BaseT`` lets the implementation also be a ``uvm_object``;
 * ``T_exp_if``: a task per exported global function (``export target
   function f;`` at package scope; a component function cannot be exported
-  yet) and per exported action (its export's parameters typed; a wildcard
+  yet), whose first argument is the context it is called in (``input chandle
+  ctxt``, LRM 20.4.2: what ``executor().get_context()`` gave the testbench,
+  or null for the scenario being served or the only one live), and per
+  exported action (its export's parameters typed; a wildcard
   export takes none), and ``vm()``;
 * ``T_rt::create(pssvm_if vm, T_imp_if imp, <constructor args>)``: makes
   ``T`` the root of ``vm``, refused (null, an error event) when the image
@@ -71,19 +74,34 @@ def _sv_type(d: dict, what: str, enums: Dict[str, dict]) -> str:
         enums.setdefault(_short(name), d)
         return _short(name)
     if k == "chandle":
-        return "addr_handle_t"
+        # LRM table D.7; an addr_handle_t is an address (pssc_reg_pkg's)
+        return "addr_handle_t" if d.get("addr") else "chandle"
     if k == "string":
         return "string"
     raise SvApiError(f"{what}: a {k} value has no typed SV form here yet")
 
 
+def _is_handle(d: dict) -> bool:
+    """An SV ``chandle``, which no cast converts to or from an integer."""
+    return d.get("kind") == "chandle" and not d.get("addr")
+
+
+def _zero(d: dict) -> str:
+    """What a backstop returns for a result of descriptor ``d``."""
+    return "null" if _is_handle(d) else "0"
+
+
 def _word(d: dict, expr: str) -> str:
     """``expr`` (of descriptor ``d``) as the 64-bit word the engine takes."""
+    if _is_handle(d):
+        return f"zsp_rt_bc_from_handle({expr})"
     return f"64'({expr})"
 
 
 def _from_word(d: dict, t: str, word: str) -> str:
     """The engine's 64-bit word ``word`` as SV type ``t``."""
+    if _is_handle(d):
+        return f"zsp_rt_bc_to_handle({word})"
     if d.get("kind") == "enum" or t in ("int", "addr_handle_t"):
         return f"{t}'({word})"
     return f"{word}[$bits({t})-1:0]"
@@ -233,9 +251,9 @@ def _root(r: _Root, enums) -> List[str]:
                      f'is not implemented");')
         ret = s.get("returns")
         if ret and not s.get("blocking"):
-            lines.append("      return 0;")
+            lines.append(f"      return {_zero(ret)};")
         elif ret:
-            lines.append("      status = 0;")
+            lines.append(f"      status = {_zero(ret)};")
         lines.append("    endtask" if s.get("blocking") else "    endfunction")
     lines += ["  endclass", ""]
 
@@ -321,15 +339,25 @@ def _root(r: _Root, enums) -> List[str]:
               ""]
 
     # the export API
+    def ctxt_name(e) -> str:
+        """The context argument's name: a PSS parameter may be `ctxt` too."""
+        taken = {p for p, _, _ in _params(e.params, enums, e.qname)}
+        return "pss_ctxt" if "ctxt" in taken else "ctxt"
+
     def fn_proto(e) -> str:
         ps = _params(e.params, enums, e.qname)
         args = [f"input {t} {p}" for p, t, _ in ps]
         if e.returns:
             args.insert(0, f"output {_sv_type(e.returns, e.qname, enums)} status")
+        if e.kind == "function":
+            args.insert(0, f"input chandle {ctxt_name(e)}")
         return f"task {r.method[e.qname]}({', '.join(args)})"
 
     lines += [f"  // What the testbench calls: the exported global functions and",
-              f"  // a task per exported action (a traversal returns nothing).",
+              f"  // a task per exported action (a traversal returns nothing). A",
+              f"  // function's first argument is the context it is called in, as",
+              f"  // executor().get_context() gave it; null: the scenario being",
+              f"  // served, or the only one live.",
               f"  interface class {T}_exp_if;"]
     for e in r.functions + r.actions:
         lines.append(f"    pure virtual {fn_proto(e)};")
@@ -356,7 +384,8 @@ def _root(r: _Root, enums) -> List[str]:
             lines.append(f"      pss_args.push_back({_word(d, p)});")
         if e.kind == "function":
             lines.append(f'      pss_vm.call_fn("", "{e.qname}", '
-                         f"pss_args, pss_ret);")
+                         f"pss_args, pss_ret, "
+                         f"zsp_rt_bc_from_handle({ctxt_name(e)}));")
             if e.returns:
                 t = _sv_type(e.returns, e.qname, enums)
                 lines.append(f"      status = {_from_word(e.returns, t, 'pss_ret')};")

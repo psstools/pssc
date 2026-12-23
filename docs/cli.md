@@ -649,7 +649,9 @@ text, and its `pss_fatal` then calls `$finish`; override them to report another
 way. For each root it also declares `T_exp_if` (a task per exported action, typed by its `export`'s
 parameters, and per exported global function -- `export target function
 f;` at package scope; a component function cannot be exported yet -- and
-`vm()`), and
+`vm()`; a function's task takes the context first, `input chandle ctxt`: what
+`executor().get_context()` gave the testbench, or `null` for the scenario
+being served or the only one live), and
 `T_rt::create(pssvm_if vm, T_imp_if imp, <constructor arguments>)`, which
 makes `T` the root of `vm`. `create` returns null, with an error event, when
 the image declares an import the package does not serve, or serves with

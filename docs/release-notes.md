@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **`pssc sv-api`: an exported function takes the context first.** It is
+  `task f(input chandle ctxt, output T status, input ...)` (LRM 20.4.2).
+  Pass the value `executor().get_context()` gave the bench to call into that
+  scenario, or `null` for the scenario being served or the only one live;
+  `null` from elsewhere is refused while several are live. Exported actions
+  take no context. Benches must add the argument.
+- **`pssc sv-api`: a PSS `chandle` is an SV `chandle`**, where it was
+  `addr_handle_t`. A parameter declared `addr_handle_t` stays one. Rebuild
+  the image, then generate the package again.
 - **An `import target` function with a result may take simulation time.**
   `pssc sv-api` writes it as `task f(output T status, input ...)`, where it
   wrote a function; pssvm runs it on its own thread and completes the call

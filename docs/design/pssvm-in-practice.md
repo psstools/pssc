@@ -537,7 +537,10 @@ function** that reaches the component tree in one of two ways:
   (`my_exec_c ex = executor(); ex.ack_irq(ch);`).
 
 So 3.0.4's `dma.ack_irq(ch)` becomes a call of an exported global function,
-`dma.irq(ch)`, whose body is `pss_top.ack_irq(ch)`.
+`dma.irq(ctxt, ch)`, whose body is `pss_top.ack_irq(ch)`. In the generated SV
+an exported function's first argument is the context it is called in (`input
+chandle ctxt`, LRM 20.4.2): the value `executor().get_context()` gave the
+testbench, or `null` for the scenario being served or the only one live.
 
 **op-model-sv is not bound by these rulings.** Its output is projected as
 plain SV and never treated as a full PSS test, so the rules differ: its
@@ -621,7 +624,7 @@ time, imports included, which deadlocks that pattern
 - The C engine refuses both before running (`INSTR_F_AT`); the op-model
   targets refuse `pss_top`, located.
 
-`test_sv_api.py` drives `dma.irq(2)` (`pss_top.ack_irq(ch)`) from SV under
+`test_sv_api.py` drives `dma.irq(null, 2)` (`pss_top.ack_irq(ch)`) from SV under
 Verilator.
 
 Notes:

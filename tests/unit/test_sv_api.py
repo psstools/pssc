@@ -92,12 +92,13 @@ def test_the_package_from_the_image(dma, tmp_path, capsys):
     exp = text[text.index("interface class dma_c_exp_if"):]
     exp = exp[:exp.index("endclass")]
     assert re.findall(r"pure virtual (task \w+\([^)]*\))", exp) == [
-        "task chan_mask(output bit [7:0] status, input bit [7:0] ch)",
-        "task irq(input bit [7:0] ch)",
+        "task chan_mask(input chandle ctxt, output bit [7:0] status, input bit [7:0] ch)",
+        "task irq(input chandle ctxt, input bit [7:0] ch)",
         "task par_xfer_a(input bit [15:0] total)",
         "task xfer_a(input bit [15:0] sz)"]
     assert "ack_irq" not in text and "initialize" not in exp
-    assert 'pss_vm.call_fn("", "dma_pkg::chan_mask", pss_args, pss_ret);' in text
+    assert ('pss_vm.call_fn("", "dma_pkg::chan_mask", pss_args, pss_ret, '
+            'zsp_rt_bc_from_handle(ctxt));') in text
     assert ("static function dma_c_exp_if create(pssvm_if vm, dma_c_imp_if "
             "imp, input addr_handle_t b);") in text
     from zuspec.be.bc.model import (ZbcModel, entry_hash_of, import_hash_of,
@@ -320,11 +321,11 @@ module tb;
     $display("STIM '%s'", imp.stim);
     begin
       bit [7:0] m;
-      dma.chan_mask(m, 8'd3);
+      dma.chan_mask(null, m, 8'd3);
       $display("MASK %0d %0h", vm.status(), m);
     end
     // the interrupt path: a global function, through pss_top
-    dma.irq(8'd2);
+    dma.irq(null, 8'd2);
     $display("IRQ %0d %0h", vm.status(), imp.mem[64'h4000_0010]);
     dma.par_xfer_a(16'd256);
     $display("PAR %0d waits=%0d", vm.status(), imp.n_wait);
@@ -618,3 +619,190 @@ def test_the_image_tells_an_address_from_a_handle(tmp_path):
     f, g = m.entries["f"], m.entries["g"]
     assert addr(f.params) == {"c": False, "p": True, "s.p": True, "s.c": False}
     assert "addr" not in f.returns and g.returns["addr"] is True
+
+
+def test_a_handle_is_an_sv_chandle_in_the_api(tmp_path):
+    """Handles convert on both sides; addresses stay addr_handle_t."""
+    src = HANDLES_PSS + """
+import target function chandle ht(int n);
+import function chandle hs(int n);
+function int twice(int ctxt) { return ctxt * 2; }
+export target function twice;
+"""
+    text = sv_api.write(str(_build(tmp_path, "h", src, "--root", "pss_top")))
+    assert "pure virtual task h(input chandle c, input chandle m);" in text
+    assert "pure virtual task a(input addr_handle_t p, input addr_handle_t q);" in text
+    assert "pss_imp.h(zsp_rt_bc_to_handle(req.args[0]), zsp_rt_bc_to_handle(req.args[1]));" in text
+    # a backstop's result is null
+    assert "pure virtual task ht(output chandle status, input int n);" in text
+    assert "      status = null;" in text
+    assert "pure virtual function chandle hs(input int n);" in text
+    assert "      return null;\n    endfunction" in text
+    assert "ret = zsp_rt_bc_from_handle(pss_imp.hs(int'(req.args[0])));" in text
+    # exported functions: the context, the result, the parameters
+    assert ("pure virtual task f(input chandle ctxt, output chandle status, "
+            "input chandle c, input addr_handle_t p, ") in text
+    assert "pss_args.push_back(zsp_rt_bc_from_handle(c));" in text
+    assert "status = zsp_rt_bc_to_handle(pss_ret);" in text
+    assert ("pure virtual task g(input chandle ctxt, output addr_handle_t status, "
+            "input addr_handle_t p);") in text
+    # a PSS parameter may be called ctxt
+    assert ("pure virtual task twice(input chandle pss_ctxt, output int status, "
+            "input int ctxt);") in text
+    assert "pss_ret, zsp_rt_bc_from_handle(pss_ctxt));" in text
+
+
+#: The interrupt-driven DMA of LRM 20.4.2 (Examples 300 and 301): run_start
+#: gives the bench its context, and the bench's interrupt handler calls the
+#: exported dma_isr in it. `probe` and `other_a` are this test's.
+ISR_PSS = """\
+import executor_pkg::*;
+import sync_pkg::*;
+import target function void irq_register(chandle ctxt);
+import target function void dma_program(bit[8] chan, bit[64] src, bit[64] dst, bit[32] len);
+import target function void dma_start(bit[8] chan);
+import target function bit[32] dma_ack_irq(bit[8] chan);
+import target function void done(bit[8] chan, bit[32] status);
+import target function void hold(bit[32] ns);
+component dma_c {
+    static const int NCHAN = 4;
+    channel_c<bit[32]> completion[NCHAN];
+    int n_isr;
+    action xfer_a {
+        rand bit[8] chan;
+        rand bit[32] len;
+        constraint chan < NCHAN;
+        exec body {
+            dma_program(chan, 0x1000, 0x2000, len);
+            dma_start(chan);
+            bit[32] status = comp.completion[chan].get();
+            done(chan, status);
+        }
+    }
+}
+component pss_top {
+    dma_c dma;
+    exec run_start { irq_register(executor().get_context()); }
+    action pair_a {
+        activity { parallel {
+            do dma_c::xfer_a with { chan == 1; len == 40; };
+            do dma_c::xfer_a with { chan == 3; len == 20; };
+        } }
+    }
+    action other_a { exec body { hold(500); } }
+}
+function void dma_isr(bit[8] chan) {
+    pss_top.dma.n_isr = pss_top.dma.n_isr + 1;
+    (void)pss_top.dma.completion[chan].try_put(dma_ack_irq(chan));
+}
+export target function dma_isr;
+function int probe() { return pss_top.dma.n_isr; }
+export target function probe;
+"""
+
+ISR_TB = """\
+`timescale 1ns/1ns
+module tb;
+  import zsp_rt_bc_pkg::*;
+  import pssvm_pkg::*;
+  import pss_top_rt_pkg::*;
+
+  pss_top_exp_if e;
+  pssvm_if       vm;
+
+  class bench extends pss_top_imp_base;
+    chandle    irq_ctxt[$];          // one per scenario, in starting order
+    bit [31:0] len[4];
+    virtual task irq_register(input chandle ctxt);
+      irq_ctxt.push_back(ctxt);
+      $display("REGISTER %0d @%0t", ctxt != null, $time);
+    endtask
+    virtual task dma_program(input bit [7:0] chan, input bit [63:0] src,
+                             input bit [63:0] dst, input bit [31:0] len);
+      this.len[chan[1:0]] = len;
+    endtask
+    virtual task dma_start(input bit [7:0] chan);
+      fork
+        automatic bit [7:0] c = chan;
+        automatic chandle   h = irq_ctxt[0];
+        begin                        // the device, then its interrupt
+          #(len[c[1:0]]);
+          e.dma_isr(h, c);
+          $display("ISR %0d status=%0d @%0t", c, vm.status(), $time);
+        end
+      join_none
+    endtask
+    virtual task dma_ack_irq(output bit [31:0] status, input bit [7:0] chan);
+      status = 32'h100 + chan;
+    endtask
+    virtual task done(input bit [7:0] chan, input bit [31:0] status);
+      $display("DONE %0d %0h @%0t", chan, status, $time);
+    endtask
+    virtual task hold(input bit [31:0] ns);
+      #(ns);
+    endtask
+  endclass
+
+  task probe(string tag, chandle h);
+    int n;
+    e.probe(h, n);
+    $display("%s n=%0d status=%0d @%0t: %s", tag, n, vm.status(), $time, vm.error());
+  endtask
+
+  initial begin
+    string img;
+    bench  b = new;
+    void'($value$plusargs("pssvm.img=%s", img));
+    vm = pssvm::load(img);
+    e = pss_top_rt::create(vm, b);
+    fork
+      begin e.pair_a(); $display("PAIR %0d @%0t", vm.status(), $time); end
+      begin #10; e.other_a(); end
+      begin
+        #30;                         // two scenarios are live
+        probe("FIRST", b.irq_ctxt[0]);
+        probe("SECOND", b.irq_ctxt[1]);
+        probe("TWO-NULL", null);
+        #70;                         // only other_a is
+        probe("ONE-NULL", null);
+        probe("ENDED", b.irq_ctxt[0]);
+      end
+    join
+    $finish;
+  end
+endmodule
+"""
+
+
+def _run_isr(tmp_path, impl):
+    img = _build(tmp_path, "isr", ISR_PSS, "--root", "pss_top",
+                 "--export-action", "pss_top::*")
+    sv_api.write(str(img), str(tmp_path / "dma_rt_pkg.sv"))
+    (tmp_path / "tb.sv").write_text(ISR_TB)
+    out = _simulate(img, tmp_path, impl)
+    # each scenario handed over its own context
+    assert re.findall(r"REGISTER (\d) @(\d+)", out) == [("1", "0"), ("1", "10")], out
+    # each interrupt woke its own transfer, though other_a started last
+    assert re.findall(r"DONE (\d) (\w+) @(\d+)", out) == [
+        ("3", "103", "20"), ("1", "101", "40")], out
+    assert re.findall(r"ISR (\d) status=(\d) @(\d+)", out) == [
+        ("3", "1", "20"), ("1", "1", "40")], out
+    assert "PAIR 1 @40" in out, out
+    # a context reaches its scenario's model
+    assert "FIRST n=1 status=1 @30" in out, out
+    assert "SECOND n=0 status=1 @30" in out, out
+    # null: refused with two live, the only one otherwise
+    assert re.search(r"TWO-NULL n=0 status=0 @30: .*several scenarios are live", out), out
+    assert "ONE-NULL n=0 status=1 @100" in out, out
+    assert "ENDED n=0 status=0 @100" in out, out
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_verilator_an_interrupt_reaches_its_scenario_native(tmp_path):
+    _run_isr(tmp_path, "c")
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_verilator_an_interrupt_reaches_its_scenario(tmp_path):
+    _run_isr(tmp_path, "py")
