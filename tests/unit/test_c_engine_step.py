@@ -208,6 +208,7 @@ def test_step_runs_every_call_and_linked_handlers_answer_as_pyvm(timed):
         lambda k: k.end_status(), C_DEFER)
     assert got == want, "\n".join(f"{g}\n{w}\n" for g, w in zip(got, want))
     # T is over only once the clock reached 15, whatever U and U2 do
-    assert want[0][2:] == ((0, 0, 10, 4), None, None, 0, 2, None)
-    assert want[2] == (10, 1, (0, 0, 15, 4), None)
+    # (U's deferred request is out until it is completed)
+    assert want[0][2:] == ((0, 1, 10, 6), None, None, 0, 2, None)
+    assert want[2] == (10, 1, (0, 1, 15, 6), None)
     assert want[3][-1] == 0 and want[4][-1] == 0
