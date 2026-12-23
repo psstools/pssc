@@ -6123,6 +6123,12 @@ class AstToIrTranslator:
         if base_type is None:
             ctx.add_error(f"Failed to translate type for typedef '{alias_name}'")
             return None
+        if isinstance(base_type, ir.DataTypeChandle) and base_type.name is None:
+            # The one typedef whose name matters after this: a host's typed
+            # API passes an `addr_handle_t` as an address and any other
+            # chandle as a handle (LRM table D.7). A typedef of a named one
+            # keeps the first name.
+            base_type.name = alias_name
 
         if register:
             ctx.add_type(alias_name, base_type)

@@ -538,3 +538,83 @@ def test_import_hash_is_the_imports_alone(dma, tmp_path_factory):
     d3 = tmp_path_factory.mktemp("dma_retyped")
     _, _, _, sigs3 = _hashes(_build(d3, "dma", retyped, "--root", "dma_c"))
     assert import_mismatch(sigs3, sigs2) == ["dma_pkg::spare (signature differs)"]
+
+
+#: A context's trip through the bench, before and after an engine is loaded.
+HANDLE_TB = """
+module tb;
+  import zsp_rt_bc_pkg::*;
+  function automatic void check(string at);
+    longint unsigned vs[3] = '{64'd1, 64'h1234_5678_9abc_def0, 64'hffff_ffff_ffff_fffe};
+    chandle h = zsp_rt_bc_to_handle(0);
+    $display("%s NULL %0d %0d", at, h == null, zsp_rt_bc_from_handle(null));
+    foreach (vs[i]) begin
+      h = zsp_rt_bc_to_handle(vs[i]);
+      $display("%s V%0d %0d", at, i, h != null && zsp_rt_bc_from_handle(h) == vs[i]);
+    end
+  endfunction
+  initial begin
+    string img;
+    zsp_rt_bc e;
+    check("BEFORE");
+    void'($value$plusargs("pssvm.img=%s", img));
+    e = zsp_rt_bc::load(img);
+    $display("LOADED %0d", e != null);
+    check("AFTER");
+    $finish;
+  end
+endmodule
+"""
+
+
+def _run_handles(dma, tmp_path, impl):
+    sv_api.write(str(dma), str(tmp_path / "dma_rt_pkg.sv"))
+    (tmp_path / "tb.sv").write_text(HANDLE_TB)
+    out = _simulate(dma, tmp_path, impl)
+    assert "LOADED 1" in out, out
+    for at in ("BEFORE", "AFTER"):
+        assert f"{at} NULL 1 0" in out, out
+        for i in range(3):
+            assert f"{at} V{i} 1" in out, out
+
+
+@pytest.mark.skipif(VERILATOR is None, reason="verilator not found")
+def test_verilator_a_context_converts_to_a_chandle_and_back_native(dma, tmp_path):
+    _run_handles(dma, tmp_path, "c")
+
+
+@pytest.mark.skipif(VERILATOR is None or hdl_if is None,
+                    reason="verilator or pyhdl-if not found")
+def test_verilator_a_context_converts_to_a_chandle_and_back(dma, tmp_path):
+    _run_handles(dma, tmp_path, "py")
+
+
+HANDLES_PSS = """
+import addr_reg_pkg::*;
+typedef addr_handle_t my_addr_t;
+typedef chandle my_h_t;
+import target function void h(chandle c, my_h_t m);
+import target function void a(addr_handle_t p, my_addr_t q);
+struct s_s { addr_handle_t p; chandle c; }
+component pss_top {
+  action a_a { exec body { } }
+}
+function chandle f(chandle c, addr_handle_t p, const s_s s) { return c; }
+export target function f;
+function addr_handle_t g(addr_handle_t p) { return p; }
+export target function g;
+"""
+
+
+def test_the_image_tells_an_address_from_a_handle(tmp_path):
+    """LRM table D.7: a chandle is an SV chandle; an addr_handle_t is an
+    address, though PSS declares it as a typedef of chandle."""
+    from zuspec.be.bc.model import ZbcModel
+    m = ZbcModel.from_bytes(_build(tmp_path, "h", HANDLES_PSS, "--root", "pss_top").read_bytes())
+    imps = m.imports
+    addr = lambda ps: {n: d.get("addr", False) for n, d in ps}
+    assert addr(imps["h"]["params"]) == {"c": False, "m": False}
+    assert addr(imps["a"]["params"]) == {"p": True, "q": True}
+    f, g = m.entries["f"], m.entries["g"]
+    assert addr(f.params) == {"c": False, "p": True, "s.p": True, "s.c": False}
+    assert "addr" not in f.returns and g.returns["addr"] is True

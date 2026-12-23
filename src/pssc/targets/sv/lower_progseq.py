@@ -80,7 +80,7 @@ def sv_type(dtype) -> str:
         return "shortreal" if int(getattr(dtype, "bits", 64)) == 32 else "real"
     if cn == _DT_CHANDLE:
         # `addr_reg_pkg::addr_handle_t` is `typedef chandle addr_handle_t`, and
-        # a typedef leaves no name behind in the IR. The address handle is the
+        # the typedef's name is not looked at here. The address handle is the
         # only chandle a programming-sequence API can reach -- every stdlib
         # function taking one takes an address -- so the mapping is total.
         return "addr_handle_t"

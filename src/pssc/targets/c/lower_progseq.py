@@ -370,7 +370,7 @@ def c_type(dtype) -> str:
     if cn == _DT_FLOAT:
         return "float" if int(getattr(dtype, "bits", 64)) == 32 else "double"
     if cn == _DT_CHANDLE:
-        # `typedef chandle addr_handle_t` -- the typedef name is not in the IR,
+        # `typedef chandle addr_handle_t` -- the typedef name is not looked at,
         # and the address handle is the only chandle this API can reach.
         return "pssc_addr_t"
     if cn == _DT_STRUCT:

@@ -47,9 +47,8 @@ def _type_name(dtype) -> str:
     consumer wanting a C type asks the C target.
 
     One name a reader will look for and not find: `addr_handle_t` reports as
-    `chandle`, because it is `typedef chandle addr_handle_t` and the typedef
-    name does not reach the IR. Reporting the typedef would mean this file
-    inventing a name the model no longer carries.
+    `chandle`, because it is `typedef chandle addr_handle_t` and a
+    typedef is reported as the type it names.
     """
     if dtype is None:
         return "void"

@@ -1,9 +1,9 @@
 """`addr_handle_t` reaches the IR as a chandle, and every projection maps it.
 
 `addr_reg_pkg` spells the address handle `typedef chandle addr_handle_t`. A
-typedef leaves no name behind in the IR, so an argument declared
-`addr_handle_t head` arrives as a bare `DataTypeChandle` -- the projections
-cannot recognize it by name.
+typedef leaves only its name on the `DataTypeChandle` (for a host's typed
+API, which passes an address and an opaque handle differently); an argument
+declared `chandle head` has none. The projections do not look at it.
 
 Before this was handled, every programming-sequence target raised
 `unsupported <lang> type for DataTypeChandle` on any operation taking an
