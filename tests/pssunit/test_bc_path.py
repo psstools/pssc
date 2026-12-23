@@ -177,10 +177,14 @@ component dut_c {
 
 _WITH_STATE = """
 import std_pkg::*;
+import sync_pkg::*;
 component counter_c {
-    int n;
+    channel_c<int> ch;
     function void bump(int by) {
+        int n = 0;
+        (void)ch.try_get(n);
         n = n + by;
+        (void)ch.try_put(n);
         message(LOW, "n=%d", n);
     }
 }

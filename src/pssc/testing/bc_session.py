@@ -42,6 +42,7 @@ def lower(ctx, comp: str, functions: Sequence[str] = (), debug: bool = False,
     from . import check_rewrite
     from . import hooks as _hooks
 
+    _refuse_field_writes(ctx, comp)
     checks = check_rewrite.rewrite(ctx)
     # every mock hook gets an entry, for the platform to run it
     functions = list(functions) + [h for h in _hooks.entry_symbols(ctx, comp)
@@ -76,6 +77,18 @@ def lower(ctx, comp: str, functions: Sequence[str] = (), debug: bool = False,
         #: the ``mock_c`` reaction hooks, registers resolved (``hooks``)
         model.hooks = _hooks.declared(ctx, model)
     return model
+
+
+def _refuse_field_writes(ctx, comp: str) -> None:
+    """Refuse target code that writes a component field: each scenario has
+    its own tree, so such a write is lost when the scenario ends."""
+    from zuspec.be.bc.lower.errors import PssSemanticError
+
+    from ..targets.image_field_writes import refusals
+    writes = refusals(ctx, comp)
+    if writes:
+        raise PssSemanticError("%d write(s) of a component field from target "
+                               "code\n%s" % (len(writes), "\n".join(writes)))
 
 
 def _registers(ctx, comp: str, model,

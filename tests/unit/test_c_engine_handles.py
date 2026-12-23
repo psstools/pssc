@@ -275,20 +275,35 @@ def test_sub_action_pins_match_pyvm(pins):
 
 
 HOOKS = """\
+import sync_pkg::*;
+component count_c {                  // a count that target code may change
+    channel_c<int> ch;
+    function int get() {
+        int v = 0;
+        if (ch.try_get(v)) { (void)ch.try_put(v); }
+        return v;
+    }
+    function void set(int k) {
+        int v = 0;
+        (void)ch.try_get(v);
+        (void)ch.try_put(k);
+    }
+    function void add(int k) { set(get() + k); }
+}
 import function void note(bit[16] v);
 component sub_c {
     action go { }
 }
 component pss_top {
     sub_c s1;
-    bit[8] rs;
-    bit[8] re;
-    exec run_start { rs = rs + 1; note(rs * 16 + re); }
-    exec run_end { re = re + 1; note(rs * 16 + re); }
-    function bit[16] seen() { return rs * 16 + re; }
+    count_c rs;
+    count_c re;
+    exec run_start { rs.add(1); note(seen()); }
+    exec run_end { re.add(1); note(seen()); }
+    function bit[16] seen() { return rs.get() * 16 + re.get(); }
     action xfer {
         rand bit[4] v;
-        exec body { comp.rs = comp.rs + 1; note(comp.rs * 16 + comp.re); }
+        exec body { comp.rs.add(1); note(comp.seen()); }
     }
 }
 """

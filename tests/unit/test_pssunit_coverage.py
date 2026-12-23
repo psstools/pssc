@@ -40,7 +40,7 @@ component pss_top {
         rand bit[4] v;
         constraint v > 3;
         exec body {
-            if (v > 3) { comp.x = 2; }
+            if (v > 3) { int y = 2; }
         }
     }
     action t_t {

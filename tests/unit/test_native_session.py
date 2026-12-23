@@ -765,7 +765,7 @@ def test_buffer_picks_run_alike_on_both_engines(buf_model, symbol, seed):
 
 SUB = """\
 import pssunit_pkg::*;
-component sub_c { int cnt; action A { exec body { comp.cnt += 1; } } }
+component sub_c : mock_c { int cnt; action A { exec body { comp.cnt += 1; } } }
 component t_f : fixture_c {
     rt_c rt;
     int cnt;

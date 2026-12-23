@@ -667,7 +667,7 @@ import target function void hold(bit[32] ns);
 component dma_c {
     static const int NCHAN = 4;
     channel_c<bit[32]> completion[NCHAN];
-    int n_isr;
+    channel_c<int> n_isr;            // one item: the count
     action xfer_a {
         rand bit[8] chan;
         rand bit[32] len;
@@ -692,11 +692,17 @@ component pss_top {
     action other_a { exec body { hold(500); } }
 }
 function void dma_isr(bit[8] chan) {
-    pss_top.dma.n_isr = pss_top.dma.n_isr + 1;
+    int n = 0;
+    (void)pss_top.dma.n_isr.try_get(n);
+    (void)pss_top.dma.n_isr.try_put(n + 1);
     (void)pss_top.dma.completion[chan].try_put(dma_ack_irq(chan));
 }
 export target function dma_isr;
-function int probe() { return pss_top.dma.n_isr; }
+function int probe() {
+    int n = 0;
+    if (pss_top.dma.n_isr.try_get(n)) { (void)pss_top.dma.n_isr.try_put(n); }
+    return n;
+}
 export target function probe;
 """
 

@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **An image refuses target code that writes a component field** (LRM
+  9.1.4.1, 9.1.6, 20.7.3 b), as the operation-model targets do: an action's
+  `exec body`, `run_start`/`run_end`, a `target` or exported function, or a
+  function one of them calls. `pssc build`, `run` and `test` give the place
+  of each write. Each scenario has its own copy of the tree, so such a write
+  was lost when the scenario ended. Keep run-time state in a local, a
+  parameter or a channel (`try_get`, then `try_put`). Components derived from
+  `pssunit_pkg`'s (`fixture_c`, `mock_c`, `rt_c`) are test code and may write
+  their own fields.
 - **`pssc sv-api`: an exported function takes the context first.** It is
   `task f(input chandle ctxt, output T status, input ...)` (LRM 20.4.2).
   Pass the value `executor().get_context()` gave the bench to call into that

@@ -2046,22 +2046,37 @@ def _overlap(tmp_path, dpi):
 # Each also hands the bench its own context, which a later call gives back.
 CTX_PSS = """\
 import executor_pkg::*;
+import sync_pkg::*;
 import target function void host_hold(int id, int n, chandle c);
 import target function void host_tell(int n);
+component count_c {                  // a count that target code may change
+    channel_c<int> ch;
+    function int get() {
+        int v = 0;
+        if (ch.try_get(v)) { (void)ch.try_put(v); }
+        return v;
+    }
+    function void set(int k) {
+        int v = 0;
+        (void)ch.try_get(v);
+        (void)ch.try_put(k);
+    }
+    function void add(int k) { set(get() + k); }
+}
 component pss_top {
-    int n;
-    function void bump(int k) { n = n + k; }
-    function void tell() { host_tell(n); }
-    function void on_irq(int line) { n = n + line; }
+    count_c n;
+    function void bump(int k) { n.add(k); }
+    function void tell() { host_tell(n.get()); }
+    function void on_irq(int line) { n.add(line); }
     action A { exec body {
-        comp.n = 100;
-        host_hold(1, comp.n, executor().get_context());
-        host_hold(3, comp.n, executor().get_context());
+        comp.n.set(100);
+        host_hold(1, comp.n.get(), executor().get_context());
+        host_hold(3, comp.n.get(), executor().get_context());
     } }
     action B { exec body {
-        comp.n = 200;
-        host_hold(2, comp.n, executor().get_context());
-        host_hold(4, comp.n, executor().get_context());
+        comp.n.set(200);
+        host_hold(2, comp.n.get(), executor().get_context());
+        host_hold(4, comp.n.get(), executor().get_context());
     } }
 }
 """

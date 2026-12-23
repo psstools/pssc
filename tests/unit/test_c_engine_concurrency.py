@@ -12,14 +12,29 @@ from .test_c_engine_handles import _C, _Py
 pytest.importorskip("zuspec.rt.eng.host")
 
 MODEL = """\
+import sync_pkg::*;
 import function bit[32] rd(bit[32] a);
+component count_c {                  // a count that target code may change
+    channel_c<int> ch;
+    function int get() {
+        int v = 0;
+        if (ch.try_get(v)) { (void)ch.try_put(v); }
+        return v;
+    }
+    function void set(int k) {
+        int v = 0;
+        (void)ch.try_get(v);
+        (void)ch.try_put(k);
+    }
+    function void add(int k) { set(get() + k); }
+}
 component pss_top {
-    bit[8] n;
-    function bit[8] count() { return n; }
+    count_c n;
+    function bit[8] count() { return n.get(); }
     function bit[8] twice(bit[8] x) { return x + x; }
     action xfer {
         rand bit[8] v;
-        exec body { comp.n = comp.n + 1; v = rd(comp.n); }
+        exec body { comp.n.add(1); v = rd(comp.n.get()); }
     }
 }
 """
