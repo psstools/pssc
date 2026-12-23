@@ -5,10 +5,13 @@ actions: the requests they issue carry ``x``'s row in the image's EXEC table
 (instance order), and the host maps that back to the executor's path.
 """
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
+
 from zuspec.be import bc
-from zuspec.be.bc.interp.host import HostCall
+from zuspec.be.bc.interp.host import CallTable, HostCall
 from zuspec.be.bc.interp.vm import VM
 from zuspec.be.bc.model import ZbcModel
 
@@ -378,3 +381,140 @@ def test_executor_is_the_claimed_one():
     host = ScriptedHost(HostCall(vm, vm.root_frame(model.entry_coro, 0)))
     host.run()
     assert [(s.what, s.executor) for s in host.taken][:2] == [("w@0x8004", 1)] * 2
+
+
+# `get_context()` (LRM 21.7.1.1.1): an executor's context in the scenario that
+# asks. An import handed one can compare it with the context its own request
+# carries, which is what a bench gives a later call back.
+_CONTEXT = """\
+import executor_pkg::*;
+import target function void host_ctx(int id, chandle c);
+component ex_c : executor_c<> { int k; }
+component pss_top {
+    ex_c e0, e1;
+    exec init_down { set_executor(e0); %(init)s }
+    function void who(int id) { host_ctx(id, executor().get_context()); }
+    exec run_start { host_ctx(6, executor().get_context()); }
+    action A {
+        exec pre_solve { %(pre_solve)s }
+        exec body {
+            chandle c;
+            ex_c x;
+            c = executor().get_context();
+            host_ctx(1, c);
+            host_ctx(2, executor().get_context());
+            %(assign)s
+            host_ctx(3, x.get_context());
+            host_ctx(4, comp.e1.get_context());
+            comp.who(5);
+        }
+    }
+}
+"""
+
+
+def _context_model(init="", pre_solve="", assign="x = executor();"):
+    model = _lower(_CONTEXT % dict(init=init, pre_solve=pre_solve, assign=assign),
+                   "pss_top::A")
+    return ZbcModel.from_container(model.to_container())
+
+
+@contextmanager
+def _pyvm_host(model):
+    t = CallTable(VM(model, out=lambda ln: None))
+    yield t.new, t.call, []
+
+
+@contextmanager
+def _c_host(model):
+    from zuspec.rt.eng.host import Engine
+
+    from pssc.testing import native
+    with Engine(native.engine_lib(native.needs_solver(model)), model.to_bytes(),
+                opts="verbosity=0") as eng:
+        said = []
+        eng.on_message(lambda sev, level, text: said.append(text))
+        yield eng.new_obj, eng.call_obj, said
+
+
+def _contexts(host, model):
+    """Two scenarios of ``A`` side by side, a request of each in turn: for
+    each, [(id, value, the request's context, its executor)] and the context
+    of ``e1``; and the message a run-time error ended it with, or None."""
+    from zuspec.be.bc.interp.host import DONE, ERROR, REQS
+    with host(model) as (new, call, said):
+        root = new("pss_top", 0)
+        calls = [call(new("A", root)) for _ in range(2)]
+        got, e1, errors = [[], []], [0, 0], [None, None]
+        live = [0, 1]
+        while live:
+            for i in list(live):
+                r = calls[i].run()
+                if r.status != REQS:
+                    assert r.status in (DONE, ERROR), r
+                    if r.status == ERROR:       # the C engine says why in a message
+                        errors[i] = " ".join([str(r.error or r.exc), *said])
+                    live.remove(i)
+                    continue
+                e1[i] = calls[i].context(1)
+                while (q := calls[i].take()) is not None:
+                    got[i].append((*q.args, q.ctx, q.executor))
+                    calls[i].complete(q.req_id)
+        for c in calls:
+            c.end()
+    return got, e1, errors
+
+
+@pytest.mark.parametrize("host", [_pyvm_host, _c_host], ids=["pyvm", "native"])
+def test_get_context_is_the_context_the_requests_carry(host):
+    got, e1, errors = _contexts(host, _context_model())
+    assert errors == [None, None]
+    for reqs, other in zip(got, e1):
+        assert [r[0] for r in reqs] == [6, 1, 2, 3, 4, 5]
+        assert {r[3] for r in reqs} == {0}                   # all on e0
+        mine = reqs[0][2]
+        assert mine and other and mine != other
+        assert [r[2] for r in reqs] == [mine] * 6
+        assert [r[1] for r in reqs] == [mine] * 4 + [other, mine]
+    # each scenario has its own
+    assert not {got[0][0][2], e1[0]} & {got[1][0][2], e1[1]}
+
+
+@pytest.mark.parametrize("host", [_pyvm_host, _c_host], ids=["pyvm", "native"])
+@pytest.mark.parametrize("assign", ["", "x = null;"], ids=["unassigned", "null"])
+def test_get_context_of_a_null_executor_is_a_run_time_error(host, assign):
+    got, _, errors = _contexts(host, _context_model(assign=assign))
+    assert [r[0] for r in got[0]] == [6, 1, 2]
+    assert "get_context() of a null executor reference" in errors[0]
+
+
+@pytest.mark.parametrize("where", [
+    dict(init="who(9);"),                                   # through a function
+    dict(init="chandle q; q = e0.get_context();"),
+    dict(pre_solve="chandle q; q = executor().get_context();"),
+], ids=["init_function", "init", "pre_solve"])
+def test_get_context_is_refused_before_the_scenario_runs(where):
+    with pytest.raises(Exception, match=r"get_context(\(\)|') is a target function"):
+        _context_model(**where)
+
+_NULL = """\
+import std_pkg::*;
+import executor_pkg::*;
+component ex_c : executor_c<> { }
+component pss_top {
+    ex_c e0;
+    exec init_down { set_executor(e0); }
+    action A {
+        exec body {
+            ex_c x;
+            %s
+            if (x == null) { message(NONE, "null"); } else { message(NONE, "set"); }
+        }
+    }
+}
+"""
+
+
+def test_an_executor_handle_is_null_until_it_is_assigned():
+    assert trace(_NULL % "", "pss_top::A") == ["null"]
+    assert trace(_NULL % "x = executor();", "pss_top::A") == ["set"]
