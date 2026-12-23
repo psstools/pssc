@@ -360,7 +360,7 @@ uses the decisions above:
   - PSS users see `pssvm_if`, in PSS terms, over the generic `zsp_rt_bc`;
   - failures reach a listener callback, and a fatal ends the simulation by
     default;
-  - a second traversal queues;
+  - a second traversal queues (superseded 2026-12-23: it overlaps, §4.1);
   - only exported actions run by name (3.0.7).
 
 Everything named here is **proposed**. Today's equivalents are noted where
@@ -567,6 +567,33 @@ for actions and the *default executor's* API: an export function called on
 it runs on the default executor. PSS's `get_context()` returns a chandle
 that can be passed to an import function, giving the environment an
 executor's API; that comes later. For now, only `create()`'s handle.
+
+**Owner ruling, 2026-12-23: the context is an explicit first argument.** This
+replaces "the user passes no extra handle" of 2026-11-26 above. With several
+scenarios running, the export interface alone no longer says which one a
+call is for. A context is a `chandle` for one executor in one scenario.
+PSS gets it from `executor().get_context()` (LRM 3.1, 21.7.1.1.1) and passes
+it to an import; SV passes it back (D.5.8):
+
+```systemverilog
+e.irq(ctxt, ch);               // the scenario and executor ctxt names
+e.irq(null, ch);               // see the rules below
+e.get_count(ctxt, count, ch);  // context, then the return value, then arguments
+```
+
+- The argument is named `ctxt` (`context` is a reserved word in SV) and has
+  no default. Exported actions take none: starting one creates it.
+- An exported function that returns a value is a task with an `output`
+  (D.5.2 b). The LRM does not say how that combines with the context; the
+  order above is the owner's.
+- `null`, from inside an import or bus access, is the context of that access.
+  Elsewhere it is the one scenario running; with several it is an error that
+  lists them; with none the function runs on a temporary copy of the initial
+  tree, so an interrupt between actions leaves nothing behind.
+- A context whose scenario has ended is an error. Handles are not reused, and
+  `pssvm::is_live(ctxt)` says whether one can still be used.
+- `pssvm::context()` gives the context inside an import or bus access. In a
+  process that the task itself forked it is `null`: read it before forking.
 
 **Owner ruling, 2026-11-26: a default executor is inferred when the model
 defines none.** `executor()` returns it, and every component has it as its
@@ -784,7 +811,8 @@ facade.
 #### 3.0.5 What this view raises
 
 - **One traversal at a time is visible here, and a second one queues**
-  (ruled, §4.1). Two sequences calling `xfer_a` at once run one after the
+  (ruled, §4.1; superseded 2026-12-23: they overlap, each on its own copy of
+  the model). Two sequences calling `xfer_a` at once run one after the
   other, in the order they called. Parallel transfers are `par_xfer_a`,
   written in PSS.
 - **Names** of actions and root candidates: §3.0.7.
@@ -1266,12 +1294,36 @@ shape of `step` and `link`.
 ## 4. Open issues
 
 ### 4.1 Concurrent exported calls: one traversal, many function calls (ruled)
+**Ruling (owner, 2026-12-23): each root action runs as its own scenario.**
+This replaces the ruling of 2026-11-25 below that at most one traversal is
+active, and its queue. The engines take it up with host ABI version 3; the
+contract is be-bc `docs/spec/host-abi.md`, "Scenario lifecycle".
+- **`create()` builds the component tree,** and its result is the *initial
+  tree*. Actions never change it.
+- **Each exported action called from SV gets its own copy** of that tree,
+  with its own pools, resources, flow objects, solver state, channels and
+  executor contexts (LRM 3.1, 20.10.1 b, c). Calls made at the same time
+  overlap. Calls made one after another each start from what `create()` left.
+- **`exec run_start` and `exec run_end` belong to the scenario** (20.1.2), so
+  they run for every root action, before its first body and after its last.
+  The reserved `$run_end` entry goes. One-time setup belongs in `create()`
+  or in the bench.
+- **Component fields are immutable after construction** (9.1.4.1 e, 9.1.6),
+  so target code that writes one is to be refused. Only `mutable` fields
+  change, from solve-time code, and only in the scenario's copy.
+- **Pool and lock exclusion ends at the scenario.** Two scenarios may pick the
+  same DMA channel; share one PSS `parallel`, or arbitrate in the bench.
+- **An interrupt handler names its scenario** with a context: §3.0.2.
+- **No backward compatibility:** no option brings back turns, the queue or
+  the old signatures.
+
 Each call gets its own timebase in C (`pssvm_host.c:769`), and each `HostCall`
 has its own ready queue in pyvm. Several live calls therefore run in
 **separate schedulers over one shared component tree**. That left their
 ordering, their channel interaction and their deadlock detection undefined.
 
-**Ruling (owner, 2026-11-25), refined the same day:** exported *functions*
+**Ruling (owner, 2026-11-25), refined the same day; its rules on traversals are
+superseded by the one of 2026-12-23 above:** exported *functions*
 and exported *action traversals* are separate cases.
 - **At most one action traversal is active at any time.** It is the root
   activation: pools, resources, claims and the cone solve belong to it.
