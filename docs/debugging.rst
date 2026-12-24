@@ -1,20 +1,17 @@
 Debugging
 =========
 
-.. note::
+You can stop a PSS test at a source line or a register access, look at its
+variables and registers, step forwards and backwards, and record a run to
+study or replay later. Three ways in:
 
-   This page is a skeleton. The in-process debug session and the ``pssc
-   dbg`` command line it describes exist; VS Code, traces, replay and time
-   travel come with later work and their sections say so.
+- ``pssc dbg``, from the shell: `Command-line sessions`_;
+- an editor that speaks the Debug Adapter Protocol: `VS Code`_;
+- a Python script: `Debugging from Python`_.
 
-A PSS operation test runs on an engine: pyvm (the Python VM of
-``zuspec-be-bc``) on the host, or the native engine inside a simulation.
-Every engine has a small **debug stub** that knows coroutines, program
-counters and addresses (its protocol is the debug-stub spec,
-``spec/debug-stub.md`` in the ``zuspec-be-bc`` docs). The **debug front end** in ``pssc`` knows what the stub
-does not -- files and lines, register paths, PSS names and expressions -- and
-translates between the two. Debugging needs an image lowered with debug
-information (``debug=True``; ``pssc test`` does this when it debugs).
+The test runs on the Python engine (*pyvm*) by default. A model running in a
+simulation, on the Python or the C engine, is debugged with the same
+commands: `Debugging in a simulation`_.
 
 Breakpoints
 -----------
@@ -92,19 +89,31 @@ literals, function calls, whole structs and strings.
 Debugging from Python
 ---------------------
 
-:class:`pssc.devenv.debug.frontend.DebugSession` is the session the daemon's
-commands and the DAP server will use; tests and scripts can drive it
-directly. It wraps a stub that is not yet attached:
+``DebugSession`` is what ``pssc dbg`` and the editor use; a script can drive it
+directly. This one debugs a call to an operation of the WB DMA model; run it in
+``examples/op_model/tests``:
 
 .. code-block:: python
 
-   from zuspec.be.bc.interp.debug import Stub
-   from pssc.devenv.debug.frontend import DebugSession
-   import pssc.testing.vm as pv
+   from pathlib import Path
 
+   from pssc import driver
+   from pssc.devenv.debug.frontend import DebugSession
+   from pssc.testing import bc_session
+   import pssc.testing.vm as pv
+   from zuspec.be.bc.interp.debug import Stub
+
+   files = [ln for ln in Path("model.f").read_text().split("\n")
+            if ln.endswith(".pss")]
+   model = bc_session.lower(driver.translate(files), "wb_dma_c",
+                            functions=["*"], debug=True)
    fake = pv.RegisterFake()
-   s = pv.Session(model, platform=fake)        # model: lowered with debug=True
+   s = pv.Session(model, platform=fake)
    s.call(s.construct(), "initialize", 0x10000000)
+
+   # the arguments of configure_channel, one per field of its struct
+   params = model.entries["wb_dma_ch_c::configure_channel"].params
+   cfg = [{"cfg.src": 0x105, "cfg.prio": 5}.get(name, 0) for name, _ in params]
 
    def run():
        s.call(s.instance("ch[1]"), "configure_channel", *cfg)
@@ -112,11 +121,13 @@ directly. It wraps a stub that is not yet attached:
    d = DebugSession(Stub(s.vm, run=run), model, platform=fake)
    d.set_breakpoints("configure_channel.pss",
                      [{"line": 46, "condition": "cfg.prio == 5"}])
-   d.set_watches([{"path": "ch[1].regs.csr.prio", "value": 2}])
+   d.set_watches([{"path": "ch[1].regs.csr.prio", "value": 5}])
    d.start()                    # attached, stopped before the first instruction
    stop = d.cont()              # {"event": "stopped", "reason", "source", ...}
-   d.evaluate("cfg.src")
+   d.evaluate("cfg.src")        # 261 (0x105)
    d.scopes()                   # [{"name": "Locals", "ref": ...}, ...]
+   d.cont()                     # stops again: the watch, value 5
+   d.cont()                     # {"event": "exited", "status": "ok", ...}
    d.end()
 
 A run request (``cont``, ``step``) returns one record: ``{"event":
@@ -162,7 +173,7 @@ A session on the WB DMA suite (``examples/op_model/tests``):
    [0] = write dma.regs.int_msk_b = 0x5  (../pss/wb_dma_c/functions/configure_interrupt_routing.pss:34:29)
      ch = 5
      rsvd_31 = 0
-   $ pssc dbg eval 1 + 2
+   $ pssc dbg eval '1 + 2'
    3 (0x3)
    $ pssc dbg next
    session 1: stopped (breakpoint) at prio_a.pss:33 breakpoint 1
@@ -182,6 +193,8 @@ The commands:
 - Where it stopped: ``bt`` (``--thread``), ``locals`` (``--frame``), ``regs
   [PATH]`` and ``eval EXPR`` (both through the back door: the bus log does
   not change), ``bus [-n N]`` (the last bus accesses), ``threads``.
+- ``back`` and ``rc``: step and continue backwards, see `Replay and time
+  travel`_.
 - ``reload`` (``--strict``, ``--cancel``): hot reload. The session's sources
   are lowered again and become its next generation; while the run has not
   ended the new generation is staged (``applied`` false) and the run ends on
@@ -233,10 +246,12 @@ too. With ``PSSC_NO_DAEMON=1`` (or when no daemon can be started) it serves
 the protocol in its own process, and the session lives as long as the
 editor's connection.
 
-The ``pss`` debug type of the ``vscode-pss-support`` extension (still to
-come) runs ``pssc dap``; any DAP client that starts an executable works the
-same way. A ``launch.json`` with one configuration that launches a test and
-one that attaches to a session started by ``pssc dbg start``:
+The `PSS extension for VS Code <https://psstools.github.io/vscode-pss-support/>`_
+does not provide a debugger yet: version 0.4.0 has no ``pss`` debug type. Until
+it does, use ``pssc dbg``, or a DAP client you can configure to start ``pssc
+dap``. The requests it takes, written as a ``launch.json`` with one
+configuration that launches a test and one that attaches to a session started
+by ``pssc dbg start``:
 
 .. code-block:: json
 
@@ -271,7 +286,7 @@ editor has set its breakpoints. ``attach`` without ``session`` takes the
 latest one. Disconnecting ends a session the editor launched and leaves an
 attached one running.
 
-What the editor can do:
+What an editor can do through it:
 
 - Breakpoints on a ``FILE:LINE``, with a condition, a hit count
   (``N``, ``>=N``, ``%N``) or a log message (a logpoint), as in
@@ -324,7 +339,8 @@ so not with ``--no-debug``.
 ``pssc trace show TRACE`` prints one line per event: its index, its
 coroutine (``#N``), its kind, its source location and payload, and the
 source line itself. ``--kind K`` (repeatable) and ``--coro N`` filter the
-list. With the WB DMA suite and a seeded bug::
+list. In the listings below, from the WB DMA suite, ``...`` marks text left
+out. This one is from a model with a bug put in on purpose::
 
     $ pssc trace show .pssunit/traces/wb_dma_fx_c.t_poll_pending.ndjson --kind sanitizer
     trace .pssunit/traces/wb_dma_fx_c.t_poll_pending.ndjson: test wb_dma_fx_c::t_poll_pending seed 1371199115, 179 events
@@ -350,17 +366,17 @@ call, a return) maps to the last located event before it::
     $ pssc trace show .pssunit/traces/wb_dma_fx_c.t_poll_pending.ndjson --line probe_status.pss:39
     trace .pssunit/traces/wb_dma_fx_c.t_poll_pending.ndjson: test wb_dma_fx_c::t_poll_pending seed 1371199115, 179 events
     probe_status.pss:39: run at 125, 126, 156, 157
-       125 #13  stmt       ../pss/wb_dma_ch_c/functions/probe_status.pss:39  scope=wb_dma_ch_c::probe_status  | csr = regs.csr.read();
-       126 #13  access     ../pss/wb_dma_ch_c/functions/probe_status.pss:39  addr=268435552 data=1 reg_id=66 rw=r width=32  | csr = regs.csr.read();
+       125 #13  stmt       ../pss/wb_dma_ch_c/functions/probe_status.pss:39  ... scope=wb_dma_ch_c::probe_status ...  | csr = regs.csr.read();
+       126 #13  access     ../pss/wb_dma_ch_c/functions/probe_status.pss:39  addr=268435552 data=1 fields={...} ... rw=r width=32  | csr = regs.csr.read();
        ...
 
 Source paths are as the model spells them, usually relative to the
 directory ``pssc test`` ran in. ``trace show`` looks for them under each
 ``--source-root DIR``, then the cwd, then the run's directory (two above
 the trace's), then the trace's own. ``--json`` prints one document, schema
-``pssc.trace-show/1`` (``docs/schemas/pssc.trace-show-1.json``).
+``pssc.trace-show/1`` (`its JSON Schema <schemas/pssc.trace-show-1.json>`__).
 
-A trace file is be-bc's NDJSON trace, version 2: a header line
+A trace file has one JSON object per line: a header line
 ``{"zbc_trace": 2, "test": ..., "seed": ...}``, then one event per line
 (``seq``, ``kind``, ``coro``, ``src_ref``, ``detail``) with ``file`` and
 ``line`` added where the event has a location. ``seq`` is the index
@@ -369,9 +385,8 @@ A trace file is be-bc's NDJSON trace, version 2: a header line
 ``--at`` also takes a time with a unit (``--at 1.234us``; fs, ps, ns, us,
 ms, s): the last event at or before it.
 
-``trace show`` also reads the binary form of the same records
-(``.pstrace``: be-bc's ``trace/binary.py``; the C engine writes it), told
-apart by its first bytes. Its events may carry only ``src_ref``, an index
+``trace show`` also reads the binary form of the same records, which the C
+engine writes (``.pstrace``), told apart by its first bytes. Its events may carry only ``src_ref``, an index
 into the model's source table: give the model image the run loaded with
 ``--image FILE.zbc`` (or let the trace header name it, ``image``, relative
 to the trace) and each such event gets its ``file`` and ``line`` as in an
@@ -399,16 +414,20 @@ that made it: ``--platform replay:TRACE`` (:doc:`test-command`) answers
 the test's reads and user imports from the recording, in order, and fails
 the test at the first access or import that is not the recorded one::
 
-    $ pssc test t.pss --trace all --platform sim:dma0   # record
+    $ pssc test t.pss --trace all --platform fake        # record
     $ pssc test t2.pss --platform replay:.pssunit/traces # a changed model
-    t2.pss:31:9: first divergent access (step 2 of 3 recorded): expected
-      write32 0x1000 = 0x5a (t.pss:31), got write32 0x1004 = 0x5a
+    ...
+    FAIL r_f::t_rw
+      t2.pss:15:9: first divergent access (step 1 of 2 recorded): expected write32 0x1000 = 0x5a (t.pss:15), got write32 0x1004 = 0x5a
 
 ``TRACE`` is one test's trace, or the directory of traces, from which each
 test takes its own. Either form is read: NDJSON, as ``pssc test`` and a
 simulation's ``+pssvm.trace`` write it, or the binary ``.pstrace`` form of
 the C engine (whose events have no source line, so the message gives the
-address only). The replay takes the recorded seed unless ``--seed`` is
+address only). A test that calls a platform function of ``pssunit_pkg`` itself, such as
+``base()``, cannot be replayed: it ends with ``needs a platform double, and
+this run has none``. The tests in ``examples/op_model`` are of that kind.
+The replay takes the recorded seed unless ``--seed`` is
 given, and raises the interrupts the recorded run raised at the access or
 import that raised them, so the handler runs at the same point.
 
@@ -431,7 +450,7 @@ be stepped backwards:
     afterwards: *who last wrote this?* It lands at the start of the
     statement that wrote it.
 
-In VS Code, *Step Back* and *Reverse* on the debug toolbar do the same as
+In an editor, *Step Back* and *Reverse* on the debug toolbar do the same as
 ``back`` and ``rc``.
 
 There are no snapshots: going back runs the same run again from its start
@@ -449,6 +468,10 @@ A ``--trace all`` (or ``--trace fail``) trace of a debug image records, for
 each statement, the values it reads and writes, and names the register of
 each bus access. ``pssc trace`` answers three questions from it, with no
 rerun:
+
+Give a register by the path the trace has it under, from the root of the
+test: ``dma.ch[2].regs.csr`` in the WB DMA suite. For a register that is not in
+the trace, the error lists those that are.
 
 ``pssc trace why TRACE REG[.FIELD]``
     where the register's last written value came from: the write, the

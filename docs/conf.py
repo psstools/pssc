@@ -54,3 +54,16 @@ def _assemble_pss_features():
 
 
 _assemble_pss_features()
+
+
+def _copy_schemas(app, exc):
+    """Publish docs/schemas: the pages link to schemas/<name>.json."""
+    import shutil
+    from pathlib import Path
+    if exc is None and app.builder.format == 'html':
+        shutil.copytree(Path(app.srcdir) / 'schemas',
+                        Path(app.outdir) / 'schemas', dirs_exist_ok=True)
+
+
+def setup(app):
+    app.connect('build-finished', _copy_schemas)

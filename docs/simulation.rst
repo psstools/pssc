@@ -11,14 +11,17 @@ ways:
   recompiling the testbench.
 
 Both make the same bus accesses through the same ``<root>_imp_if``.
-Verilator is the simulator checked so far; the engine reaches Python through
-pyhdl-if.
+Verilator is the simulator checked so far. The model runs on the Python engine,
+which needs `pyhdl-if <https://pypi.org/project/pyhdl-if/>`_ (``pip install
+pyhdl-if``), or on the `C engine <Running on the C engine_>`_, which needs no
+Python in the simulator.
 
 The image
 ---------
 
 Build an image that holds every function of the root component, so that each
-API call has an entry:
+API call has an entry. The commands on this page use the WB DMA model; this
+one runs in ``examples/op_model/tests``:
 
 .. code-block:: text
 
@@ -43,8 +46,10 @@ for text, and a facade in place of the generated classes:
 
    $ pssc compile <model .pss files> -t op-model-sv-vm --root wb_dma_c -o gen/
 
-Compile the package with the same ``--target-cfg`` settings the image was
-built with (the WB DMA tests set ``HAVE_EVENT_WAIT=false``): ``create``
+Compile the package with the settings the image was built with. ``pssc build``
+takes them from the sources (``target_cfg.pss`` in the WB DMA example), ``pssc
+compile`` from ``--target-cfg``, so leave ``target_cfg.pss`` out of the files
+you give it. ``create``
 compares the functions the facade calls, with their parameters, against the
 image and refuses an image that differs, naming each change:
 
@@ -89,11 +94,10 @@ them, is in :doc:`runtime-options`.
 
 ``+pssvm.impl`` chooses between the engine and the generated code only: which
 engine runs under ``vm`` is the ``zsp_rt_bc_pkg`` variant the build compiled
-(below), so ``+pssvm.impl=native`` is gone.
+(below).
 
-One binary then runs ``+pssvm.impl=gen`` and ``+pssvm.impl=vm +pssvm.img=wb_api.zbc``;
-pssc's own test checks that the two make the same bus accesses at the same
-times (``tests/unit/test_sv_vm_target.py``).
+One binary then runs ``+pssvm.impl=gen`` and ``+pssvm.impl=vm +pssvm.img=wb_api.zbc``,
+and the two make the same bus accesses at the same times.
 
 Building with Verilator
 -----------------------
@@ -109,16 +113,20 @@ generated package, with pyhdl-if's ``pyhdl_if.sv`` and its library:
 
    $ D=$(pssc sv-pssvm-path); I=$(pssc sv-pssvm-path --rt-bc-incdir)
    $ P=$(pssc sv-pssvm-path --rt-bc py)
-   $ verilator --binary --timing +incdir+<pyhdl-if share>/dpi +incdir+$I -Igen \
+   $ verilator --binary --timing -Wno-fatal --top-module tb \
+       +incdir+<pyhdl-if share>/dpi +incdir+$I -Igen \
        -LDFLAGS -L<pyhdl-if lib dir> -LDFLAGS -lpyhdl_if \
-       -LDFLAGS -Wl,--export-dynamic \
+       -LDFLAGS -Wl,-rpath,<pyhdl-if lib dir> -LDFLAGS -Wl,--export-dynamic \
        -MAKEFLAGS LDFLAGS=-Wl,--no-as-needed,-L<pyhdl-if lib dir>,-lpyhdl_if \
        <pyhdl-if share>/dpi/pyhdl_if.sv $P $D/pssvm_pkg.sv \
        gen/pssc_reg_pkg.sv gen/wb_dma_c_pkg.sv tb.sv
    $ PYTHONPATH=$(pssc sv-pssvm-path --py) obj_dir/Vtb +pssvm.impl=vm +pssvm.img=wb_api.zbc
 
 (``python -c "import hdl_if; print(hdl_if.share(), hdl_if.libs())"`` prints
-the pyhdl-if paths.)
+the pyhdl-if share directory and its library, whose directory is ``<pyhdl-if
+lib dir>``.)
+``-Wno-fatal`` is needed because Verilator gives warnings for the library
+sources, and by default stops on them.
 The ``-MAKEFLAGS`` line puts the pyhdl-if library ahead of the model's
 archive on the link line; without it, a link can fail with ``undefined
 reference to `pyhdl_call_if_invoke_hdl_t'`` (pyhdl-if's DPI exports are in
@@ -146,7 +154,8 @@ needed, and the testbench does not change:
 
    $ D=$(pssc sv-pssvm-path); I=$(pssc sv-pssvm-path --rt-bc-incdir)
    $ C=$(pssc sv-pssvm-path --rt-bc c); L=$(pssc sv-pssvm-path --lib)
-   $ verilator --binary --timing +incdir+$I $C $D/pssvm_pkg.sv \
+   $ verilator --binary --timing -Wno-fatal --top-module tb \
+       +incdir+$I -Igen $C $D/pssvm_pkg.sv \
        gen/pssc_reg_pkg.sv gen/wb_dma_c_pkg.sv tb.sv \
        -LDFLAGS $L -LDFLAGS -Wl,-rpath,$(dirname $L)
    $ obj_dir/Vtb +pssvm.img=wb_api.zbc        # PYTHONPATH not needed
@@ -161,8 +170,7 @@ with a string field) is answered by setting ``req.ret_s[leaf]`` (0 for a
 plain string result), on both engines. The C engine keeps each different text
 it is given until the engine is freed, and refuses, when it loads, an image
 that calls a string method such as ``size()`` or ``upper()`` on a run-time
-string. It also refuses, when it loads, an image whose actions claim addresses (``addr_reg_pkg`` claims): it
-does not keep the claim ledger yet (M14), so run those on pyvm. The generic bench logs the arguments named by
+string. The generic bench logs the arguments named by
 ``+pssvm.tb.str=<import>:<arg>,...`` that way. Server mode, the
 debugger (``+pssvm.dbg_on_fail=1``, ``+pssvm.dbg_start=1``, ``pssc sim
 attach``) and ``pssc sim reload`` work on it as described below; start the
@@ -189,8 +197,8 @@ The ``pssc`` dv-flow package has a task for the image and one that runs it:
      - { name: img, uses: pssc.Image, needs: [pss], with: { root: wb_dma_c, api: true } }
      - { name: test, uses: pssc.Test, needs: [img], with: { k: "smoke*" } }
 
-``pssc.Image`` runs ``pssc build -o`` and emits ``img.zbc`` (the task
-name, or its ``image:`` parameter) as a ``pssVmImage`` fileset. Its other
+``pssc.Image`` runs ``pssc build -o`` and emits ``<package>.img.zbc`` (the
+task's full name, or its ``image:`` parameter) as a ``pssVmImage`` fileset. Its other
 parameters are ``pssc build``'s: ``root``, ``api``, ``sources_in_image``
 (``false`` is ``--no-sources``) and ``args``. ``pssc.Test`` runs
 ``pssc test --image`` on it in pyvm (``k``, ``platform``, ``seed``, ``args``),
@@ -199,7 +207,7 @@ fails when a test fails.
 
 A simulation flow builds the simulator from SystemVerilog only (the
 ``op-model-sv-vm`` facade and the testbench) and gives the run step the image
-(``+pssvm.img=<path to img.zbc>``). The image is never an input of the build, so a
+(``+pssvm.img=<path to the image>``). The image is never an input of the build, so a
 PSS edit rebuilds the image and reruns the simulation without recompiling it.
 ``pssc.Image`` reports its output unchanged when the new image has the same
 bytes as the last one (generation 0, the default, makes a build
@@ -340,7 +348,7 @@ the counts (``passed``, ``failed``) when the last one has.
 .. code-block:: text
 
    $ pssc sim list
-   sim1  tb1  pid 4242  top tb  image /work/wb.zbc
+   sim1  tb1  pid 4242  top -  image wb.zbc
    $ pssc sim run '*prio*'
    PASS  wb_dma_fx_c::t_csr_prio_bits
    sim1: 1 passed, 0 failed
@@ -386,7 +394,7 @@ design state.
    $ pssc build dut.pss t.pss --root tests_c -o /work/rl.zbc
    $ pssc sim reload
    sim1: generation 1 -> 2 (/work/rl.zbc)
-     changed: ['tests_c::t_v']
+     structure: {'added': [], 'changed': [], 'removed': []}
    $ pssc sim run t_v
    PASS  tests_c::t_v
    sim1: 1 passed, 0 failed
@@ -404,7 +412,8 @@ On the C engine the reload is the same, in the simulator itself: a part
 of the component tree that is unchanged (same path, type and fields)
 keeps its state, a new or changed one starts fresh (``--strict`` refuses
 instead). A reload clears the debugger's breakpoints; an attached client
-sets them again. The bench in ``examples/fw_wb_dma_uvm`` shows it:
+sets them again. The bench in `examples/fw_wb_dma_uvm
+<https://github.com/psstools/pssc/tree/main/examples/fw_wb_dma_uvm>`_ shows it:
 ``reload_native.sh`` holds a native cell at start, reloads a rebuilt
 image (``generation 1 -> 2``), and stops at a breakpoint set afterwards.
 
@@ -429,6 +438,9 @@ move until the run goes on.
    $ pssc dbg bt
    $ pssc dbg continue           # the call returns; the run ends
    $ pssc dbg end                # the stub comes off; the simulation goes on
+
+Start the ``pssc sim run`` first and give it a second. A ``pssc dbg continue``
+that arrives before it holds the run back until its own ``--timeout`` is over.
 
 The ``pssc dbg`` commands work as on a ``pssc dbg start`` session (break,
 watch, bt, locals, regs, eval, step, pause), and so does a DAP client on
@@ -519,8 +531,10 @@ Traces and waveforms
 
 With ``+pssvm.trace=DIR`` the runner traces each test run, setup and
 teardown included: its events go to ``DIR/<test-id>.ndjson`` (``::``
-spelled ``.``), the same be-bc NDJSON file ``pssc test --trace`` writes,
-and the runner prints the file:
+spelled ``.``), the same file ``pssc test --trace`` writes, and the runner
+prints its name. The C engine writes ``DIR/<test-id>.pstrace`` instead, a
+binary form the ``pssc trace`` commands also read; give them ``--image
+rl.zbc`` too, for the source lines:
 
 .. code-block:: text
 
@@ -545,7 +559,7 @@ the trace); an engine of your own may leave it out (no trace).
 
 The traces are also the simulation's coverage: ``pssc cov from-trace tr
 --image rl.zbc -o sim.cdb`` counts their statements, branch arms and
-register accesses, and
+register accesses (it needs covsight: ``pip install covsight-core``), and
 ``pssc cov merge`` sums them with a standalone ``pssc test --cov`` run's
 (see :doc:`coverage`).
 
@@ -570,8 +584,8 @@ viewer carry strings; otherwise ``$display`` them on ``seq``.
 The generic bench
 -----------------
 
-zuspec-be-bc ships a bench with no DUT (``share/sv/tb``, top ``pssvm_tb``:
-memory, register file, IRQ source, output channel) that runs any image on the
+pssc ships a bench with no DUT (``pssvm_tb_pkg.sv`` and ``pssvm_tb.sv`` in
+``$(pssc sv-pssvm-path)/tb``, top ``pssvm_tb``: memory, register file, IRQ source, output channel) that runs any image on the
 C engine over DPI-C, or on the Python engine over pyhdl-if. ``+pssvm.img=x.zbc``
 runs the image's tests; with ``+pssvm.tb.entry`` (or ``+pssvm.tb.entry=<name>``) it
 runs one entry instead, by default the image's own root action, and prints
@@ -606,7 +620,7 @@ must fall in, and an access outside all of them, and not a register's, prints
 ``PSSVM-ERROR: memory read|write of <n> bytes at '<addr> outside the image's
 regions``, is not done (a read returns 0) and fails the test running, on
 either engine. ``zuspec.be.bc.bench.plusargs(model)`` builds the argument
-from the image's memory map (the compliance lane passes it).
+from the image's memory map.
 A test preloads and reads back bench memory through pssunit's back door,
 ``mem_poke(addr, data, size)`` and ``mem_peek(addr, size)`` (``size`` in
 bytes): the bench serves them in zero time, with no bus access, on either
@@ -636,13 +650,23 @@ an entry too. The same seed picks the same values in and out of simulation,
 so a bench run can be reproduced standalone from its trace. Seeds are keyed by
 default: adding an unrelated action to a scenario leaves the other actions'
 values unchanged. On the C engine, ``+pssvm.seed_mode=stream`` selects the older
-positional seeds (``run.RunOpts(seed_mode="stream")`` standalone). The compliance lane
-``tests/compliance/test_compliance_bc_sim.py`` runs the corpus this way, one
-bench build for all of it, and checks each passing run's trace against a
-standalone run of the same image and seed. The bench depends only on its SV
-sources and the engine library, never on an image, so one build serves every
-test: the lane stamps the build with a hash of those inputs and reuses it
-while the hash holds.
+positional seeds (``run.RunOpts(seed_mode="stream")`` standalone). The
+bench depends only on its SV sources and the engine library, never on an
+image, so one build serves every test. To build it for the C engine and run an
+image's action ``T``:
+
+.. code-block:: text
+
+   $ D=$(pssc sv-pssvm-path); I=$(pssc sv-pssvm-path --rt-bc-incdir)
+   $ C=$(pssc sv-pssvm-path --rt-bc c); L=$(pssc sv-pssvm-path --lib)
+   $ verilator --binary --timing -Wno-fatal --top-module pssvm_tb \
+       +incdir+$I +incdir+$D/tb $C $D/pssvm_pkg.sv \
+       $D/tb/pssvm_tb_pkg.sv $D/tb/pssvm_tb.sv \
+       -LDFLAGS $L -LDFLAGS -Wl,-rpath,$(dirname $L)
+   $ obj_dir/Vpssvm_tb +pssvm.img=m.zbc +pssvm.tb.entry=T
+   PSSVM-OUT: msg mode=2
+   PSSVM-ENTRY: PASS T
+   PSSVM-TB: done failed=0 accesses=0
 
 Not yet
 -------
