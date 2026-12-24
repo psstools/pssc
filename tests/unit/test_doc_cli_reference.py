@@ -63,6 +63,7 @@ def test_the_page_leaves_the_version_out():
 
 def test_the_page_is_in_the_toctree_and_linked():
     index = (_DOCS / "index.rst").read_text()
-    toctree = index.split(".. toctree::", 1)[1].split("\n\n", 2)[1]
+    toctree = "\n".join(
+        t.split("\n\n", 2)[1] for t in index.split(".. toctree::")[1:])
     assert "   cli-reference" in toctree.splitlines()
     assert "cli-reference.rst" in (_DOCS / "cli.md").read_text()

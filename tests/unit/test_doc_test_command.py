@@ -52,7 +52,8 @@ def test_the_page_is_in_the_toctree():
     """A page outside the toctree is not published, and Sphinx says so only as
     a warning -- which is to say, not at all in a build nobody reads."""
     index = (_DOCS / "index.rst").read_text()
-    toctree = index.split(".. toctree::", 1)[1].split("\n\n", 2)[1]
+    toctree = "\n".join(
+        t.split("\n\n", 2)[1] for t in index.split(".. toctree::")[1:])
     assert "test-command" in toctree.split()
 
 

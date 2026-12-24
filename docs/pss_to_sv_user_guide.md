@@ -5,7 +5,7 @@
 ### From Python
 
 ```python
-from zuspec.fe.pss import generate_sv
+from pssc import generate_sv
 
 files = generate_sv("""
     component top_c {
@@ -21,7 +21,7 @@ print("Generated:", [f.name for f in files])
 ### From PSS files
 
 ```python
-from zuspec.fe.pss import generate_sv_files
+from pssc import generate_sv_files
 
 files = generate_sv_files(
     ["dma.pss", "top.pss"],

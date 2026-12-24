@@ -1,13 +1,15 @@
 # pssc — the PSS compiler
 
+**Documentation: <https://psstools.github.io/pssc/>**
+
 `pssc` compiles [Portable Test and Stimulus Standard](https://www.accellera.org/downloads/standards/portable-stimulus)
 (PSS) source into executable artifacts. It parses PSS with
 [`pssparser`](https://github.com/psstools/pssparser), maps the AST to the
 [Zuspec IR](https://github.com/zuspec/zuspec-ir-core), and lowers that IR to a
 selected **target** via the Zuspec backends.
 
-> `pssc` is the successor to `zuspec-fe-pss`. Migrating? See
-> [docs/migration-from-zuspec-fe-pss.md](docs/migration-from-zuspec-fe-pss.md).
+> `pssc` is the successor to `zuspec-fe-pss`. To migrate, import from `pssc`
+> instead of `zuspec.fe.pss`.
 
 ## Install
 
@@ -45,7 +47,7 @@ pssc.compile("model.pss", target="sv", output_dir="out/")
 ## Output styles
 
 `pssc` is designed to drive PSS to the full set of Zuspec implementation styles
-(see [docs/targets.md](docs/targets.md) for status):
+(`pssc targets` lists them):
 
 | # | Style | `--target` | Status |
 |---|---|---|---|
@@ -86,6 +88,10 @@ source. Each task documents its own parameters in
 
 ## Documentation
 
+The documentation is at <https://psstools.github.io/pssc/>; start with the
+[quickstart](https://psstools.github.io/pssc/quickstart.html). Its sources are
+in `docs/`:
+
 - [docs/cli.md](docs/cli.md) — CLI reference: every option of every target
 - [docs/custom-generator-styles.md](docs/custom-generator-styles.md) — writing a
   style, a backend extension or a target of your own, without forking pssc
@@ -93,10 +99,10 @@ source. Each task documents its own parameters in
   published surfaces promise, and the deprecation window
 - [docs/op-model-manifest.md](docs/op-model-manifest.md) — the `--emit-manifest`
   schema
-- [docs/lowering-call-legality.md](docs/lowering-call-legality.md) — which PSS
+- [docs/design/lowering-call-legality.md](docs/design/lowering-call-legality.md) — which PSS
   calls each target may lower, and what the gate refuses
 - [docs/op-model-c-embedded.md](docs/op-model-c-embedded.md) — the C
   operation-model API on a target with no heap
-- [docs/generator-style-extensions-design.md](docs/generator-style-extensions-design.md)
+- [docs/design/generator-style-extensions-design.md](docs/design/generator-style-extensions-design.md)
   — why the extension seams are where they are
 - [AGENTS.md](AGENTS.md) — working rules for this repository

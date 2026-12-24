@@ -4,10 +4,10 @@
 
 `zsp_rt_pkg` is a self-contained SystemVerilog package that provides
 base classes and utilities for PSS-generated SystemVerilog code.  It
-ships as part of `zuspec-fe-pss` and must be compiled before any
+ships with `pssc` and must be compiled before any
 generated code.
 
-**Location**: `packages/zuspec-fe-pss/src/zuspec/fe/pss/share/sv/zsp_rt_pkg.sv`
+**Location**: `src/pssc/share/sv/zsp_rt_pkg.sv`; `pssc compile --target sv` copies it to the output directory
 
 **Simulator compatibility**: VCS 2024.09+, Questa 2026.1+, Xcelium
 (untested but expected to work).

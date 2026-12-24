@@ -309,7 +309,7 @@ register names its struct by name.
 Every enum a signature, a field or a declaration names, and every enum whose
 item an operation writes:
 
-```json
+```text
 {"name": "wb_dma_status_e",
  "items": [{"name": "WB_DMA_DONE", "value": 0,
             "symbol": "WB_DMA_STATUS_WB_DMA_DONE"}, ...],

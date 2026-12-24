@@ -1,7 +1,7 @@
 PSS to SystemVerilog Backend
 =============================
 
-The ``zuspec-fe-pss`` SV backend translates PSS source into synthesisable
+The ``sv`` target of ``pssc`` translates PSS source into synthesisable
 SystemVerilog 2017 classes that can be compiled directly with VCS, Questa, or
 Xcelium.  The only Zuspec dependency at simulation time is the solver DPI
 library (``libzsp_solver_dpi.so``), and it is only loaded for the small subset
@@ -16,13 +16,13 @@ Quick Start
 
 From Python::
 
-    from zuspec.fe.pss import generate_sv_files
+    from pssc import generate_sv_files
 
     files = generate_sv_files(
         ["dma.pss", "top.pss"],
         output_dir="./sv_out",
     )
-    # Produces: zsp_dpi_pkg.sv, zsp_rt_pkg.sv, zsp_gen_pkg.sv, zsp_filelist.f
+    # Produces: zsp_rt_pkg.sv, zsp_gen_pkg.sv, zsp_filelist.f
 
 Compile and simulate::
 
@@ -41,7 +41,8 @@ Generated Files
 ====================  ============================================================
 File                  Contents
 ====================  ============================================================
-``zsp_dpi_pkg.sv``    DPI import declarations for the Zuspec solver interface.
+``zsp_dpi_pkg.sv``    DPI import declarations for the Zuspec solver interface;
+                      written only when a joint-chain solve needs it.
 ``zsp_rt_pkg.sv``     Runtime classes: ``zsp_action``, ``zsp_component``,
                       ``zsp_resource_pool``, ``zsp_stream_channel``,
                       ``zsp_state_pool``, trace macros.

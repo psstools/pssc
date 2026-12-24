@@ -1,0 +1,11 @@
+import pssunit_pkg::*;
+
+component uart_fx_c : fixture_c {
+    uart_c uart;
+
+    action write_nonzero_a : test_a {
+        activity {
+            do uart_c::write_a;
+        }
+    }
+}

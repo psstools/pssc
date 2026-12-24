@@ -193,7 +193,7 @@ test suite, sync and async, with and without executors. The package form
 costs about 90 ns more per scalar register access and 200 ns more per
 indexed access than the flat methods; the generated root module drops from
 3,751 lines to 36 and imports faster (see
-[the benchmark](design/py-package-reg-objects-bench.md)).
+[the benchmark](https://github.com/psstools/pssc/blob/main/docs/design/py-package-reg-objects-bench.md)).
 
 ### Additions
 

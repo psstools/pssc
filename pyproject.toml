@@ -95,6 +95,11 @@ test = [
 # `pssc test --reg-semantics FILE.rdl` reads SystemRDL with it
 rdl = ["systemrdl-compiler"]
 
+[project.urls]
+Homepage = "https://psstools.github.io/pssc/"
+Documentation = "https://psstools.github.io/pssc/"
+Source = "https://github.com/psstools/pssc"
+
 [project.scripts]
 pssc = "pssc._entry:main"
 

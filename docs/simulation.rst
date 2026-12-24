@@ -53,7 +53,7 @@ image and refuses an image that differs, naming each change:
    PSSVM-ERROR: wb_dma_c_root_vm::create: image API differs: wb_dma_c::notify_irq: not in the image
 
 Choosing the implementation at run time: ``+pssvm.impl``
--------------------------------------------------------
+--------------------------------------------------------
 
 ``--with-gen`` puts op-model-sv's whole package and the facade in one
 package, and adds ``<root>_root_sel #(Timp)::create(eng, imp, <ctor args>)``.

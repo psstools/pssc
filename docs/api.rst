@@ -4,15 +4,18 @@ API
 Top-Level Package
 =================
 
-The public package entrypoint is `zuspec.fe.pss`.
+The public package is ``pssc``.
 
 Primary exports
 ===============
 
+- `compile`, `CompileResult`, `CompileError`
 - `Parser`
 - `ParseException`
 - `load_pss`
 - `load_pss_files`
+- `generate_sv`
+- `generate_sv_files`
 - `PssTranslationError`
 - `AstToIrTranslator`
 - `AstToIrContext`
@@ -22,20 +25,21 @@ Primary exports
 Responsibilities
 ================
 
-`zuspec-fe-pss` is responsible for:
+``pssc`` is responsible for:
 
 - obtaining parser ASTs through `pssparser`
 - translating parser AST nodes into Zuspec IR
 - building executable Python runtime classes from the translated IR
 
 Parser-specific APIs such as grammar coverage, AST structure internals, and the
-parser CLI are documented in the sibling `packages/pssparser/docs` tree.
+parser CLI are in the
+`pssparser documentation <https://psstools.github.io/pssparser/>`__.
 
 Translation Modules
 ===================
 
-`zuspec.fe.pss.ast_to_ir`
--------------------------
+``pssc.ast2ir``
+---------------
 
 Contains the AST-to-IR translation pipeline.
 
@@ -44,8 +48,8 @@ Key public types:
 - `AstToIrTranslator`
 - `AstToIrContext`
 
-`zuspec.fe.pss.ir_to_runtime`
------------------------------
+``pssc.runtime``
+----------------
 
 Contains the IR-to-runtime conversion layer.
 
@@ -59,9 +63,7 @@ Typical Usage
 
 .. code-block:: python
 
-   from zuspec.fe.pss import Parser
-   from zuspec.fe.pss.ast_to_ir import AstToIrTranslator
-   from zuspec.fe.pss.ir_to_runtime import IrToRuntimeBuilder
+   from pssc import AstToIrTranslator, IrToRuntimeBuilder, Parser
 
    parser = Parser()
    parser.parses([("inline.pss", "struct S { int a; }")])

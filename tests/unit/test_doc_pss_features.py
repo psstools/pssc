@@ -2,7 +2,7 @@
 
 The survey's area files (``docs/design/pss-features-work/``) are the source;
 ``assemble.py`` there builds the page, and ``docs/conf.py`` runs it on every
-Sphinx build and publishes the result beside the HTML.
+Sphinx build and publishes the result as a page.
 """
 import importlib.util
 import subprocess
@@ -34,7 +34,8 @@ def test_the_page_assembles_from_the_area_files(tmp_path):
 def test_the_docs_build_generates_and_publishes_it():
     conf = (_ROOT / "docs" / "conf.py").read_text()
     assert "pss-features-work" in conf
-    assert "html_extra_path = ['pss-features.md']" in conf
+    index = (_ROOT / "docs" / "index.rst").read_text()
+    assert "\n   pss-features\n" in index
 
 
 def test_the_generated_page_is_not_tracked():

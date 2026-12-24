@@ -1,0 +1,24 @@
+import std_pkg::*;
+
+component uart_c {
+    action write_a {
+        rand bit[8] data;
+        constraint data != 0;
+
+        exec body {
+            message(LOW, "write %d", data);
+        }
+    }
+}
+
+component pss_top {
+    uart_c uart;
+
+    action three_writes_a {
+        activity {
+            repeat (3) {
+                do uart_c::write_a;
+            }
+        }
+    }
+}

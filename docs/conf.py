@@ -1,6 +1,7 @@
 # Configuration file for the Sphinx documentation builder.
 
 import os
+import re
 import sys
 
 project = 'pssc'
@@ -13,18 +14,23 @@ project_dir = os.path.dirname(
 
 sys.path.insert(0, os.path.join(project_dir, "src"))
 
-extensions = []
+# myst_parser: the user guides are partly Markdown. pygments-pss needs no entry
+# here: it registers the `pss` lexer through its Pygments entry point.
+extensions = ['myst_parser']
+myst_heading_anchors = 4
 
 templates_path = ['_templates']
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+# design/, research/ and the release plan are working notes, not user docs.
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store',
+                    'design', 'research', 'release-plan-*.md']
 
-html_theme = 'alabaster'
+html_theme = 'furo'
+html_baseurl = 'https://psstools.github.io/pssc/'
 html_static_path = []
 
 # docs/pss-features.md is generated from the survey's area files
-# (docs/design/pss-features-work/) at every build, and published beside the
-# HTML. It is not tracked: edit the area files, never the page.
-html_extra_path = ['pss-features.md']
+# (docs/design/pss-features-work/) at every build, and is a page of its
+# own. It is not tracked: edit the area files, never the page.
 
 
 def _assemble_pss_features():
@@ -34,7 +40,14 @@ def _assemble_pss_features():
     spec = importlib.util.spec_from_file_location("pss_features_assemble", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    mod.main(os.path.join(project_dir, "docs", "pss-features.md"))
+    page = os.path.join(project_dir, "docs", "pss-features.md")
+    mod.main(page)
+    # The page marks its sections with <a id="...">; MyST resolves a link only
+    # to a target it knows.
+    with open(page, encoding="utf-8") as f:
+        text = f.read()
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(re.sub(r'<a id="([\w-]+)"></a>', r'(\1)=', text))
 
 
 _assemble_pss_features()

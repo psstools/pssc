@@ -1,11 +1,11 @@
-# pssc CLI reference
+# CLI guide
 
 ```
 pssc [--version] <command> ...
 ```
 
 Every command and option, generated from `pssc help --json`, is listed in
-[cli-reference.rst](cli-reference.rst); this page is the guide.
+[the option reference](cli-reference.rst); this page is the guide.
 
 Exit codes: `0` success · `1` user error (unknown target, parse/translate
 failure) · `2` internal error. `pssc test` has its own codes — see
@@ -80,7 +80,7 @@ pssc compile SOURCES... [-t TARGET] [-o DIR] [--dump-ir FILE] [-q] [target-opts]
 | `-o, --output-dir` | output directory, created if absent (default `.`) |
 | `--dump-ir FILE` | also write the canonical IR `Context` as YAML to `FILE` |
 | `-q, --quiet` | do not print written file paths |
-| `--allow EXT` | accept the pssparser language extension `EXT` in every source (repeatable; see [Diagnostics](#allow--accepting-a-language-extension)) |
+| `--allow EXT` | accept the pssparser language extension `EXT` in every source (repeatable; see [Diagnostics](#--allow--accepting-a-language-extension)) |
 | `--target-cfg NAME=VALUE` | override what the target publishes as `target_cfg_pkg` (repeatable; see below) |
 | `--no-comments` | do not carry the PSS source's comments into the generated code (see below) |
 | `--keep-detached-comments` | also carry the comments a blank line detaches from a statement in a procedural body (see below) |
@@ -243,7 +243,7 @@ Per-target options (contributed by each target's `add_args`):
 | Target | Option | Description |
 |---|---|---|
 | `python` | `--emit {none,repr,pickle}` | on-disk artifact: none (in-memory only), `repr` (class-name manifest `pss_classes.txt`), `pickle` (`pss_classes.pkl`). Default `none`. |
-| `sv` | `--projection {oo_api,harness}` | package shape: `oo_api` (export API + factory, default) or `harness` (standalone `zsp_test_top`). See [exported-actions-sv.md](exported-actions-sv.md) |
+| `sv` | `--projection {oo_api,harness}` | package shape: `oo_api` (export API + factory, default) or `harness` (standalone `zsp_test_top`). |
 | `sv` | `--export-action PATTERN` | expose the action on `export_api_if` (repeatable; default: auto-detected root). A name, or a glob over qualified names (`*` within one `::` segment, `**` across); see [`pssc image`](#pssc-image) |
 | `sv` | `--package-name NAME` | generated package name (default `zsp_gen_pkg`) |
 | `sv` | `--no-rt-pkg` | do not emit the bundled `zsp_rt_pkg.sv` runtime package |

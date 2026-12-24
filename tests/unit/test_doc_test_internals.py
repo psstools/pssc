@@ -33,7 +33,8 @@ def text() -> str:
 
 def test_the_page_is_in_the_toctree():
     index = (_DOCS / "index.rst").read_text()
-    toctree = index.split(".. toctree::", 1)[1].split("\n\n", 2)[1]
+    toctree = "\n".join(
+        t.split("\n\n", 2)[1] for t in index.split(".. toctree::")[1:])
     assert "test-internals" in toctree.split()
 
 

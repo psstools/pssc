@@ -1,71 +1,133 @@
-pssc Documentation
-==================
+pssc
+====
 
-`pssc` compiles PSS source into SystemVerilog, C, C++ and Python. It bundles the
-`zuspec-fe-pss` front end, which translates PSS into Zuspec IR; parsing and AST
-construction live in the separate `pssparser` package.
+``pssc`` is a compiler for the Accellera Portable Test and Stimulus Standard
+(PSS). It runs a PSS model directly, or turns it into SystemVerilog, C, C++ or
+Python. It is for:
 
-Overview
---------
+* **Verification engineers** who want the scenarios in a PSS model to run in a
+  SystemVerilog or UVM bench.
+* **Firmware and driver developers** who want a programming API (C, C++, Python
+  or SystemVerilog) generated from a PSS description of a device's registers
+  and operations.
+* **PSS authors** who want to run and unit-test a model with no simulator and no
+  C compiler.
 
-This package covers:
+.. code-block:: console
 
-- loading PSS through `pssparser` and translating parser AST nodes to Zuspec IR
-- building runnable Python classes from that IR
-- generating scenario code and operation-model programming APIs for the
-  supported targets
-- the extension surfaces a third party uses to add a target or a style of its
-  own, without forking pssc
+   $ pip install pssc
+
+pssc needs Python 3.12 or later. This model writes three random, non-zero bytes:
+
+.. literalinclude:: examples/uart.pss
+   :language: pss
+   :caption: uart.pss
+
+Run it. The seed selects the random values, so the same seed gives the same run:
+
+.. code-block:: console
+
+   $ pssc run uart.pss --root pss_top::three_writes_a --seed 1
+   write 40
+   write 254
+   write 11
+   PASS pss_top::three_writes_a seed=1
+
+Generate SystemVerilog classes from the same file:
+
+.. code-block:: console
+
+   $ pssc compile uart.pss --target sv -o out/
+   out/zsp_rt_pkg.sv
+   out/zsp_gen_pkg.sv
+   out/zsp_filelist.f
+
+Where to go next
+----------------
+
+* :doc:`quickstart`: run, test and compile this model, from the command line and
+  from Python.
+* :doc:`tutorial`: write tests for the operations of a DMA engine.
+* :doc:`first-scenario-in-simulation`: take one scenario from a standalone test
+  to a UVM bench around RTL.
+* :doc:`progseq`: generate a programming API from a register model.
+* :doc:`cli`: the commands, with examples and exit codes.
+* :doc:`pss-features`: which PSS 3.1 features are supported.
 
 .. toctree::
-   :maxdepth: 2
-   :caption: Contents:
+   :maxdepth: 1
+   :caption: Getting started
 
    quickstart
    tutorial
-   api
+   first-scenario-in-simulation
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Testing PSS
+
    test-command
-   cli-reference
    writing-tests
-   randomization
-   activities-bc
+   annotations
    action-functions
    platform-doubles
    coverage
    debugging
    hot-reload
-   simulation
    python-host
-   runtime-options
    ctrf-report
-   test-internals
-   annotations
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Scenarios in simulation
+
+   simulation
+   runtime-options
+   activities-bc
+   randomization
    pss_to_sv
+   pss_to_sv_user_guide
+   sv_runtime_library
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Programming APIs
+
    progseq
+   op-model-c-embedded
+   op-model-manifest
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Reference
+
+   cli
+   cli-reference
+   pss-features
+   pss-feature-support
+   release-notes
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Extending pssc
+
+   custom-generator-styles
+   extension-stability
+   api
    progseq_design
+   test-internals
 
-Markdown guides
----------------
+Related tools
+-------------
 
-These pages are Markdown and are read from the source tree; they are not part of
-the toctree above because this build has no Markdown parser configured.
-
-- ``docs/custom-generator-styles.md`` — adding a style, a backend extension or a
-  target of your own
-- ``docs/extension-stability.md`` — what the published surfaces promise, and the
-  deprecation window
-- ``docs/first-scenario-in-simulation.md`` — tutorial: one PSS scenario on the
-  register fake, a PSS mock, a Python model and a UVM bench around RTL
-- ``pssc.targets.call_legality`` — which PSS calls each target may lower
-- ``docs/op-model-c-embedded.md`` — the C operation-model API with no heap
-- ``docs/op-model-manifest.md`` — the ``--emit-manifest`` schema
-- ``docs/cli.md`` — CLI guide (examples, exit codes); the option-by-option
-  reference, generated, is :doc:`cli-reference`
-- ``docs/pss-features.md`` — every PSS 3.1 feature, by LRM clause, with what
-  bc (the Python interpreter) and the op-model profile support and the test
-  that shows it
-
-``docs/design/`` holds the design notes and implementation plans the shipped
-source cites by section. They are archived working notes, not guides: each
-carries a banner saying so, and the code is the authority where the two
-disagree.
+* `pssparser <https://psstools.github.io/pssparser/>`__: the parser pssc uses;
+  its command checks PSS source for errors.
+* `VS Code PSS support <https://psstools.github.io/vscode-pss-support/>`__:
+  editing, diagnostics and navigation for PSS.
+* `peakrdl-pss <https://psstools.github.io/peakrdl-pss/>`__: generates a PSS
+  register model from SystemRDL.
+* `psslift <https://psstools.github.io/psslift/>`__: writes PSS models from
+  existing C drivers.
+* `sphinx-pss <https://psstools.github.io/sphinx-pss/>`__: documents PSS models
+  in Sphinx.
+* `All psstools projects <https://psstools.github.io/>`__
