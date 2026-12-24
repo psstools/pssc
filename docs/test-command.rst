@@ -674,7 +674,7 @@ option                  effect
 ``--drop FILE|IDS``     run with these actions' effects switched off: stim ids,
                         comma separated, or a ``--reduce`` file; same seed and
                         plan; ``--engine py`` only
-``-v``, ``--verbose``  per-test detail: qualified name, traceback
+``-v``, ``--verbose``   per-test detail: qualified name, traceback
 ``-q``, ``--quiet``     summary line only
 ======================= =======================================================
 

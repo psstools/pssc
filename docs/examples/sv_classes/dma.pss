@@ -1,0 +1,41 @@
+import std_pkg::*;
+
+package dma_api {
+    // Written in SystemVerilog, in the testbench.
+    import target function void start_transfer(bit[32] src, bit[16] len);
+}
+
+resource channel_r { }
+buffer packet_b { rand bit[16] len; }
+
+component dma_c {
+    import dma_api::*;
+
+    pool [4] channel_r channels;
+    bind channels *;
+    pool packet_b packets;
+    bind packets *;
+
+    action make_a {
+        output packet_b pkt;
+        constraint pkt.len in [64..1500];
+    }
+
+    action send_a {
+        input packet_b pkt;
+        lock channel_r ch;
+        rand bit[32] src;
+        constraint src % 4 == 0;
+        exec body {
+            start_transfer(src, pkt.len);
+        }
+    }
+
+    action test_a {
+        activity {
+            make: do make_a;
+            send: do send_a;
+            bind make.pkt send.pkt;
+        }
+    }
+}

@@ -86,7 +86,6 @@ Where to go next
    activities-bc
    randomization
    pss_to_sv
-   pss_to_sv_user_guide
    sv_runtime_library
 
 .. toctree::

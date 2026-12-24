@@ -9,8 +9,7 @@ generated code.
 
 **Location**: `src/pssc/share/sv/zsp_rt_pkg.sv`; `pssc compile --target sv` copies it to the output directory
 
-**Simulator compatibility**: VCS 2024.09+, Questa 2026.1+, Xcelium
-(untested but expected to work).
+[Generate SystemVerilog classes](pss_to_sv.rst) shows how the generated code is used.
 
 ---
 
@@ -42,6 +41,7 @@ Base class for all generated PSS action classes.
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `body` | `virtual task body()` | Action body (override in generated code) |
+| `activity` | `virtual task activity()` | Runs the action; calls `body()` by default |
 | `pre_solve` | `virtual function void pre_solve()` | Called before randomization |
 | `post_solve` | `virtual function void post_solve()` | Called after randomization |
 
@@ -80,6 +80,9 @@ Manages a fixed-size pool of resource instances with lock/share semantics.
 | `lock` | `task lock(int id)` | Blocking exclusive lock (waits on semaphore) |
 | `force_lock` | `function void force_lock(int id)` | Immediate lock for pre-assigned head actions |
 | `unlock` | `function void unlock(int id)` | Release exclusive lock |
+| `get` | `function T get(int id)` | Returns instance `id` |
+| `claim` | `function int claim()` | Locks any free instance; returns its index, or -1 |
+| `claim_shared` | `function int claim_shared()` | Shares any available instance; returns its index, or -1 |
 | `try_share` | `function bit try_share(int id)` | Non-blocking shared access attempt |
 | `unshare` | `function void unshare(int id)` | Release shared access |
 
@@ -123,8 +126,8 @@ Controlled by `zsp_rt_pkg::zsp_rt_verbosity` (default: 1).
 - 1: Action-level tracing (default)
 - 2: Resource-level tracing
 
-Set at runtime via plusarg: `+pssvm.verbosity=2`
-(requires user code to parse and assign `zsp_rt_pkg::zsp_rt_verbosity`).
+Set it from the testbench: `zsp_rt_pkg::zsp_rt_verbosity = 2;`. The package reads no
+plusargs itself.
 
 ---
 
