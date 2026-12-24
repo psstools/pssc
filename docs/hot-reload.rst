@@ -13,6 +13,7 @@ that failed half way can be fixed and its next call runs the new code.
    $ # ... edit a .pss file of the model ...
    $ pssc dbg reload
    session 1: generation 1 -> 2 (staged until the run ends)
+     structure: {'added': [], 'removed': [], 'changed': []}
 
 In Python, ``bc_session.Session.reload(model)`` does the same with a model
 you lowered yourself. A simulation in server mode takes a rebuilt image with
@@ -40,8 +41,9 @@ Staged and applied
 A reload applies at once when no call is running. During a call (a run that
 has not ended, under ``pssc dbg``) it is **staged**: ``applied`` is false
 and the run ends on the generation it started with; the new one applies when
-the call returns. ``--cancel`` ends the running call instead and applies at
-once.
+the call returns. A run stopped in the debugger cannot be ended early, so
+``--cancel`` is refused there: let the run finish (``pssc dbg run``), or end
+the session and start again.
 
 Each applied reload raises a ``reload`` trace event (old and new generation,
 the migrated paths, the structural changes).
@@ -77,8 +79,8 @@ event. A refusal is a failed response whose ``body.error`` is the object
 above. The ``initialize`` reply lists the request under
 ``pssc.requests``. An editor binds it to its *Apply change* command.
 
-Only ``pssc dbg`` sessions (pyvm) take it for now: a simulation is reloaded
-with ``pssc sim reload`` until the debugger can attach to one.
+This works for sessions started with ``pssc dbg start``. A session attached to
+a simulation refuses it; reload the simulation with ``pssc sim reload``.
 
 Coverage across generations
 ---------------------------
@@ -88,6 +90,3 @@ by the image's program counters, so the hits before and after a reload
 count on the same points. A point takes the new generation's file and line;
 a statement the edit added is a new point with its own hits. See
 :doc:`coverage`.
-
-The engine side (checks, bus-isolated construction, migration) is specified
-in be-bc's spec, ``packages/zuspec-be-bc/docs/spec/generations.md``.

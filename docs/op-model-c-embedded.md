@@ -8,8 +8,9 @@ register accessors, an operation per model function, and a struct per component.
 The output targets a part with no heap, no scheduler, and no C library beyond
 freestanding C99.
 
-For the flag reference see [`progseq.rst`](progseq.rst); this document is the
-guide.
+For the options see [the programming API guide](progseq.rst); this page is for
+those who use the result. The examples use the WISHBONE DMA model in
+[`examples/op_model`](https://github.com/psstools/pssc/tree/main/examples/op_model).
 
 ---
 
@@ -21,8 +22,8 @@ pssc compile -t op-model-c --root wb_dma_c --prefix wb_dma \
     model/*.pss -o gen/
 ```
 
-writes `gen/wb_dma.h`, `gen/wb_dma.c` (unless `--header-only`), and the core seam
-headers. Then:
+writes `gen/wb_dma.h`, `gen/wb_dma.c` and `gen/wb_dma_regs.h` (one
+`gen/wb_dma.h` with `--header-only`), and the core seam headers. Then:
 
 ```c
 #include "wb_dma.h"
@@ -39,13 +40,15 @@ int dma_copy(uint32_t src, uint32_t dst, uint16_t words) {
     cfg.src = src; cfg.dst = dst; cfg.tot_sz = words;
     cfg.int_on_done = 1;
 
-    return wb_dma_ch_transfer_single(ch, cfg) == WB_DMA_DONE ? 0 : -1;
+    return wb_dma_ch_transfer_single(ch, &cfg)
+               == WB_DMA_STATUS_WB_DMA_DONE ? 0 : -1;
 }
 ```
 
 A type keeps its PSS name -- the component `wb_dma_c`, the struct
 `wb_dma_ch_cfg_s`, the enum `wb_dma_status_e` -- and a function is
-`<prefix>_<name>`, where `--prefix` names the root's functions and files and
+`<prefix>_<name>`. An enum item is prefixed with its enum's name, so
+`WB_DMA_DONE` of `wb_dma_status_e` is `WB_DMA_STATUS_WB_DMA_DONE`. Here `--prefix` names the root's functions and files and
 each other component's prefix is its type name without `_c`. `--prefix-map
 TYPE=NAME` renames a component's type AND its functions; it is how two
 components with one name in different packages are told apart. C has one
@@ -226,22 +229,25 @@ code, put them in a header in your own tree, where they are reviewable.
 
 ## 7. Footprint
 
-Measured on the WISHBONE DMA model (20 functions, 4 channels), `-Os`,
-`--lifecycle static`:
+Measured on the WISHBONE DMA model (4 channels) with GCC on x86-64, `-Os`,
+`--lifecycle static`, all operations kept:
 
 | | |
 |---|---|
-| `.text` | ~1.4 KB |
+| `.text`, default (`mmio`) | about 2.0 KB |
+| `.text`, `--message-style none` | about 1.4 KB |
+| `.text`, `--link-style vtable` | about 2.6 KB |
 | `sizeof(wb_dma_c)` | 248 bytes (64-bit addresses) |
-| undefined symbols | `pssc_message`, `memset` |
+| undefined symbols | `pssc_message` (none with `--message-style none`) |
 
-`memset` is required of a freestanding implementation (C99 §4), so it is not an
-extra dependency.
+A compiler may also call `memset`, which C requires of a freestanding
+implementation.
 
-Two knobs matter:
+Two more knobs matter:
 
 - **`--addr-bits 32`** narrows `pssc_addr_t`. On a 32-bit target this is −20
-  bytes of RAM and about −15% of `.text`. Measuring it on an x86-64 host shows
+  bytes of RAM and about −7% of `.text` (`gcc -m32`, `--link-style vtable`).
+  Measuring it on an x86-64 host shows
   *nothing* — alignment padding absorbs the saving — so measure on the part.
 - **`-ffunction-sections -Wl,--gc-sections`** drops operations you never call.
   Verified to work: the linker removes them cleanly.

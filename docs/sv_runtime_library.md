@@ -7,7 +7,8 @@ base classes and utilities for PSS-generated SystemVerilog code.  It
 ships with `pssc` and must be compiled before any
 generated code.
 
-**Location**: `src/pssc/share/sv/zsp_rt_pkg.sv`; `pssc compile --target sv` copies it to the output directory
+`pssc compile --target sv-native` copies `zsp_rt_pkg.sv` to the output directory
+(`--no-rt-pkg` leaves it out).
 
 [Generate SystemVerilog classes](pss_to_sv.rst) shows how the generated code is used.
 
@@ -45,6 +46,11 @@ Base class for all generated PSS action classes.
 | `pre_solve` | `virtual function void pre_solve()` | Called before randomization |
 | `post_solve` | `virtual function void post_solve()` | Called after randomization |
 
+### `pss_action_run_if`
+
+Interface class with one method, `pure virtual task run()`. It lets a testbench
+keep different exported actions in one list and run them the same way.
+
 ### `zsp_resource`
 
 Base class for PSS resource types.
@@ -77,7 +83,7 @@ Manages a fixed-size pool of resource instances with lock/share semantics.
 | `new` | `function new(int pool_size)` | Construct pool with `pool_size` instances |
 | `pool_size` | `function int pool_size()` | Returns number of instances |
 | `try_lock` | `function bit try_lock(int id)` | Non-blocking exclusive lock attempt |
-| `lock` | `task lock(int id)` | Blocking exclusive lock (waits on semaphore) |
+| `lock` | `task lock(int id)` | Blocking exclusive lock; waits for another `lock`, not for shared users |
 | `force_lock` | `function void force_lock(int id)` | Immediate lock for pre-assigned head actions |
 | `unlock` | `function void unlock(int id)` | Release exclusive lock |
 | `get` | `function T get(int id)` | Returns instance `id` |
@@ -99,6 +105,12 @@ Mailbox-based channel for stream flow-object producer/consumer patterns.
 ### `zsp_state_pool #(type T = zsp_state)`
 
 Persistent state storage with read/write access and semaphore protection.
+
+| Member | Type | Description |
+|--------|------|-------------|
+| `current` | `T` | The state now |
+| `previous` | `T` | The state before the last write (null until then) |
+| `initialized` | `bit` | Set by the first write |
 
 | Method | Signature | Description |
 |--------|-----------|-------------|

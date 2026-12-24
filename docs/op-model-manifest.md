@@ -85,7 +85,7 @@ style is not. For `op-model-c`:
 "settings": {
   "addr_bits": 64,
   "lifecycle": "malloc",
-  "link_style": "vtable",
+  "link_style": "mmio",
   "prefix": "dma_engine",
   "reg_style": "bitfields"
 }
@@ -98,11 +98,14 @@ manifests are comparable.) A target that publishes no ABI settings writes `{}`.
 
 ```json
 "files": [
-  {"name": "dma_engine.h", "role": "generated"},
-  {"name": "dma_engine.c", "role": "generated"},
-  {"name": "pssc_mem.h",   "role": "runtime"}
+  {"name": "dma_engine.h",      "role": "generated"},
+  {"name": "dma_engine_regs.h", "role": "generated"},
+  {"name": "dma_engine.c",      "role": "generated"},
+  {"name": "pssc_mem.h",        "role": "runtime"}
 ]
 ```
+
+(abridged: the other runtime headers follow.)
 
 Order is the order the target returned, which is a **compilation order** for
 some targets, so it is recorded rather than sorted. `role` distinguishes what
@@ -352,8 +355,10 @@ target writes `[]`.
 ## What the manifest does not contain
 
 * **Bodies.** It describes the API, not what the operations do.
-* **Actions and constraints.** The operation model is the target-facing
-  projection of a PSS model, and by design excludes them on every target.
+* **Constraints, and actions in general.** The operation model is the
+  target-facing projection of a PSS model, and by design excludes them. An
+  action named with `--export-action` is the exception: it is in `entries`
+  (`op-model-sv` and `op-model-py` only).
 * **Anything language-specific.** No C types, and no generated symbol names
   except an enum item's `symbol`, which is there because each target spells
   items differently. If you need the spelling of a generated accessor, the

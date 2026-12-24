@@ -1,21 +1,23 @@
-Programming-Sequence Generation (SystemVerilog / C / C++ / Python)
-==================================================================
+Generate a programming API (SystemVerilog, C, C++, Python)
+==========================================================
 
-The ``op-model-sv`` target turns a PSS **component tree** — a register model plus
-the driver/operation routines layered on it — into a reusable **SystemVerilog
-programming API**. A SV/UVM consumer can then write::
+The ``op-model-*`` targets turn a PSS **component tree** (a register model plus
+the driver operations layered on it) into a reusable **programming API**. With
+``op-model-sv``, a SystemVerilog or UVM testbench can then write::
 
-   status = dma.mem_to_mem_copy(.channel(5), .src_addr(s), .dst_addr(d), .num_bytes(4096));
+   dma.mem_to_mem_copy(status, .channel(5), .src(s), .dst(d), .nbytes(4096));
 
-and have it run the exact register-programming sequence the PSS describes,
-expressed against an abstract bus the consumer supplies (front-door BFM,
-backdoor poke, or a C model — unchanged).
+and have it run the exact register sequence the PSS describes, on a bus the
+testbench supplies: a front-door BFM, a backdoor poke or a C model.
 
-The worked example throughout is the WISHBONE DMA model shipped as package data
-in ``src/pssc/testing/models/`` (``dma_regs.pss`` + ``dma_engine.pss``). It
-travels in the wheel, so the commands below work from an installed pssc as well
-as from a checkout; :func:`pssc.testing.op_model_sources` returns the two paths
-in dependency order wherever it landed.
+This page starts with SystemVerilog, then covers what differs for
+:ref:`C <progseq-c>`, :ref:`C++ <progseq-cpp>` and
+:ref:`Python <progseq-py>`.
+
+The first examples use a small WISHBONE DMA model that is installed with pssc
+(``dma_regs.pss`` and ``dma_engine.pss``), so the commands work as printed. The
+later ones use the larger model in
+`examples/op_model <https://github.com/psstools/pssc/tree/main/examples/op_model>`_.
 
 Quick start
 -----------
@@ -32,10 +34,12 @@ Generate the package and put the bundled core package on your compile order:
 
    $ pssc sv-core-path --file     # path to pssc_reg_pkg.sv (the core runtime)
 
-This writes ``out/<package>.sv`` (default ``<root>_pkg``) and copies the core
-runtime ``out/pssc_reg_pkg.sv`` alongside it. Compile them in dependency order::
+This writes the package ``out/dma_engine_c_pkg.sv``, the ``.svh`` files it
+includes (one per class or group of types), and a copy of the core runtime,
+``out/pssc_reg_pkg.sv``. Compile the two ``.sv`` files in this order, with
+``out`` as an include directory::
 
-   pssc_reg_pkg.sv   <package>.sv   <your testbench>.sv
+   +incdir+out  out/pssc_reg_pkg.sv  out/dma_engine_c_pkg.sv  <your testbench>.sv
 
 Options (``pssc compile -t op-model-sv ...``):
 
@@ -47,6 +51,10 @@ Option                            Description
 ``--package NAME``                generated package name (default ``<root>_pkg``)
 ``--no-core-copy``                do not copy ``pssc_reg_pkg.sv`` into the output
 ``--no-comments``                 do not carry the PSS source's comments across
+``--export-action PATTERN``       also make a method of an action that has no
+                                  ``rand`` fields (SystemVerilog and Python)
+``--sv-enum-items``               ``prefixed`` (default: ``op_e { RD }`` is
+                                  ``OP_RD``) or ``verbatim``
 ================================  ============================================
 
 Comments
@@ -55,12 +63,13 @@ Comments
 The output is a close transcription of the PSS, so it carries the PSS source's
 prose to the matching place — a doc comment onto the generated declaration, a
 statement comment onto the generated statement. That prose is the part of the
-model a reader cannot recover from the code, and this is on by default for all
-three op-model targets.
+model a reader cannot recover from the code, and this is on by default for
+every op-model target.
 
 The SystemVerilog output uses ``/** */`` above declarations and ``//`` on
 statements; the C and C++ outputs are uniformly ``/* */``, matching everything
-else they emit. A doc comment appears on **both** the interface prototype and
+else they emit; Python gets docstrings and ``#`` comments. A SystemVerilog
+doc comment appears on **both** the interface prototype and
 the implementation — the interface is the API a caller reads, the
 implementation is what someone debugging reads — and that is the only place a
 comment is deliberately repeated.
@@ -114,20 +123,22 @@ The generated API
 
 For a root component ``C`` the package contains:
 
-``<value>_s`` (packed structs)
-   register bit-field layouts, one per register value type.
-``<group>_c`` (classes)
-   the register model, one per ``reg_group_c`` component.
-``C_if`` (interface class)
-   the **export API** — one ``task`` per operation.
-``C_import_if`` (interface class)
-   the import API — ``extends pss_mem_if`` (plus any global imports).
+``<value>`` (packed structs)
+   register bit-field layouts, one per register value type, under their PSS
+   names.
+``<group>`` (classes)
+   the register model, one per register group component.
+``C_exp_if`` (interface class)
+   the **export API**: one ``task`` per operation. This is what you call.
+``C_imp_if`` (interface class)
+   the **import API**: ``pss_mem_if`` plus any functions the model imports.
+   This is what you supply.
 ``C`` (class)
-   the **component class** — export implementation + import redirect + static
-   ``create()``, all in one.
+   the component itself, with the operations' bodies.
+``C_root`` (class)
+   holds the model, and has the static ``create()`` that builds it.
 
-Interface classes use the ``_if`` suffix. ``C_if`` is *your interface to the
-component*: it exposes the operations and nothing else.
+A sub-component has its own ``<type>_exp_if``, reached through its parent.
 
 Supplying the bus
 -----------------
@@ -158,29 +169,28 @@ Notes:
 
 You can supply the bus two ways:
 
-1. **Implement ``pss_mem_if``** (or ``C_import_if``) directly.
+1. **Implement ``C_imp_if``** in a class of yours.
 2. **Match the signatures only** (duck typing). Your class need not formally
-   ``implement`` the interface — pass it as the ``IMP_T`` parameter and the
-   component class forwards each primitive to it. This lets you reuse an existing
+   ``implement`` the interface: pass it as the ``Timp`` parameter and
+   ``C_root`` forwards each primitive to it. It needs all eight methods. This lets you reuse an existing
    BFM/adapter unchanged.
 
 Constructing and calling
 ------------------------
 
-The component class ``C`` carries a static ``create()``. Its parameters are the
-import object followed by the root component's ``ctor`` parameters; it returns
-the export handle ``C_if``:
+``C_root`` has a static ``create()``. Its parameters are the bus object followed
+by the root component's ``ctor`` parameters; it returns the API, ``C_exp_if``:
 
 .. code-block:: systemverilog
 
    import pssc_reg_pkg::*;
    import dma_engine_c_pkg::*;     // or your --package name
 
-   my_bus_c        bus = new(/* DUT handle, clock, ... */);   // signature-compatible
-   dma_engine_c_if dma;
-   int             status;
+   my_bus_c            bus = new(/* DUT handle, clock, ... */);   // signature-compatible
+   dma_engine_c_exp_if dma;
+   int                 status;
 
-   dma = dma_engine_c#(my_bus_c)::create(bus, 64'h4000_0000);
+   dma = dma_engine_c_root#(my_bus_c)::create(bus, 64'h4000_0000);
 
    dma.configure_channel(5, 7, 0, 0, 0);
    dma.mem_to_mem_copy(status, 5, 32'h1000_0000, 32'h2000_0000, 4096);
@@ -192,35 +202,26 @@ Conventions visible above:
   ``output int status`` argument (a blocking routine must be a ``task``).
 - PSS arguments that collide with SV keywords are renamed (e.g. ``priority`` →
   ``priority_``).
-- ``IMP_T`` defaults to ``C_import_if``; override it (as above) to wire a
-  duck-typed object.
+- ``Timp`` defaults to ``C_imp_if``; override it (as above) for an object that
+  only matches the signatures.
 
-How the redirect works
-~~~~~~~~~~~~~~~~~~~~~~~~
+``C_root`` implements both interfaces. A call to an operation goes to the
+component, whose register accesses come back to ``C_root``, which passes them to
+your bus object. There is no adapter to write.
 
-``C`` ``implements C_if, C_import_if`` and holds both the user object and the
-register model. It constructs the register model with ``this`` as the bus —
-because ``C`` *is-a* ``pss_mem_if`` (via ``C_import_if``), every register access
-routes ``m_regs`` → ``this.write32/read32`` → the user object. There is no
-separate adapter or factory class.
+Complete testbenches
+--------------------
 
-Worked example
---------------
+pssc's own tests have a self-checking testbench per language that drives this
+API through a mock bus and checks the data that was moved:
 
-Each backend ships a self-checking testbench that drives the generated WB DMA API
-through a mock bus and prints ``WB_DMA PROTOTYPE PASS``:
+- `SystemVerilog <https://github.com/psstools/pssc/blob/main/tests/progseq/data/wb_dma_tb.sv>`_,
+  run with Verilator (it expects ``--package wb_dma_pkg``)
+- `C <https://github.com/psstools/pssc/tree/main/tests/progseq/data/c>`_, one
+  source for all three link styles
+- `C++ <https://github.com/psstools/pssc/blob/main/tests/progseq/data/cpp/wb_dma_tb.cpp>`_
 
-- **SV** — TB ``tests/progseq/data/wb_dma_tb.sv``; gated under Verilator.
-- **C** — TB ``tests/progseq/data/c/wb_dma_tb*.c``; gated under gcc + clang. The
-  testbench compiles all three link styles from one source, demonstrating the
-  byte-identical bodies.
-- **C++** — TB ``tests/progseq/data/cpp/wb_dma_tb.cpp``; gated under g++ + clang++.
-
-Each backend was originally brought up against a hand-written prototype that the
-generator was made to converge on — ``wb_dma_sv_proto.sv``, ``c_proto/``,
-``cpp_proto/``. Those prototypes were working notes, not part of the shipped
-example, and are no longer in the tree; the testbenches above are what still
-holds the backends to their behaviour.
+.. _progseq-c:
 
 C backend (``op-model-c``)
 --------------------------
@@ -345,8 +346,9 @@ Option                      Effect
 Other options: ``--prefix NAME`` (symbol/file prefix; default root name sans
 ``_c``), ``--reg-style {bitfields,accessors}`` (``accessors`` emits a portable,
 layout-independent ``<type>_<FIELD>_get/_set`` fallback), ``--header-only`` (a
-single self-contained ``.h``; forced for ``mmio``). Output is ``<prefix>.h``
-(+ ``<prefix>.c`` unless header-only) plus the copied core seam header(s).
+single self-contained ``.h``). Output is ``<prefix>.h``, ``<prefix>_regs.h`` and
+``<prefix>.c`` (only ``<prefix>.h`` when header-only) plus the copied core
+headers.
 
 Construct and call (vtable)::
 
@@ -360,17 +362,21 @@ the storage and ``wb_dma_init(&dma, ...)`` fills it.
 
 The firmware-side guide for this target -- what the platform must implement, the
 two access mechanisms, the include mechanism, concurrency, footprint and ABI --
-is ``docs/op-model-c-embedded.md``.
+is :doc:`op-model-c-embedded`.
 
 Not projected
 ~~~~~~~~~~~~~
 
-**Actions and constraints are excluded, silently and by construction.** They are
+**Actions and constraints are left out, without a message.** They are
 scenario-generation constructs and there is no solver in a generated C image, so
-there is nothing for them to mean. This includes ``constraint default``: the
+there is nothing for them to mean. (``op-model-sv`` and ``op-model-py`` can make
+a method of an action with ``--export-action``; C and C++ refuse the option.) This includes ``constraint default``: the
 generated API carries no default initialiser, and a caller initialises the
 config struct itself. ``op-model-sv`` excludes constraints on the same grounds,
 so the two projections agree.
+
+
+.. _progseq-cpp:
 
 C++ backend (``op-model-cpp``)
 ------------------------------
@@ -395,11 +401,17 @@ the model actually needs alongside it: ``pssc_reg.hpp`` always,
 ``pssc_chan.hpp`` if the model has a channel, ``pssc_env.hpp`` if anything can
 call ``message(...)``. Use it::
 
-   struct my_bus : wb_dma::wb_dma_import_if { /* override read32/write32/... */ };
+   // override read8..read64 and write8..write64: all eight are pure virtual
+   struct my_bus : wb_dma::wb_dma_import_if { ... };
    my_bus bus;
-   auto dma = wb_dma::wb_dma::create(bus, 0x40000000u);  // unique_ptr<wb_dma_if>
+   auto dma = wb_dma::wb_dma_c::create(bus, 0x40000000u);  // unique_ptr<wb_dma_c_exp_if>
+   wb_dma::wb_dma_ch_cfg_s cfg{};
    dma->pause_engine(true);
    dma->ch(2).transfer_single(cfg);                      // the component tree
+
+If the model reports messages, also define ``void pssc::message(const char *fmt,
+...)``, or generate with ``--message-style none``; otherwise the program does not
+link.
 
 ``<namespace>_import_if`` is **the** platform seam: it extends ``pssc::mem_if``
 with whatever the model declares as ``import target/solve function``, so the
@@ -415,8 +427,9 @@ base addresses in its own constructor body, which runs after the children — as
 members — already exist.
 
 Classes keep their PSS type names. Options: ``--namespace NAME`` (the
-namespace and the ``<ns>_import_if`` seam; default root sans ``_c``), ``--dispatch {virtual,template}`` (``virtual`` default; the
-zero-overhead ``template`` model is planned), and the shared ``--yield``,
+namespace and the ``<ns>_import_if`` seam; default root sans ``_c``),
+``--dispatch {virtual,template}`` (only ``virtual``, the default, is
+implemented), and the shared ``--yield``,
 ``--match-default``, ``--message-style`` and ``--prefix-map``, which mean here
 what they mean for ``op-model-c``. A stock ``pssc::mmio_mem`` seam ships for
 bare-metal MMIO (the C++ analogue of C ``--link-style mmio``).
@@ -432,6 +445,11 @@ Backend           Typical use
 ``op-model-cpp``   host C++ models and reference drivers; template-rich, type-safe
 ``op-model-py``    cocotb bring-up (``--py-await async``), debuggers, scripts
 ================  ================================================================
+
+.. _progseq-py:
+
+Python backend (``op-model-py``)
+--------------------------------
 
 ``op-model-py`` generates a Python **package** with its runtime inside. For a
 root ``pss_top``, ``-o out`` writes::
@@ -499,11 +517,12 @@ with one flat accessor per register (``dut.g_R_read()``); it is kept for one
 release and will be removed in 0.9. ``package`` goes with ``objects`` and
 ``module`` with ``methods``: the other pairings are refused, as is
 ``--no-core-copy`` under the package layout (the runtime is part of it).
-For size and speed of the two forms see
-``docs/design/py-package-reg-objects-bench.md``.
+In pssc's own benchmark the package form is under half the code and imports
+faster, but a register access costs 2 to 3 times as much (about 0.15 us against
+0.06 us for a plain register read, bus time not counted).
 
-Limitations (this phase)
-------------------------
+Limitations
+-----------
 
 - **C/C++ value layouts assume little-endian** bitfield allocation (gcc/clang,
   x86/ARM, LP64/LLP64), documented in each generated header's banner. Use C
@@ -515,21 +534,18 @@ Limitations (this phase)
   and SV need nothing: the Python target uses ``math``, SV its own ``$sqrt``,
   ``$pow`` and so on (IEEE 1800 20.8). Every target gives C's results,
   including ``round`` halving away from zero.
-- **C++ ``--dispatch template``** (zero-overhead, duck-typed bus) is planned; the
-  default ``virtual`` dispatch is shipped.
-- **Registers are internal.** A component's register groups back its operations;
-  they are not surfaced as a separate navigable API.
+- **Registers are internal**, except in Python. A component's register groups
+  back its operations; the SystemVerilog, C and C++ APIs do not offer them.
 - **Front-door timing.** The SV backend emits only the ``task`` form (no zero-time
   backdoor flavor).
 
 See also
 --------
 
-- *Programming-Sequence Generation — Architecture* (``progseq_design``) — the
-  generation architecture and module map.
+- :doc:`progseq_design`: how the generators are built, for contributors.
 - ``pssc sv-core-path`` / ``c-core-path`` / ``cpp-core-path`` — locate the
   bundled core runtime/seam header(s) for your build.
-- ``docs/custom-generator-styles.md`` — restyling one of these backends, or
+- :doc:`custom-generator-styles`: restyling one of these backends, or
   adding a target of your own, without forking pssc.
-- ``pssc.targets.manifest`` — ``--emit-manifest``, so a consumer never has to
-  parse the generated code.
+- :doc:`op-model-manifest`: ``--emit-manifest`` describes the API as JSON, so a
+  tool never has to parse the generated code.
