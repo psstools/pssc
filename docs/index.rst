@@ -103,7 +103,6 @@ Where to go next
    cli
    cli-reference
    pss-features
-   pss-feature-support
    release-notes
 
 .. toctree::

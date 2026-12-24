@@ -6,9 +6,16 @@ failing card and a fix. Every PSS file it shows is quoted from
 ``examples/op_model/tests/``, which the unit suite runs
 (``tests/unit/test_wb_dma_suite.py``), so what you read here is what runs.
 
-You need a ``pssc`` that runs (``python -m pssc --help``). Nothing else: the
-tests run on the bytecode VM against a register fake, with no simulator and no
-C compiler.
+You need pssc and a copy of its repository, which holds the examples:
+
+.. code-block:: console
+
+   $ pip install pssc
+   $ git clone https://github.com/psstools/pssc
+   $ cd pssc/examples/op_model/tests
+
+Nothing else: the tests run in Python against a register fake, with no simulator
+and no C compiler.
 
 1. The model
 ------------
@@ -21,7 +28,7 @@ not the model in ``../pss``, so name the model with ``@model.f`` as well.
 The first file it lists is the suite's own execution target:
 
 .. literalinclude:: ../examples/op_model/tests/target_cfg.pss
-   :language: none
+   :language: pss
 
 The register fake raises no interrupts, so the target says it cannot wait on
 an event and the model's ``wait_hint()`` polls the status register instead.
@@ -36,7 +43,7 @@ test; this one binds the device at the base address the platform reports for
 ``"dma"``:
 
 .. literalinclude:: ../examples/op_model/tests/wb_dma_fx_c.pss
-   :language: none
+   :language: pss
 
 3. A test
 ---------
@@ -46,7 +53,7 @@ This one does what the companion example's ``sw_copy_a`` does: route the
 interrupts, then one software-mode copy on channel 0, and check the result:
 
 .. literalinclude:: ../examples/op_model/tests/sw_copy_a.pss
-   :language: none
+   :language: pss
 
 ``check`` and ``check_field`` are ``pssunit_pkg`` checks: a failing one is
 recorded with its source line and the run goes on. ``status_sequence`` scripts
@@ -121,7 +128,7 @@ described in :doc:`writing-tests`.
   base's, and every test of the base runs under it too.
 
   .. literalinclude:: ../examples/op_model/tests/wb_dma_routed_fx_c.pss
-     :language: none
+     :language: pss
      :start-at: component wb_dma_routed_fx_c
 
 - More of the companion example's operations as test actions: ``arb_a.pss``,
@@ -131,7 +138,7 @@ described in :doc:`writing-tests`.
   function) and an expected error:
 
   .. literalinclude:: ../examples/op_model/tests/prio_a.pss
-     :language: none
+     :language: pss
      :start-at: // A property: any priority
      :end-before: // A test function
 

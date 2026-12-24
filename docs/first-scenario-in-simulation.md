@@ -17,6 +17,16 @@ Every PSS and Python block below is quoted from the example; the docs test
 (`tests/unit/test_doc_examples.py`) fails if the example changes and this page
 does not, and runs the standalone columns.
 
+Columns 1 to 3 need only pssc and a copy of its repository, which holds the
+example. The UVM bench also needs a simulator; the example's `README.md` lists
+what to install.
+
+```bash
+pip install pssc
+git clone https://github.com/psstools/pssc
+cd pssc
+```
+
 ## The scenario
 
 `wb_dma_c::par_xfer_a` configures the interrupt routing, then runs two single
@@ -102,9 +112,11 @@ pssc test @model.f . --platform fake -m fake --engine py --targets none --no-ctr
 
 ```text
 wb_dma_s3_fx_c
-  par_xfer_fake_a ............................. PASS    0.01s  10 runs
+  par_xfer_fake_a ............................. PASS    0.03s  10 runs
+  par_xfer_claimed_fake_a ..................... PASS    0.06s  10 runs
 wb_dma_s3_mock_fx_c
-  par_xfer_mock_a ............................. PASS    0.01s  10 runs
+  par_xfer_mock_a ............................. PASS    0.02s  10 runs
+  par_xfer_claimed_mock_a ..................... PASS    0.07s  10 runs
 ```
 
 ## 3. Against a Python model
@@ -193,5 +205,5 @@ names the action it was added for.
 ## Next
 
 - [cli.md](cli.md): every `pssc` command and option.
-- `docs/simulation.rst`: the engine in a simulator, entries, seeds, coverage
+- [Running in a simulator](simulation.rst): the engine in a simulator, entries, seeds, coverage
   from simulation traces.

@@ -1,79 +1,55 @@
-API
-===
+Python API
+==========
 
-Top-Level Package
-=================
+Everything the ``pssc`` command does can be done from Python. Most programs need
+only the functions in the first table; :doc:`quickstart` shows them in use.
 
-The public package is ``pssc``.
-
-Primary exports
-===============
-
-- `compile`, `CompileResult`, `CompileError`
-- `Parser`
-- `ParseException`
-- `load_pss`
-- `load_pss_files`
-- `generate_sv`
-- `generate_sv_files`
-- `PssTranslationError`
-- `AstToIrTranslator`
-- `AstToIrContext`
-- `IrToRuntimeBuilder`
-- `ClassRegistry`
-
-Responsibilities
-================
-
-``pssc`` is responsible for:
-
-- obtaining parser ASTs through `pssparser`
-- translating parser AST nodes into Zuspec IR
-- building executable Python runtime classes from the translated IR
-
-Parser-specific APIs such as grammar coverage, AST structure internals, and the
-parser CLI are in the
-`pssparser documentation <https://psstools.github.io/pssparser/>`__.
-
-Translation Modules
-===================
-
-``pssc.ast2ir``
----------------
-
-Contains the AST-to-IR translation pipeline.
-
-Key public types:
-
-- `AstToIrTranslator`
-- `AstToIrContext`
-
-``pssc.runtime``
+Compile and load
 ----------------
 
-Contains the IR-to-runtime conversion layer.
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
 
-Key public types:
+   * - Name
+     - What it does
+   * - ``compile(sources, target="python", output_dir=None, ...)``
+     - Compiles PSS files for a target, as ``pssc compile`` does. Returns a
+       ``CompileResult``: ``outputs`` (the files written), ``value`` (for
+       ``python``, the generated classes) and ``warnings``.
+   * - ``load_pss(text)``, ``load_pss_files(paths)``
+     - Return the model's types as Python classes, in a ``ClassRegistry``: a
+       dictionary whose entries are also attributes.
+   * - ``generate_sv(text, output_dir)``, ``generate_sv_files(paths, output_dir)``
+     - Write SystemVerilog classes and return the paths of the files
+       (:doc:`pss_to_sv`).
+   * - ``CompileError``, ``ParseException``, ``PssTranslationError``
+     - Raised for an error in the arguments or the model, in the PSS syntax, and
+       in translating the model.
 
-- `IrToRuntimeBuilder`
-- `ClassRegistry`
+Step by step
+------------
 
-Typical Usage
-=============
+A tool that needs the syntax tree or the intermediate representation (IR) can run
+the steps itself: parse, link, translate to IR, and build Python classes.
 
 .. code-block:: python
 
    from pssc import AstToIrTranslator, IrToRuntimeBuilder, Parser
 
    parser = Parser()
-   parser.parses([("inline.pss", "struct S { int a; }")])
-   root = parser.link()
+   parser.parses([("inline.pss", "struct S { rand int a; }")])
+   root = parser.link()                          # the linked syntax tree
 
-   ctx = AstToIrTranslator().translate(root)
-   runtime = IrToRuntimeBuilder(ctx).build()
+   ctx = AstToIrTranslator().translate(root)     # an AstToIrContext: the IR
+   classes = IrToRuntimeBuilder(ctx).build()     # a ClassRegistry
+   s = classes.S()
+
+The syntax tree belongs to pssparser; see the
+`pssparser documentation <https://psstools.github.io/pssparser/>`__.
 
 Extension API
-=============
+-------------
 
 The surfaces a third-party package writes against to add a target, a style or a
 backend extension. The task-shaped guide is
@@ -81,7 +57,7 @@ backend extension. The task-shaped guide is
 :doc:`extension-stability`. Everything not listed here is private.
 
 ``pssc.targets``
-----------------
+~~~~~~~~~~~~~~~~
 
 Target registration and discovery. Entry-point group: ``pssc.targets``.
 
@@ -97,7 +73,7 @@ Target registration and discovery. Entry-point group: ``pssc.targets``.
 - ``NO_PLUGINS_ENV`` (``PSSC_NO_PLUGINS``) — disable all discovery.
 
 ``pssc.targets.op_model``
--------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The operation-model family: everything before emission, done once.
 
@@ -113,7 +89,7 @@ The operation-model family: everything before emission, done once.
   ``abi_settings()`` feeds the manifest.
 
 ``pssc.targets.style``
-----------------------
+~~~~~~~~~~~~~~~~~~~~~~
 
 Style policies (tier A). Entry-point group: ``pssc.styles``, keyed
 ``"<target>:<name>"``.
@@ -127,7 +103,7 @@ Style policies (tier A). Entry-point group: ``pssc.styles``, keyed
 - ``register()``, ``get()``, ``list_styles()``, ``registered_styles()``
 
 ``pssc.targets.call_legality``
-------------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 What a target may lower, and how each call is dispatched.
 
@@ -137,7 +113,7 @@ What a target may lower, and how each call is dispatched.
 - ``classify()``, ``entries_for()``, ``renderable()``, ``registered_targets()``
 
 ``pssc.targets.body_walker``
-----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 One walk of an operation body; each language renders what it finds.
 
@@ -149,7 +125,7 @@ One walk of an operation body; each language renders what it finds.
   analyses
 
 ``pssc.targets.reg_layout``
----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The folded register layout, shared by every backend and by the manifest.
 
@@ -162,25 +138,25 @@ An address is the one thing in a generated programming API that a golden
 snapshot cannot check, so do not recompute one.
 
 ``pssc.targets.sections`` and ``pssc.targets.comments``
--------------------------------------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 - ``Section``, ``index_of``, ``insert_after``, ``insert_before``, ``replace``,
   ``remove``, ``names`` — assembling and rearranging a generated file
 - ``LINE``, ``BLOCK``, ``HASH``, ``comment_lines``, ``append_trailing``
 
 ``pssc.targets.overridable``
-----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 - ``overridable``, ``overridable_attr`` — mark a member as published surface
 - ``surface(cls)``, ``manifest_for(cls)``, ``report(cls)``, ``check_pairs(cls)``
 
 ``pssc.targets.manifest``
--------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 - ``SCHEMA``, ``VERSION``, ``build(model, target=..., ...)``, ``write(path, doc)``
 
 ``pssc.testing``
-----------------
+~~~~~~~~~~~~~~~~
 
 The kit for plugin authors, so nobody has to depend on pssc's private fixtures.
 
@@ -193,7 +169,7 @@ The kit for plugin authors, so nobody has to depend on pssc's private fixtures.
 - ``pssc.testing.conformance.run(target)``
 
 ``pssc.dvflow.common``
-----------------------
+~~~~~~~~~~~~~~~~~~~~~~
 
 - ``run_build(ctxt, input, target=..., ...)`` — the body of a dv-flow build task
 - ``register_filetype(ext, filetype, is_incdir=False)``

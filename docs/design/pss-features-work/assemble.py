@@ -72,24 +72,27 @@ AREAS = [
 FRONT = """\
 # PSS 3.1 feature support
 
-Every feature of the Portable Test and Stimulus Standard 3.1 (Accellera,
-November 2026), and the combinations the LRM or the compliance corpus treats
-as distinct, with what pssc supports and the test that shows it. Each row
-names its LRM clause.
+Look up a feature of the Portable Test and Stimulus Standard 3.1 (Accellera,
+November 2026) to see whether pssc supports it, and in which back end. Each row
+names the clause of the standard (the LRM) and the test that shows the result.
 
-Surveyed 2026-12-01 at commit `{commit}`. The tables are built from the
-area files in `docs/design/pss-features-work/` by `assemble.py` there; edit
-those, not this page.
+- To see how much of each area works, read the [summary](#summary).
+- To see what the 3.1 standard added, read [New in PSS 3.1](#new-in-pss-31).
+- To find one construct, search this page for its keyword, such as
+  `join_branch` or `soft`.
+
+The tables were checked on 2026-12-01, for pssc 0.5.0. Later changes are in the
+[release notes](release-notes.md).
 
 ## How to read this page
 
 ### Columns
 
-- **bc**: the stimulus engine. `pssc test` / `pssc run` compile the model
-  to a bytecode image and run it on be-bc's Python interpreter (pyvm), with
-  the constraint solver. This is pssc's full-language back end, and the
-  column every feature is aimed at. The same image runs in a SystemVerilog
-  simulation through be-bc's bench, with pyvm or the native C engine. The C
+- **bc** (bytecode): what `pssc test` and `pssc run` use. They compile the model
+  to a bytecode image and run it on a Python interpreter (pyvm, from the
+  `zuspec-be-bc` package), with the constraint solver. This is pssc's
+  full-language back end, and the column every feature is aimed at. The same
+  image runs in a SystemVerilog simulation, with pyvm or the native C engine. The C
   engine is not tracked as a separate implementation: it is to be aligned
   with pyvm later, and until then it refuses an image it cannot run.
 - **op-model**: the operation-model profile (targets `op-model-c`,
@@ -102,8 +105,9 @@ those, not this page.
   targets agree; otherwise the cell lists them (`Py: yes; C, C++, SV:
   refused`).
 
-The legacy style targets (`c-host`, `sv-native`, `sv-dpi`, `python`, ...) are
-not covered here.
+The other targets (`c-host`, `sv-dpi`, `python`, ...) are not covered here. For
+SystemVerilog classes from `--target sv`, which supports much less of the
+language, see [what works there](pss_to_sv.rst).
 
 ### Status words
 
@@ -126,6 +130,10 @@ Two refinements:
   refusal is `no`, with a note. Only a tested refusal earns `refused`.
 
 ### Evidence
+
+The tables were surveyed at commit `{commit}`. They are built from the area
+files in `docs/design/pss-features-work/` by `assemble.py` there; to correct a
+row, edit those files.
 
 - `tests/.../test_x.py::test_name` is a pytest test in this repository.
   `packages/<pkg>/tests/...` is a test in that package's own checkout

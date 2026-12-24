@@ -1,15 +1,19 @@
-Activities on bc
-================
+How activities are scheduled
+============================
 
-How ``pssc test`` runs the activity statements whose order or membership is
-not fixed by the source — ``schedule``, ``join_select``/``join_branch``,
-streams, scheduling constraints and ``select`` — when a model runs on the
-bytecode (bc) engines, and how to see what a run decided. ``--engine py`` is
-the reference; where ``--engine c`` differs, this page says so.
+Some activity statements leave a choice open: ``schedule``,
+``join_select``/``join_branch``, streams, scheduling constraints and
+``select``. This page says how ``pssc test``, ``pssc run`` and a simulation of a
+``pssc build`` image make that choice, which actions they add by inference, and
+how to see what a run decided.
 
-bc decides at run time: the compiler works out which orders are legal, and the
-run picks one from the test's seed. The same seed gives the same order on both
-engines.
+The compiler works out which orders are legal, and the run picks one from the
+seed. The same seed gives the same order on both engines: ``--engine py`` (the
+default) and ``--engine c``. Where the C engine differs, this page says so; it
+was checked with the engine that pssc 0.8.0 installs (zuspec-rt-eng 0.3.1).
+
+This page does not apply to ``pssc compile --target sv``; see
+:doc:`pss_to_sv` for that.
 
 ``schedule``
 ------------
@@ -26,7 +30,7 @@ Members of a ``schedule`` that do not interact run as branches of a
 When a group of interacting members has more than one legal order, the run
 picks one of them from the seed (at most 24 orders are considered per group;
 above that a fixed sample of 24 is used). Different seeds exercise different
-orders. Running members one after the other is always legal (LRM 13.3.5), so
+orders. Running members one after the other is always legal (LRM 11.3.5), so
 two lockers of a one-instance pool both run instead of failing.
 
 A cycle (A feeds B and B feeds A) is a compile error at the schedule.
@@ -34,7 +38,7 @@ A cycle (A feeds B and B feeds A) is a compile error at the schedule.
 ``join_select`` and ``join_branch``
 -----------------------------------
 
-.. code-block:: none
+.. code-block:: pss
 
    parallel join_select(2) { do A; do B; do C; }
    parallel join_branch(L1) { L1: do A; do B; }
@@ -45,8 +49,8 @@ unknown name is a compile error). Branches that are not joined run on: they are
 not cancelled. ``n`` of 0 joins none; ``n`` at or above the branch count joins
 all. A ``parallel`` with more than 32 branches cannot use these joins.
 
-**C engine:** these joins are refused when the image is loaded
-(unsupported op ``JOIN``); run them with ``--engine py``.
+**C engine:** these joins are refused ("image not runnable: unsupported
+operation"); run them with ``--engine py``.
 
 Streams
 -------
@@ -62,7 +66,7 @@ stream output and input are paired when:
 Each end of a ``bind`` must be a direct branch of the same ``parallel`` or
 ``schedule``; otherwise it is a compile error. A stream end with no partner in
 the activity (for example ``do send;`` alone in a sequence) gets one inferred:
-bc picks an action that can take the other end, starts it together with the
+pssc picks an action that can take the other end, starts it together with the
 action, and the action ends only when its partner has. If no action can be the
 partner, or the partner would need a stream partner of its own, that is a
 compile error. Paired actions get equal stream fields. In a ``schedule`` the two
@@ -72,7 +76,7 @@ that is a compile error.
 Scheduling constraints
 ----------------------
 
-.. code-block:: none
+.. code-block:: pss
 
    activity {
        schedule { a: do A; b: do B; }
@@ -113,12 +117,12 @@ Inference
 
 An action may need an object that nothing in the activity provides:
 
-.. code-block:: none
+.. code-block:: pss
 
    action t { activity { do C; } }   // C inputs a buffer; no action in t outputs it
 
-bc then adds an action the activity does not name, an *inferred* action, as
-the LRM requires (section 18.2):
+pssc then adds an action the activity does not name, an *inferred* action, as
+the LRM requires (section 14.1):
 
 - **Buffers:** an action that outputs the buffer type into C's pool runs before
   C. If that action has buffer inputs of its own, their producers are inferred
@@ -144,7 +148,7 @@ Limits and errors:
   a longer chain, that is a compile error at the traversal: "no inference
   chain can feed input 'i' of 'C': its producers (X, Y) need each other or a
   chain deeper than 8 actions (18.2)".
-- Nothing is inferred inside an ``atomic`` block (LRM 11.3.7). bc runs the
+- Nothing is inferred inside an ``atomic`` block (LRM 11.3.7). pssc runs the
   producers the block's actions need just before the block; one that cannot
   run there fails with "no action is inferred inside an atomic block (11.3.7)".
 - A candidate whose ``lock`` on a resource cannot be granted is skipped, so a
@@ -162,15 +166,16 @@ it was inferred for:
 - in ``--plan-out``, it is an ordinary occurrence whose output is in ``flow``
   with the consumer as reader.
 
-**C engine:** nothing is inferred; a test that needs an inferred action fails
-on ``--engine c``. Run it with ``--engine py``.
+**C engine:** buffer and state producers are inferred as above. An inferred
+stream partner is refused ("action inference (an inferred stream partner) is not
+supported by the C engine yet"); run such a test with ``--engine py``.
 
 Seeing what a run decided: ``--plan-out``
 -----------------------------------------
 
-.. code-block:: none
+.. code-block:: console
 
-   pssc test tests/ --engine py --plan-out plans
+   $ pssc test tests/ --engine py --plan-out plans
 
 writes ``plans/<test-id>.plan.json`` for each test: the realised plan of that
 run. It holds:
@@ -204,6 +209,8 @@ Feature                             ``--engine c``
 ``schedule``, scheduling            runs
 constraints, streams
 ``select`` with dead branches       runs
-``join_select``/``join_branch``     refused when loaded
+``join_select``/``join_branch``     refused
+inferred buffer or state producer   runs
+inferred stream partner             refused
 ``--plan-out``                      refused
 ==================================  ==========================

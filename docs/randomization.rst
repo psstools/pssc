@@ -1,10 +1,11 @@
-Randomization on bc
-===================
+Random values and constraints
+=============================
 
-How ``pssc test`` picks random values when a model runs on the bytecode (bc)
-engines: which constraint forms are supported, how ``soft`` constraints rank,
-how seeds work, and how to see what a solve did. Both engines (``--engine py``
-and ``--engine c``) follow this page; where they differ it says so.
+How ``pssc test``, ``pssc run`` and a simulation of a ``pssc build`` image pick
+random values: which constraint forms are supported, how ``soft`` constraints
+rank, how seeds work, and how to see what a solve did. Both engines
+(``--engine py`` and ``--engine c``) follow this page; where they differ it says
+so. :doc:`pss-features` lists every constraint form in the standard.
 
 Supported constraints
 ---------------------
@@ -14,10 +15,10 @@ Form                                    Where
 ======================================  ==========================================
 expression, ``if``/``else``,            type constraints, ``do A with { }``,
 ``implies``                             activity constraints
-``soft e``                              same; top level only (``soft`` under
+``soft e``                              same; also under ``if`` and ``implies``
+``dist`` (``:=``, ``:/``, ranges)       same; top level only (``dist`` under
                                         ``if`` is an error naming its line)
-``dist`` (``:=``, ``:/``, ranges)       same; top level only
-``unique { a, b }``                     same; arrays are not supported yet
+``unique { a, b }``                     same; ``a`` may be an array or a slice
 ``forall (it: A [in h])``               activity constraints
 ======================================  ==========================================
 
@@ -37,7 +38,9 @@ A soft constraint is dropped only when it conflicts.
 **Inherited fields.** A derived action that declares a field with the same
 name as one in its base gets a second field: the base's constraints and exec
 blocks keep using the base's field, and ``super.v`` in the derived action
-reads it::
+reads it:
+
+.. code-block:: pss
 
     action A { rand bit[4] v; constraint v < 8; }
     action B : A {

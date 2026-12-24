@@ -35,12 +35,11 @@ come from pssc's own front-end guards rather than from the parser.
 ### `--allow` — accepting a language extension
 
 Some PSS that tools commonly accept is not LRM syntax: pssparser rejects it
-and names the **language extension** that would accept it. `--allow NAME`
-(on `compile`, `parse`, `cuts`, `test` and `build`; repeatable) enables the
+and names the [**language extension**](https://psstools.github.io/pssparser/extensions.html)
+that would accept it. `--allow NAME` (on `compile`, `parse`, `cuts`, `test` and `build`; repeatable) enables the
 extension in every source; a model can instead enable it where it needs it,
 with `@pssp_ext_pkg::allow {.id = "NAME"}` or a `// pssparser allow NAME`
-pragma. `pssparser --list-language-extensions` lists the extensions, and
-`packages/pssparser/docs/extensions.rst` describes the forms.
+pragma. `pssparser --list-language-extensions` lists the extensions.
 
 A project that always needs an extension can name it once, in the
 `pyproject.toml` of the directory pssc runs in, instead of on every command:
@@ -96,8 +95,8 @@ The prose is the part of the model a reader cannot recover from the code.
 `--no-comments` turns that off. Two reasons to use it:
 
 - the output is consumed by something that only cares about the code, and the
-  volume is unhelpful — the fw-wb-dma model's SystemVerilog goes from 519 to
-  1574 lines, nearly all of it prose;
+  volume is unhelpful — the WB DMA example's SystemVerilog is 2285 lines with
+  comments and 1058 without;
 - you are checking that a change to the generator changed only comments. The
   *code* under `--no-comments` is identical to the output from before comment
   propagation existed; the only differences are blank lines, from the blank line
@@ -244,7 +243,7 @@ Per-target options (contributed by each target's `add_args`):
 |---|---|---|
 | `python` | `--emit {none,repr,pickle}` | on-disk artifact: none (in-memory only), `repr` (class-name manifest `pss_classes.txt`), `pickle` (`pss_classes.pkl`). Default `none`. |
 | `sv` | `--projection {oo_api,harness}` | package shape: `oo_api` (export API + factory, default) or `harness` (standalone `zsp_test_top`). |
-| `sv` | `--export-action PATTERN` | expose the action on `export_api_if` (repeatable; default: auto-detected root). A name, or a glob over qualified names (`*` within one `::` segment, `**` across); see [`pssc image`](#pssc-image) |
+| `sv` | `--export-action PATTERN` | expose the action on `export_api_if` (repeatable; default: auto-detected root). A name, or a glob over qualified names (`*` within one `::` segment, `**` across); see [`pssc image`](#pssc-build-and-pssc-image) |
 | `sv` | `--package-name NAME` | generated package name (default `zsp_gen_pkg`) |
 | `sv` | `--no-rt-pkg` | do not emit the bundled `zsp_rt_pkg.sv` runtime package |
 | `sv` | `--single-file` | emit one `zsp_pkg.sv` instead of one file per type |
@@ -280,7 +279,7 @@ Without `--dump-ir`, prints a one-line summary (`parsed OK: N types`). With
 ## `pssc cuts`
 
 Report the pieces each exported action's scenario is solved in, as the bc
-backend lowers it (`docs/design/cut-points.md`).
+backend lowers it. bc is the bytecode that `pssc test` and `pssc run` execute.
 
 ```
 pssc cuts SOURCES... --root COMP [--export ACTION]... [-v] [--json] [--strict]
@@ -345,8 +344,8 @@ grows files, not a list maintained by hand.
 | `-x`, `--exitfirst` | stop after the first failure |
 | `--strict` | fail a test that records no checks |
 | `--no-debug` | lower the release image (default: debug lowering — statement markers, calls kept as calls, named locals) |
-| `--engine py\|c\|gen-py\|gen-sv` | the engine the tests run on: `py`, the Python VM, or `c`, the C engine (zuspec-rt-eng). On `c` mocks run in place of the PSS function as on `py`, interrupts start the handler as on `py`, the sanitizers and spies see the run's trace when it ends (the same findings and calls), and a test the C engine cannot run yet (an activity with a stream pool, a resource pool over 64 instances, or an action in no known instance) is an ERROR that says why; a `.cdb` records the engine (`native`). `gen-py` / `gen-sv` run each exportable action test as the `op-model-py` / `op-model-sv` generated code (gen-sv under Verilator) on a fresh fake, after a `py` reference run; a bus access that differs fails it ("diverges from pyvm at bus access N"), a test that cannot be exported is a SKIP that says why. See `docs/writing-tests.rst` "Generated code". Default `$PSSC_ENGINE`, else `py` |
-| `--platform replay:TRACE` | replay a run `--trace` recorded: reads and user imports are answered from `TRACE` (a trace file, or the directory of one per test, e.g. `.pssunit/traces`), and the first access or import that is not the recorded one fails the test ("first divergent access", expected and actual, with both source lines); so does a run that ends before the recording does. See `docs/test-command.rst` for the other platforms |
+| `--engine py\|c\|gen-py\|gen-sv` | the engine the tests run on: `py`, the Python VM, or `c`, the C engine (zuspec-rt-eng). On `c` mocks run in place of the PSS function as on `py`, interrupts start the handler as on `py`, the sanitizers and spies see the run's trace when it ends (the same findings and calls), and a test the C engine cannot run yet (an activity with a stream pool, a resource pool over 64 instances, or an action in no known instance) is an ERROR that says why; a `.cdb` records the engine (`native`). `gen-py` / `gen-sv` run each exportable action test as the `op-model-py` / `op-model-sv` generated code (gen-sv under Verilator) on a fresh fake, after a `py` reference run; a bus access that differs fails it ("diverges from pyvm at bus access N"), a test that cannot be exported is a SKIP that says why. See [Writing tests](writing-tests.rst), "Generated code". Default `$PSSC_ENGINE`, else `py` |
+| `--platform replay:TRACE` | replay a run `--trace` recorded: reads and user imports are answered from `TRACE` (a trace file, or the directory of one per test, e.g. `.pssunit/traces`), and the first access or import that is not the recorded one fails the test ("first divergent access", expected and actual, with both source lines); so does a run that ends before the recording does. See [the `pssc test` page](test-command.rst) for the other platforms |
 | `--ctrf PATH` | write the CTRF report to `PATH` (default `pssunit-ctrf.json`) |
 | `--no-ctrf` | write no CTRF report |
 | `--report PATH` | same as `--ctrf PATH` |
@@ -365,7 +364,7 @@ Exit codes: `0` every selected test passed · `1` the suite ran and a test
 failed (a report exists) · `2` the model did not compile (a src-spec naming
 nothing, a parse or elaboration error, an unresolvable test base; no report) ·
 `3` internal error · `5` nothing selected — no tests found, or none matched.
-Full reference, with worked output: [`docs/test-command.rst`](test-command.rst).
+Full reference, with worked output: [the `pssc test` page](test-command.rst).
 
 ## `pssc run`
 
@@ -419,7 +418,7 @@ pssc model tests   [SRC-SPEC...] [--json]
 ```
 
 Questions about the elaborated model, answered from the op-model manifest
-([`docs/op-model-manifest.md`](op-model-manifest.md)) — the registers and
+([the op-model manifest](op-model-manifest.md)) — the registers and
 offsets the generators emit. `api` lists components, constructors and
 operations; `regs` every register instance with its address (`--base`, default
 0, is the root group's); `explain` the register at an address (any byte of it)
@@ -441,11 +440,20 @@ $ pssc model explain 0x88 <wb_dma sources> --root wb_dma_c
   written by  ch[3].transfer_single, ch[3].configure_channel, ch[3].transfer_single_start
 ```
 
-## `pssc image`
+## `pssc build` and `pssc image`
 
 ```
-pssc build -o OUT.zbc --root COMP [--root COMP ...] [--export-action PATTERN ...] [SRC-SPEC...]
+pssc build -o OUT.zbc --root COMP [--root COMP ...] [--api] [--export-action PATTERN ...] [SRC-SPEC...]
 pssc image ls IMAGE [--json]
+```
+
+`pssc build` writes a model image that a simulation or `pssc test` can load.
+A `--root` must be a component with pssunit tests. For any other component, such
+as the top of a device model, add `--api`; without it the build stops with
+"no tests under it":
+
+```
+$ pssc build -o uart.zbc --api --root pss_top --export-action '**' uart.pss
 ```
 
 An image may hold several root candidates, one of which a host picks at run

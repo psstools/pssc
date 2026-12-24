@@ -21,8 +21,11 @@ myst_heading_anchors = 4
 
 templates_path = ['_templates']
 # design/, research/ and the release plan are working notes, not user docs.
+# pss-feature-support.md is lrm_sweep.py's raw output for pssc's developers;
+# pss-features is the page for users.
 exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store',
-                    'design', 'research', 'release-plan-*.md']
+                    'design', 'research', 'release-plan-*.md',
+                    'pss-feature-support.md']
 
 html_theme = 'furo'
 html_baseurl = 'https://psstools.github.io/pssc/'
