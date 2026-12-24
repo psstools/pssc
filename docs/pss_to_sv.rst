@@ -97,31 +97,44 @@ What works
 
 These were run with pssc 0.8.0 and Verilator 5.055.
 
-=============================================  ===================================
-In the model                                   Result
-=============================================  ===================================
-``rand`` fields, constraints, ``do A with``    works
-``repeat``, ``if``, ``select`` in an activity  works
-``parallel``                                   works; see flow objects below
-``replicate`` inside ``parallel``              works with a constant count
-``lock`` in ``do A``, also in ``parallel``     works; each branch gets its own
-``covergroup`` in an action                    compiles; the coverage results were
-                                               not checked
-register reads and writes                      works; see `Registers`_
-flow object, ``bind`` between labelled         works in a plain sequence and in
-``do`` actions (``a: do A; b: do B;``)         ``schedule``
-flow object bound inside ``repeat``, or into   **null pointer in simulation**
-a ``parallel``
-flow object with no ``bind``                   **null pointer in simulation**
-``state`` input with no earlier output         **null pointer in simulation**
-``lock`` or flow object in an action handle    **null pointer in simulation**
-(``A a; activity { a; }``)
-``match`` in an activity                       **SystemVerilog does not compile**
-``constraint initial`` in a ``state``          **SystemVerilog does not compile**
-address spaces (``transparent_addr_space_c``)  **SystemVerilog does not compile**
-``import function`` inside a component         refused; put it in a package and
-                                               import the package
-=============================================  ===================================
+.. list-table::
+   :header-rows: 1
+   :widths: 55 45
+
+   * - In the model
+     - Result
+   * - ``rand`` fields, constraints, ``do A with``
+     - works
+   * - ``repeat``, ``if``, ``select`` in an activity
+     - works
+   * - ``parallel``
+     - works; see flow objects below
+   * - ``replicate`` inside ``parallel``
+     - works with a constant count
+   * - ``lock`` in ``do A``, also in ``parallel``
+     - works; each branch gets its own
+   * - ``covergroup`` in an action
+     - compiles; the coverage results were not checked
+   * - register reads and writes
+     - works; see `Registers`_
+   * - flow object, ``bind`` between labelled ``do`` actions (``a: do A; b: do B;``)
+     - works in a plain sequence and in ``schedule``
+   * - flow object bound inside ``repeat``, or into a ``parallel``
+     - **null pointer in simulation**
+   * - flow object with no ``bind``
+     - **null pointer in simulation**
+   * - ``state`` input with no ``bind``
+     - **null pointer in simulation**
+   * - ``lock`` or flow object in an action handle (``A a; activity { a; }``)
+     - **null pointer in simulation**
+   * - ``match`` in an activity
+     - **SystemVerilog does not compile**
+   * - ``constraint initial`` in a ``state``
+     - **SystemVerilog does not compile**
+   * - address spaces (``transparent_addr_space_c``)
+     - **SystemVerilog does not compile**
+   * - ``import function`` inside a component
+     - refused; put it in a package and import the package
 
 pssc prints no warning for the rows in bold.
 
